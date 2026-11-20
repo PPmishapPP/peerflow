@@ -100,14 +100,14 @@ private fun MessengerHeader() {
                 .weight(1f)
                 .padding(start = 12.dp)) {
                 Text(
-                    "Аренда помещения для лекции",
+                    "Заказать технику для чистки снега",
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "«Маяк» · 42 участника",
+                    "«ТСЖ» · 42 участника",
                     color = Color(0xFF7D8E9E),
                     style = MaterialTheme.typography.labelSmall,
                 )
