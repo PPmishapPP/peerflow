@@ -1,7 +1,7 @@
 # PeerFlow — сервер
 
 Бэкенд сообщества: Java 21 + Spring Boot 3.5, PostgreSQL, Flyway, JPA/Hibernate.
-Правила продукта живут в [`docs/peerflow.md`](../docs/peerflow.md), устройство
+Правила продукта живут в [`openspec/specs/`](../openspec/specs/), устройство
 системы — в [`docs/architecture.md`](../docs/architecture.md).
 
 ## Требования

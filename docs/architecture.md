@@ -3,13 +3,13 @@
 Обновлено: 20.11.2026
 
 Этот документ описывает, **как система устроена сейчас**. Не «что нужно
-сделать» (это в [`plans/`](plans/)), а «как оно есть на самом деле». Здесь
-технический специалист и агент смотрят, где в коде живёт то или иное правило из
-[бизнес-описания](peerflow.md).
+сделать» (это в [`openspec/changes/`](../openspec/changes/)), а «как оно есть на
+самом деле». Здесь технический специалист и агент смотрят, где в коде живёт то
+или иное правило из [`openspec/specs/`](../openspec/specs/).
 
 **Правило ведения.** После каждой реализации задача не считается закрытой, пока
 этот документ не приведён в соответствие: если код изменился — меняем и здесь.
-Ссылаемся на ID требований (`BR-…`) из [`peerflow.md`](peerflow.md).
+Ссылаемся на ID требований (`BR-…`) из [`openspec/specs/`](../openspec/specs/).
 
 ---
 
@@ -126,9 +126,9 @@
 
 ### Дальше на клиенте
 
-Домены MVP реализованы целиком. Что осознанно отложено — см.
-[`peerflow.md`](peerflow.md), раздел 10: push-уведомления, офлайн-режим,
-защита от сговора.
+Домены MVP реализованы целиком. Что осознанно отложено — см. спеку
+[`product-baseline`](../openspec/specs/product-baseline/spec.md): push-уведомления,
+офлайн-режим, защита от сговора.
 
 ---
 
@@ -195,19 +195,14 @@
 | [`…/discussion/web/DiscussionController.java`](../backend/src/main/java/ru/peerflow/discussion/web/DiscussionController.java) | `GET/POST /api/proposals/{id}/messages`, `POST /api/messages/{id}/reactions` | `BR-DISC-1`–`BR-DISC-3` |
 | [`…/discussion/repo/MessageRepository.java`](../backend/src/main/java/ru/peerflow/discussion/repo/MessageRepository.java) | Ветка с авторами и реакциями одним запросом; авторы сообщений для метрики популярности | `BR-DISC-1`, `BR-RANK-2` |
 
-### Правило дискуссии
+### Где живёт правило дискуссии
 
-Порядок и вложенность считает сервер: клиент показывает дерево как есть
-(`BR-DISC-6`). «Популярные» сравнивают сначала плюсы, затем минусы, при полном
-равенстве — по времени создания (`MessageOrder.POPULAR`); «Новые» — по времени
-создания без учёта меток. Скрытие спама — фильтр при чтении, а не удаление:
-метку можно снять, и сообщение вернётся (`BR-SPAM-1`). Порог скрытия берётся из
-`PeerflowThresholds.spamHideMarks` (по умолчанию 3, `BR-LIMIT-2`).
-
-Скрытый корень уносит с собой всю ветку, поэтому ответ клиенту приходит парой
-`{messages, hidden}`: число скрытых сообщений считается как разница между всеми
-сообщениями предложения и показанными. Без этого числа человек видел бы пустоту
-и не знал, что обсуждение было.
+Порядок и вложенность считает сервер, клиент показывает дерево как есть.
+Компараторы — `MessageOrder.POPULAR` / `NEWEST`, скрытие — фильтр при чтении,
+порог — `PeerflowThresholds.spamHideMarks`. Скрытый корень уносит всю ветку,
+поэтому ответ приходит парой `{messages, hidden}`. Сами правила — в спеках
+[`discussion`](../openspec/specs/discussion/spec.md) и
+[`spam-hiding`](../openspec/specs/spam-hiding/spec.md).
 
 ### Домен `legitimacy` (легитимность и лидер)
 
@@ -312,64 +307,39 @@ multipart-формой, чтобы «отчёт с чеком» не распа�
 произошло» (`BR-PRIV-1`). In-memory достаточно, пока сервер один; при переходе
 к нескольким узлам меняется только `EventPublisher`.
 
-### Правило голосования «делаем / не делаем»
+### Где живёт правило голосования
 
 Правило закрытия — одна функция от времени и голосов
 (`VotingOutcome.evaluate`), поэтому итог одинаков при чтении списка, открытии
-карточки и голосовании. Закрытия «по расписанию» нет: в MVP нет планировщика, а
-итог детерминирован, поэтому он пересчитывается в момент чтения.
+карточки и голосовании. Закрытия «по расписанию» нет: планировщика в MVP нет, а
+итог детерминирован, поэтому он пересчитывается в момент чтения. Порядок
+проверок, пороги и условия досрочного закрытия — в спеке
+[`voting`](../openspec/specs/voting/spec.md).
 
-Порядок проверок (`BR-VOTE-9`–`BR-VOTE-12`):
+Голос один на человека; повторное нажатие меняет сторону, а не добавляет голос.
+Уникальный индекс `(proposal_id, voter_id)` держит это на уровне БД, а не только
+в коде.
 
-1. **Срок истёк** (`BR-LIMIT-5`, по умолчанию 48 часов) — решает большинство
-   проголосовавших; кворума нет. Если не проголосовал никто, предложение
-   отклоняется: молчание — не согласие.
-2. **Срок не истёк, но есть активность и перевес** — досрочное закрытие. Нужны
-   одновременно: не меньше `ceil(члены × proposalEarlyCloseRatio)` (30%,
-   `BR-LIMIT-6`) участников, **минимум два голоса** и перевес не меньше
-   `proposalEarlyCloseLead` (2:1). Требование «минимум два голоса» — не
-   украшение: в маленьком сообществе 30% — это один человек, и без него первый
-   же голос «за» закрывал бы голосование (`BR-VOTE-11`).
-3. Иначе голосование продолжается.
-
-Голос один на человека; повторное нажатие меняет сторону, а не добавляет голос
-(`BR-VOTE-13`). Уникальный индекс `(proposal_id, voter_id)` держит это на
-уровне БД, а не только в коде.
-
-### Правило закрытия задачи
+### Где живёт правило закрытия задачи
 
 Закрытие — отдельное голосование (`closure_vote`), а не переиспользование
-голосов «делаем / не делаем»: вопрос другой («сделано ли»), и старые голоса не
-должны решать новый вопрос. Правила голосования при этом общие
-(`VotingOutcome`/`VotingRules`): срок, досрочное закрытие и простое большинство
-— иначе сообщество голосовало бы по двум правилам об одном (`BR-LIFE-9`,
-`BR-VOTE-5`).
+голосов «делаем / не делаем»: вопрос другой. Правила голосования общие
+(`VotingOutcome`/`VotingRules`). Лидер лишь открывает процедуру
+(`ClosureService`), решает сообщество. Ответ «не выполнено» возвращает задачу в
+работу с очищенными голосами. При закрытии остаток легитимности лидера
+становится репутацией; защита от повторного начисления — уникальный индекс
+`uk_reputation_ledger_proposal`, а не проверка в коде. Само правило — в спеке
+[`task-closure`](../openspec/specs/task-closure/spec.md).
 
-Лидер не может объявить свою работу выполненной сам: он лишь открывает
-процедуру (`BR-LIFE-8`), а решает сообщество (`BR-OVER-9`). Ответ «не
-выполнено» не отказывает от задачи, а возвращает её в работу: голоса
-очищаются, и лидер может начать процедуру заново. При закрытии остаток
-легитимности лидера становится репутацией (`BR-REP-1`) — количество считается
-как `supportersOf(leader)`, при нуле запись не создаётся. Защита от повторного
-начисления — уникальный индекс `uk_reputation_ledger_proposal`, а не проверка в
-коде: два одновременных закрытия иначе дали бы две записи.
+### Где живёт правило порога вступления
 
-Итог голосования пересчитывается при чтении (`ClosureService.reconcile` из
-`ProposalService`), как и остальные правила MVP: планировщика нет.
-
-### Порог вступления
-
-Порог считает только сервер:
-`requiredAccepts = max(1, ceil(активныеЧлены × joinAcceptRatio))`, где
-`joinAcceptRatio` по умолчанию `0.30` (`BR-LIMIT-3`). Деление — `BigDecimal` с
-`RoundingMode.CEILING`, чтобы дробный порог не «терял» голос: при 4 членах нужно
-2 принятия, а не 1. Если оставшихся членов уже не хватает, чтобы порог набрать,
-заявка отклоняется досрочно — человек не ждёт впустую.
-
-Заявитель в этот счёт не входит: по своей заявке он не голосует
-(`BR-VOTE-8`), а сразу после принятия сам становится активным членом. Без
-вычета порог уже решённой заявки «подрос» бы от её же принятия, и карточка
-показывала бы «за» 1 из 2 при фактически набранном пороге.
+Порог считает только сервер: `requiredAccepts = max(1,
+ceil(активныеЧлены × joinAcceptRatio))`, `joinAcceptRatio` по умолчанию `0.30`.
+Деление — `BigDecimal` с `RoundingMode.CEILING`, чтобы дробный порог не «терял»
+голос. Заявитель в счёт не входит: по своей заявке он не голосует, а сразу
+после принятия сам становится активным членом — без вычета порог вырос бы от её
+же принятия. Правило — в спеке
+[`membership`](../openspec/specs/membership/spec.md).
 
 Голоса идемпотентны: частичный уникальный индекс
 `uk_join_request_pending_applicant WHERE status = 'PENDING'` не даёт завести
@@ -480,84 +450,43 @@ Flyway накатывает неприменённое до старта кон�
 
 ## 5. Трассировка: требование → код
 
-Таблица-указатель: где в системе реализовано каждое требование. Заполняется по
-мере реализации, чтобы в новой сессии быстро сориентироваться.
+Таблица «требование → код» руками не ведётся: она устаревает быстрее, чем её
+успевают править. Вместо неё — два источника, которые не могут разойтись с кодом.
 
-| Требование | Где реализовано | Тесты |
-|---|---|---|
-| `BR-JOIN-1` (регистрация и вход, профиль) | `AuthService`, `AuthController`, `TokenService`; клиент: `LoginViewModel`, `RegisterViewModel`, `SessionViewModel` | `AuthControllerTest`, `LoginViewModelTest`, `RegisterViewModelTest`, `SessionViewModelTest` |
-| `BR-JOIN-2` (подача заявки на вступление) | `JoinRequestService.submit`, `POST /api/join-requests`; клиент: `JoinRequestViewModel` | `JoinRequestServiceTest`, `JoinRequestControllerTest`, `JoinRequestViewModelTest` |
-| `BR-JOIN-4` (голосование действующих членов) | `JoinRequestService.vote`, `POST /api/join-requests/{id}/votes` | `JoinRequestServiceTest`, `JoinRequestControllerTest` |
-| `BR-JOIN-5` (решение по заявке, очередь у члена) | `JoinRequestService`: подсчёт порога и смена статуса; заявитель исключён из электората своей заявки, иначе принятие «поднимало» бы порог уже решённой заявки; клиент: `JoinRequestsViewModel`, `JoinRequestsScreen`, `PendingJoinRequestsViewModel` | `JoinRequestServiceTest`, `JoinRequestControllerTest`, `JoinRequestsViewModelTest` |
-| `BR-LIMIT-3` (приём при 30%) | `PeerflowThresholds.joinAcceptRatio` → `JoinRequestService` (`BigDecimal` + `CEILING`) | `PeerflowThresholdsTest`, `JoinRequestThresholdTest` |
-| `BR-VOTE-2` (один человек — один голос) | уникальность пары «заявка + голосующий» в `join_vote` | `JoinRequestServiceTest`, `JoinRequestControllerTest` |
-| `BR-VOTE-7` (утверждение потолка бюджета предложения) | Потолок утверждается тем же решением «делаем / не делаем»: `ProposalService.vote` → `VotingOutcome` переводит стадию, отдельного голоса по бюджету нет (`BR-BUDGET-3`) | `ProposalServiceTest`, `DecisionVoteTest` |
-| `BR-VOTE-8` (голос по вступлению) | `JoinVote`, `JoinRequestService.vote`; клиент: `JoinRequestsViewModel.vote` | `JoinRequestServiceTest`, `JoinRequestControllerTest`, `JoinRequestsViewModelTest` |
-| `BR-OVER-2`, `BR-LIFE-1` (внесение предложения, потолок бюджета обязателен) | `Proposal.create`, `ProposalService.create`, `POST /api/proposals`; клиент: `NewProposalViewModel` | `ProposalServiceTest`, `ProposalControllerTest`, `NewProposalViewModelTest` |
-| `BR-BUDGET-2`, `BR-BUDGET-3` (потолок обязателен и положителен) | `Proposal.create` (`budget` — потолок), проверка `budget > 0` в `V4__proposal.sql`; клиент: `NewProposalViewModel` | `ProposalServiceTest`, `ProposalControllerTest`, `NewProposalViewModelTest`, `FlywayMigrationTest` |
-| `BR-RANK-4` (сортировки списка) | `ProposalSort`, `ProposalService.comparatorFor`, `GET /api/proposals?sort=`; клиент: `ProposalViewModel.selectSort` | `ProposalRankingTest`, `ProposalControllerTest`, `ProposalViewModelTest` |
-| `BR-RANK-5` (секции «В работе» / «На обсуждении») | `ProposalService.list` → `ProposalListResponse`; клиент: `ProposalSections` | `ProposalServiceTest`, `ProposalControllerTest`, `ProposalViewModelTest` |
-| `BR-RANK-2` (метрика популярности) | сервер: `Proposal.popularity` (`участники + (за − против)`), участники включают авторов сообщений (`MessageRepository.findParticipants`); клиент берёт готовое число | `ProposalRankingTest`, `ProposalServiceTest` |
-| `BR-VOTE-4` (голос «делаем / не делаем») | `DecisionVote`, `Proposal.castVote`, `ProposalService.vote`, `POST /api/proposals/{id}/votes`; клиент: `ProposalDetailViewModel` | `DecisionVoteTest`, `ProposalControllerTest`, `ProposalDetailViewModelTest` |
-| `BR-VOTE-9` (срок голосования) | `VotingRules.deadlineFor`, `PeerflowThresholds.proposalVotingWindow`, `ClockConfig` | `VotingOutcomeTest`, `DecisionVoteTest` |
-| `BR-VOTE-10` (итог по большинству, без кворума) | `VotingOutcome.evaluate` (ветка «срок истёк») | `VotingOutcomeTest`, `DecisionVoteTest` |
-| `BR-VOTE-11` (досрочное закрытие: активность + перевес 2:1, не меньше двух голосов) | `VotingOutcome.evaluate`, `MIN_VOTES_FOR_EARLY_CLOSE`, `PeerflowThresholds.proposalEarlyCloseRatio`/`proposalEarlyCloseLead` | `VotingOutcomeTest`, `DecisionVoteTest` |
-| `BR-VOTE-12` (нет голосов — не делаем) | `VotingOutcome.evaluate` (ветка «нет ни одного голоса») | `VotingOutcomeTest`, `DecisionVoteTest` |
-| `BR-VOTE-13` (один голос на человека, можно менять) | уникальность `(proposal_id, voter_id)` в `V5__decision_vote.sql`, `Proposal.castVote` | `DecisionVoteTest`, `ProposalControllerTest`, `FlywayMigrationTest` |
-| `BR-LIMIT-5` (срок голосования 48 часов) | `PeerflowThresholds.proposalVotingWindow` | `PeerflowThresholdsTest`, `VotingOutcomeTest` |
-| `BR-LIMIT-6` (активность для досрочного закрытия 30%) | `PeerflowThresholds.proposalEarlyCloseRatio` | `PeerflowThresholdsTest`, `VotingOutcomeTest` |
-| `BR-SPAM-1` (скрытие при 3 метках) | `Message.isHidden`, `DiscussionService` (фильтр при чтении + число скрытых), порог `PeerflowThresholds.spamHideMarks`; клиент: `DiscussionSection` | `MessageRankingTest`, `DiscussionServiceTest`, `DiscussionViewModelTest` |
-| `BR-LIMIT-1` (порог удержания 70%) | `PeerflowThresholds.legitimacyRetainRatio` | `PeerflowThresholdsTest` |
-| `BR-LIMIT-2` (3 метки спама) | `PeerflowThresholds.spamHideMarks` → `DiscussionService` | `PeerflowThresholdsTest`, `MessageRankingTest` |
-| `BR-DISC-1` (сообщение под предложением) | `Message`, `DiscussionService.post`, `POST /api/proposals/{id}/messages`; клиент: `DiscussionViewModel.post` | `DiscussionServiceTest`, `DiscussionControllerTest`, `DiscussionViewModelTest` |
-| `BR-DISC-2` (одна реакция: плюс / минус / спам) | `ReactionKind`, `Reaction`, `Message.react`, уникальность `(message_id, member_id)` в `V6`; клиент: `DiscussionViewModel.react` | `DiscussionServiceTest`, `DiscussionControllerTest`, `DiscussionViewModelTest`, `FlywayMigrationTest` |
-| `BR-DISC-3` (вложенные ответы) | `Message.parent`, проверка «ответ в то же предложение» в `DiscussionService.loadParent`; клиент: `DiscussionSection` (`parentId`) | `DiscussionServiceTest`, `DiscussionControllerTest` |
-| `BR-DISC-4` (сортировка «Популярные») | `MessageOrder.POPULAR`, `MessageSort.parse`, `GET /api/proposals/{id}/messages?sort=` | `MessageRankingTest` |
-| `BR-DISC-5` (сортировка «Новые») | `MessageOrder.NEWEST`, `MessageSort.parse`; клиент: `DiscussionViewModel.selectSort` | `MessageRankingTest`, `DiscussionViewModelTest` |
-| `BR-DISC-6` (вложенные ветки подчиняются тем же правилам) | `DiscussionService.response` рекурсивно применяет порядок и скрытие | `MessageRankingTest` |
-| `BR-LEADER-5` (мандат утрачен ниже 70%) | `MandateThreshold`, `LeaderMandate`, `LegitimacyService.reconcile`; клиент: `LegitimacySection` (шкала удержания); порог — `PeerflowThresholds.legitimacyRetainRatio` | `MandateThresholdTest`, `LeaderElectionTest`, `LegitimacyControllerTest` |
-| `BR-LEGIT-2` (передача легитимности кандидату) | `LegitimacyEvent` (`DELEGATE`), `LegitimacyService.delegate`, `POST /api/proposals/{id}/legitimacy/{candidateId}`; клиент: `LegitimacyViewModel.delegate` | `LegitimacyServiceTest`, `LegitimacyControllerTest`, `LegitimacyViewModelTest` |
-| `BR-LEGIT-3` (независимость по задачам) | журнал и свёртка по `proposal_id` (`LegitimacyStanding.of`, `findAllForProposal(s)`); профиль: `GET /api/me/legitimacy` | `LegitimacyServiceTest`, `LegitimacyControllerTest`, `MyLegitimacyViewModelTest` |
-| `BR-LEGIT-4` (лидер — больше всех легитимности) | `LeaderElection.elect`, `LegitimacyService.electLeader`, `LeaderMandate`; клиент: `Leader` в `LegitimacyBoard` | `LeaderElectionTest`, `LegitimacyServiceTest`, `LegitimacyControllerTest` |
-| `BR-LEGIT-5` (вернуть легитимность себе) | `LegitimacyEvent` (`REVOKE`), `LegitimacyService.revoke`, `DELETE /api/proposals/{id}/legitimacy`; клиент: `LegitimacyViewModel.revoke` | `LegitimacyServiceTest`, `LegitimacyControllerTest`, `LegitimacyViewModelTest` |
-| `BR-LEGIT-6` (мандат прекращается при потере доверия) | `LeaderMandate.end(MANDATE_LOST)`, `Proposal.reopenForRevote`, `LegitimacyService.reconcile` | `LegitimacyServiceTest`, `LeaderElectionTest` |
-| `BR-LEADER-1` (выдвижение кандидата с ценой) | `Candidate.nominate`, `LegitimacyService.nominate`, `POST /api/proposals/{id}/legitimacy/candidates` с телом `NominateRequest`, уникальность `uk_candidate_proposal_member`; клиент: `LegitimacyViewModel.nominate(price)`, `NominateForm` | `LeaderElectionTest`, `LegitimacyControllerTest`, `LegitimacyViewModelTest` |
-| `BR-LEADER-4` (тай-брейкеры выбора) | `LeaderElection.elect`: поддержка → репутация → дата вступления → id | `LeaderElectionTest` |
-| `BR-LEADER-6`, `BR-LEADER-7` (утрата мандата, повторное решение) | `LegitimacyService.reconcile`, `Proposal.reopenForRevote`, `Proposal.votingOpenedAt`; клиент: `LegitimacySection` (пояснение) | `LegitimacyControllerTest`, `LegitimacyViewModelTest` |
-| `BR-REP-1` (легитимность → репутация) | `ReputationService.awardForClosedTask`, `ClosureService.finish` (при закрытии задачи), уникальный индекс `uk_reputation_ledger_proposal`; клиент: `CloseTaskScreen` (`reputationAwarded`) | `ClosureServiceTest`, `ClosureControllerTest`, `ReportViewModelTest` |
-| `BR-REP-2` (репутация рядом с аватаром) | `ReputationService.reputationOf`, `GET /api/me/legitimacy`; клиент: `MyLegitimacy.reputation`, профиль | `LegitimacyControllerTest`, `MyLegitimacyViewModelTest` |
-| `BR-REP-3` (репутация как витрина достижений) | `reputation_ledger` хранит причину и задачу начисления, профиль показывает сумму и последние записи | `LegitimacyControllerTest`, `MyLegitimacyViewModelTest` |
-| `BR-REP-4` (репутация как тай-брейкер) | `LeaderElection` (сравнение репутации кандидатов) | `LeaderElectionTest` |
-| `BR-BUDGET-1` (бюджет виртуальный, только учёт) | `BudgetExpense` + `V10__report.sql`: журнал трат без платежей; остаток считает сервер | `ReportServiceTest`, `ReportControllerTest` |
-| `BR-BUDGET-4` (траты бюджета лидером) | `BudgetExpense.of`, `ReportService.spend`, `POST /api/proposals/{id}/expenses`; трата пишется на действующий мандат, остаток считается по нему; клиент: `ReportViewModel.spend` | `ReportServiceTest`, `ReportControllerTest`, `ReportViewModelTest` |
-| `BR-BUDGET-5` (отдельного формата отчётности по тратам нет) | Отчёт — файлы и сообщения лидера (`ReportService.post`), журнал трат `budget_expense` — учёт, а не форма отчётности; остаток считается в `ReportService.reportOf` | `ReportServiceTest`, `ReportControllerTest` |
-| `BR-BUDGET-6` (реальных денег и эскроу нет) | В схеме и API нет платёжных сущностей; бюджет — только числа | — (осознанно вне MVP) |
-| `BR-BUDGET-7` (бюджет назначается заново при смене лидера) | `candidate.price` → `Proposal.assignTaskBudget` при выдаче мандата, `Proposal.reopenForRevote` сбрасывает `task_budget`; `budget_expense.mandate_id` (миграция `V13`) отделяет траты новой попытки от прошлых, которые остаются в журнале | `LegitimacyServiceTest`, `ReportServiceTest`, `FlywayMigrationTest` |
-| `BR-BUDGET-8`, `BR-BUDGET-9` (цена кандидата обязательна, не выше потолка и видна до голосования) | `Candidate.nominate`/`reprice`, `NominateRequest`, `CandidateResponse.price`; клиент: `NominateForm` в `LegitimacySection`, `LegitimacyViewModel.nominate(price)` | `LeaderElectionTest`, `LegitimacyControllerTest`, `LegitimacyViewModelTest` |
-| `BR-BUDGET-10` (без лидера виден потолок как ожидаемый бюджет) | `ReportService.budgetOf`: `task_budget`, а при его отсутствии `proposal.budget`; трата всё равно требует мандата (`requireLeader`) | `ReportServiceTest` |
-| `BR-LIFE-2`, `BR-LIFE-3` (дискуссия и кандидаты параллельно решению) | `ProposalStage.DISCUSSION`: `DiscussionService`, `LegitimacyService.nominate` доступны до решения о выполнении | `DiscussionServiceTest`, `LegitimacyServiceTest` |
-| `BR-LIFE-5`, `BR-LIFE-6` (лидер и исполнительный мандат) | `LegitimacyService.electLeader` при переходе в `IN_WORK`, `LeaderMandate`; право на отчёт и траты — `ReportService.requireLeader` | `LeaderElectionTest`, `ReportServiceTest` |
-| `BR-LIFE-7` (отчёт — файл или сообщение) | `ReportService.post`, `attachment` + обычное `Message`; клиент: `LeaderReportScreen`, `ReportViewModel.postReport` | `ReportServiceTest`, `ReportControllerTest`, `ReportViewModelTest` |
-| `BR-LIFE-8` (лидер запускает закрытие) | `Proposal.openClosure`, `ClosureService.open`, `POST /api/proposals/{id}/closure`; клиент: `CloseTaskScreen` | `ClosureServiceTest`, `ClosureControllerTest`, `ReportViewModelTest` |
-| `BR-LIFE-9` (сообщество решает, выполнено ли) | `ClosureVote`, `Proposal.castClosureVote`/`closureTally`, `ClosureService.vote`/`finish` | `ClosureServiceTest`, `ClosureControllerTest` |
-| `BR-OVER-7` (отчёты и дискуссия под ними) | Отчёт-текст пишется в `Message` и виден в ветке; файлы — `attachment` | `ReportServiceTest`, `DiscussionServiceTest` |
-| `BR-OVER-9` (лидер не решает за сообщество) | `ClosureService.open` требует мандат, но не даёт голоса за выполнение; итог считает `VotingOutcome` | `ClosureServiceTest`, `ClosureControllerTest` |
-| `BR-RANK-1`, `BR-RANK-3` (живость обсуждения без награды за объём) | `Proposal.popularity`: число участников и перевес голосов, а не количество сообщений | `ProposalRankingTest` |
-| `BR-LEADER-2` (кандидатам можно сразу передавать доверие) | `LegitimacyService.nominate` + `delegate` доступны на стадии `DISCUSSION` | `LegitimacyServiceTest`, `LegitimacyControllerTest` |
-| `BR-DISC-1` (живая лента) | `realtime/`: `EventPublisher`, `EventController`, `GET /api/events`; клиент: `ApiRealtimeClient`, `DiscussionViewModel` | `EventStreamTest`, `SseParserTest`, `DiscussionViewModelTest` |
-| `BR-VOTE-4` (живые счётчики) | `EventType.VOTE_CHANGED` из `ProposalService.vote` и `ClosureService.vote`; клиент перезапрашивает карточку | `EventStreamTest`, `DiscussionViewModelTest` |
-| `BR-VOTE-3` (право голоса неотчуждаемо) | Легитимность отделена от права голоса: `LegitimacyEvent` влияет на выбор лидера, но `DecisionVote` остаётся за каждым членом | `LegitimacyServiceTest`, `DecisionVoteTest` |
-| `BR-VOTE-5` (голос «выполнено / нет») | `ClosureVote`, `Proposal.castClosureVote`, `POST /api/proposals/{id}/closure/votes`; клиент: `ReportViewModel.vote` | `ClosureServiceTest`, `ClosureControllerTest`, `ReportViewModelTest` |
-| `BR-OVER-1`, `BR-OVER-3`, `BR-OVER-4` (равенство членов, дискуссия, решение) | Нет привилегий создателя: все действия проверяют только членство и мандат; дискуссия и голосование — `DiscussionService`, `ProposalService.vote` | `JoinRequestServiceTest`, `DiscussionServiceTest`, `ProposalControllerTest` |
-| `BR-OVER-5`, `BR-OVER-6` (ситуативный лидер и его власть) | `LeaderMandate` привязан к задаче; `ReportService.requireLeader` и `ClosureService.requireLeader` | `LeaderElectionTest`, `ReportServiceTest`, `ClosureServiceTest` |
-| `BR-OVER-8` (репутация рядом с аватаром после выполнения) | `ReputationService.awardForClosedTask` → `reputation_ledger`; профиль и `Leader` в доске задачи | `ClosureServiceTest`, `LegitimacyControllerTest` |
-| `BR-PROB-1`–`BR-PROB-4` (иллюстрация проблемы) | Вступительный экран «боль» на демо-данных: шумный чат, спам, крикливые вместо умных, размытая ответственность | `DemoDataTest` |
-| `BR-SPAM-2`, `BR-RISK-1`, `BR-LIMIT-4` (осознанно отложено) | В коде отсутствует по решению MVP — см. `peerflow.md`, раздел 10 | — |
-| `BR-PRIV-1` (контент только для членов) | `SecurityConfig`: открыты `/api/auth/register`, `/api/auth/login` и health, остальное требует JWT; `ProposalService.loadProposal` ищет предложение только в своём сообществе; клиент: `AuthInterceptor`, `SessionViewModel` | `AuthControllerTest`, `JoinRequestControllerTest`, `ProposalControllerTest`, `SessionViewModelTest` |
-| `BR-PRIV-2` (удалённый аккаунт не стирается, а помечается) | схема и инварианты БД: миграции Flyway, соглашение «PK = uuid, удаление — пометкой» (`User.status`), аватары на диске | `FlywayMigrationTest`, `UserRepositoryTest` |
+**Где правило реализовано.** Каждый класс и тест ссылается на ID требования в
+javadoc/KDoc (`{@code BR-DISC-4}`), поэтому трассировка получается запросом:
 
-> Таблица неполная намеренно: она растёт вместе с системой. Если правило
-> реализовано и его тут нет — это дефект документа, добавьте строку.
+```powershell
+# все места, где упомянуто требование (код, тесты, клиент)
+Get-ChildItem backend\src,android\app\src -Recurse -Include *.java,*.kt |
+    Select-String -Pattern "BR-DISC-4" |
+    ForEach-Object { "{0}:{1}" -f $_.Filename, $_.LineNumber }
+```
+
+**Что затронет правка.** Обратный запрос — какие требования зависят от класса:
+
+```powershell
+Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageOrder.java -Pattern "BR-"
+```
+
+Правило работает, потому что 77 из 91 требования уже проставлены в коде, а в
+тестах — 306 ссылок. Ссылка на требование — часть определения «сделано»: код без
+неё не считается реализацией правила.
+
+### Правила без кода
+
+Единственное, что запросом не получить, — правила, которых в системе намеренно
+нет. Их немного, и они перечислены здесь, чтобы отсутствие кода не выглядело
+забывчивостью:
+
+| Требование | Почему кода нет |
+|---|---|
+| `BR-BUDGET-6` | Реальных денег, платёжной интеграции и эскроу нет — бюджет только учётный |
+| `BR-SPAM-2` | Защиты от сговора массовыми метками нет — ждём реального кейса |
+| `BR-RISK-1` | Кворум не требуется — решение проходит большинством проголосовавших |
+| `BR-LIMIT-4` | Пороги не меняются через предложение — они конфигурация сервера |
+
+Основание — спека [`product-baseline`](../openspec/specs/product-baseline/spec.md).
 
 ---
 
@@ -613,5 +542,6 @@ backend), наружу публикуется только хост-nginx на �
 переопределяется свойствами `-PpeerflowDebugBaseUrl` / `-PpeerflowReleaseBaseUrl`)
 — код при смене окружения не правится.
 
-Развёртывание и CI/CD осознанно вне рамок MVP (`docs/peerflow.md`, раздел 10):
-эти файлы нужны только для ручной проверки на реальном устройстве.
+Развёртывание и CI/CD осознанно вне рамок MVP (см. спеку
+[`product-baseline`](../openspec/specs/product-baseline/spec.md)): эти файлы
+нужны только для ручной проверки на реальном устройстве.
