@@ -30,16 +30,18 @@ import androidx.compose.ui.unit.dp
 import ru.peerflow.demo.data.model.DiscussionMessage
 import ru.peerflow.demo.data.model.DiscussionThread
 import ru.peerflow.demo.data.model.MessageSort
-import ru.peerflow.demo.data.model.ReactionKind
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.feature.discussion.DiscussionState
 
 /**
- * Блок обсуждения под предложением (`BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1`).
+ * Блок обсуждения под предложением (`BR-DISC-1`–`BR-DISC-7`, `BR-REL-1`).
  *
  * Ветку и порядок сообщений целиком присылает сервер: клиент её не
  * пересортировывает и не восстанавливает дерево из плоского списка. Иначе
- * правило «плюсы поднимают, минусы опускают» пришлось бы повторять на каждой
+ * правило «вверх поднимает, вниз опускает» пришлось бы повторять на каждой
  * платформе, и однажды оно разъехалось бы.
+ *
+ * Скрытых сообщений нет: метка «вниз» опускает аргумент, но не прячет его.
  *
  * Обсуждение живёт внутри прокручиваемой карточки предложения, поэтому здесь
  * обычные [Column], а не `LazyColumn`: вложенная ленивая прокрутка внутри
@@ -52,7 +54,7 @@ fun DiscussionSection(
     sending: Boolean,
     onSelectSort: (MessageSort) -> Unit,
     onPost: (String, String?) -> Unit,
-    onReact: (String, ReactionKind) -> Unit,
+    onReact: (String, RelevanceMark) -> Unit,
     onRetry: () -> Unit,
 ) {
     Card(
@@ -127,9 +129,9 @@ private fun LoadedThread(
     thread: DiscussionThread,
     sending: Boolean,
     onPost: (String, String?) -> Unit,
-    onReact: (String, ReactionKind) -> Unit,
+    onReact: (String, RelevanceMark) -> Unit,
 ) {
-    if (thread.isEmpty && thread.hidden == 0L) {
+    if (thread.isEmpty) {
         Text(
             "Пока никто не высказался. Первый аргумент — ваш.",
             style = MaterialTheme.typography.bodyMedium,
@@ -147,20 +149,6 @@ private fun LoadedThread(
         )
     }
 
-    if (thread.hidden > 0) {
-        // Скрытие — не удаление (BR-SPAM-1): человек должен знать, что часть
-        // обсуждения он не видит, иначе пустота выглядит как «никто не писал».
-        Text(
-            if (thread.hidden == 1L) {
-                "1 сообщение скрыто метками «спам»."
-            } else {
-                "${thread.hidden} сообщений скрыто метками «спам»."
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-        )
-    }
-
     MessageComposer(parentId = null, sending = sending, onPost = onPost)
 }
 
@@ -170,7 +158,7 @@ private fun MessageItem(
     depth: Int,
     sending: Boolean,
     onPost: (String, String?) -> Unit,
-    onReact: (String, ReactionKind) -> Unit,
+    onReact: (String, RelevanceMark) -> Unit,
 ) {
     var replying by remember(message.id) { mutableStateOf(false) }
 
@@ -196,31 +184,37 @@ private fun MessageItem(
 
         Text(message.body, style = MaterialTheme.typography.bodyMedium)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // BR-REL-1: своё сообщение оценивать нельзя, поэтому кнопки не просто
+        // отклоняют нажатие, а недоступны сразу — сервер присылает canMark.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ReactionChoice(
-                kind = ReactionKind.PLUS,
-                count = message.plus,
-                active = message.myReaction == ReactionKind.PLUS,
+                mark = RelevanceMark.UP,
+                count = message.up,
+                active = message.myMark == RelevanceMark.UP,
                 color = Color(0xFF15803D),
-                enabled = !sending,
-                onClick = { onReact(message.id, ReactionKind.PLUS) },
+                enabled = !sending && message.canMark,
+                onClick = { onReact(message.id, RelevanceMark.UP) },
             )
             ReactionChoice(
-                kind = ReactionKind.MINUS,
-                count = message.minus,
-                active = message.myReaction == ReactionKind.MINUS,
+                mark = RelevanceMark.DOWN,
+                count = message.down,
+                active = message.myMark == RelevanceMark.DOWN,
                 color = Color(0xFFB91C1C),
-                enabled = !sending,
-                onClick = { onReact(message.id, ReactionKind.MINUS) },
+                enabled = !sending && message.canMark,
+                onClick = { onReact(message.id, RelevanceMark.DOWN) },
             )
-            ReactionChoice(
-                kind = ReactionKind.SPAM,
-                count = message.spam,
-                active = message.myReaction == ReactionKind.SPAM,
-                color = Color(0xFF57534E),
-                enabled = !sending,
-                onClick = { onReact(message.id, ReactionKind.SPAM) },
-            )
+            if (message.waitingForReview) {
+                // BR-REL-3: очередь внимания видна человеку, но порядок уже
+                // задан сервером — подпись только объясняет, почему сверху.
+                Text(
+                    "ждёт оценки",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                )
+            }
         }
 
         if (replying) {
@@ -248,7 +242,7 @@ private fun MessageItem(
 
 @Composable
 private fun ReactionChoice(
-    kind: ReactionKind,
+    mark: RelevanceMark,
     count: Long,
     active: Boolean,
     color: Color,
@@ -267,7 +261,9 @@ private fun ReactionChoice(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            kind.label,
+            // Подсказка прямо на кнопке: «вверх» и «вниз» — про пользу
+            // аргумента, а не про согласие с ним (BR-REL-1).
+            if (mark == RelevanceMark.UP) "▲" else "▼",
             color = color,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,

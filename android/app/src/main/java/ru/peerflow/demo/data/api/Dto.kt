@@ -117,10 +117,11 @@ data class MyVoteDto(
 )
 
 /**
- * Предложение в ответе API (`BR-RANK-2`, `BR-VOTE-9`).
+ * Предложение в ответе API (`BR-RANK-4`, `BR-RANK-6`, `BR-VOTE-9`).
  *
- * Посчитанные сервером [participants] и [popularity] клиент не пересчитывает:
- * метрика популярности — правило сообщества, и её формула живёт в одном месте.
+ * Посчитанные сервером [participants], [relevance] и счётчики меток клиент не
+ * пересчитывает: правило значимости — правило сообщества, и его формула живёт
+ * в одном месте (`BR-REL-2`). [participants] — справка, на порядок не влияет.
  */
 @Serializable
 data class ProposalDto(
@@ -135,7 +136,12 @@ data class ProposalDto(
     val votesFor: Long = 0,
     val votesAgainst: Long = 0,
     val participants: Long = 0,
-    val popularity: Long = 0,
+    val up: Long = 0,
+    val down: Long = 0,
+    val relevance: Long = 0,
+    val waitingForReview: Boolean = false,
+    val myMark: String? = null,
+    val canMark: Boolean = true,
     val createdAt: String,
     val decidedAt: String? = null,
     val votingDeadline: String? = null,
@@ -157,14 +163,14 @@ data class ProposalListDto(
 )
 
 /**
- * Сообщение дискуссии в ответе API (`BR-DISC-1`–`BR-DISC-3`, `BR-SPAM-1`).
+ * Сообщение дискуссии в ответе API (`BR-DISC-1`–`BR-DISC-3`, `BR-REL-2`).
  *
  * Ответы приходят вложенными в [replies], а не плоским списком с
  * `parentId`: порядок и вложенность — правило сообщества (`BR-DISC-6`), и
  * клиент показывает дерево как есть, не восстанавливая его сам.
  *
- * Счётчики реакций считает сервер: формула «плюсы поднимают, минусы опускают»
- * живёт в одном месте (`BR-DISC-4`).
+ * Счётчики меток и значимость считает сервер: формула «вверх поднимает, вниз
+ * опускает» живёт в одном месте (`BR-REL-2`).
  */
 @Serializable
 data class MessageDto(
@@ -173,23 +179,24 @@ data class MessageDto(
     val authorName: String,
     val body: String,
     val createdAt: String,
-    val plus: Long = 0,
-    val minus: Long = 0,
-    val spam: Long = 0,
-    val myReaction: String? = null,
+    val up: Long = 0,
+    val down: Long = 0,
+    val relevance: Long = 0,
+    val waitingForReview: Boolean = false,
+    val myMark: String? = null,
+    val canMark: Boolean = true,
     val replies: List<MessageDto> = emptyList(),
 )
 
 /**
- * Ветка обсуждения целиком (`BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1`).
+ * Ветка обсуждения целиком (`BR-DISC-1`–`BR-DISC-7`).
  *
- * [hidden] — сколько сообщений скрыто метками «спам». Без этого числа человек
- * видел бы пустоту и не знал, что обсуждение было и его скрыли.
+ * Скрытых сообщений больше нет: метка «вниз» опускает аргумент, но не прячет
+ * его (`BR-REL-1`), поэтому в ответе нет счётчика скрытых.
  */
 @Serializable
 data class ThreadDto(
     val messages: List<MessageDto> = emptyList(),
-    val hidden: Long = 0,
 )
 
 /** Новое сообщение или ответ на сообщение (`BR-DISC-1`, `BR-DISC-3`). */
@@ -199,9 +206,15 @@ data class PostMessageDto(
     val parentId: String? = null,
 )
 
-/** Реакция на сообщение (`BR-DISC-2`). */
+/** Метка «по делу» на сообщение (`BR-REL-1`). */
 @Serializable
 data class ReactionDto(
+    val kind: String,
+)
+
+/** Метка «по делу» на предложение (`BR-REL-1`, `BR-RANK-6`). */
+@Serializable
+data class ProposalMarkDto(
     val kind: String,
 )
 

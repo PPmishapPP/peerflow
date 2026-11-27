@@ -25,7 +25,7 @@ import ru.peerflow.demo.data.model.ProposalSections
 import ru.peerflow.demo.data.model.ProposalSort
 import ru.peerflow.demo.data.model.ProposalStage
 import ru.peerflow.demo.data.model.ProposalSummary
-import ru.peerflow.demo.data.model.ReactionKind
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.data.model.Report
 import ru.peerflow.demo.data.model.ReportUpload
 import ru.peerflow.demo.data.repo.AccountRepository
@@ -202,6 +202,7 @@ class FakeProposalRepository : ProposalRepository {
     var getError: Throwable? = null
     var createError: Throwable? = null
     var voteError: Throwable? = null
+    var markError: Throwable? = null
 
     var createResult: ProposalSummary = sampleProposal()
 
@@ -211,10 +212,14 @@ class FakeProposalRepository : ProposalRepository {
     /** Если задано — `vote()` вернёт именно это (например, уже принятое предложение). */
     var voteResult: ProposalSummary? = null
 
+    /** Если задано — `mark()` вернёт именно это. */
+    var markResult: ProposalSummary? = null
+
     var listCalls: Int = 0
     var getCalls: Int = 0
     var createCalls: Int = 0
     var voteCalls: Int = 0
+    var markCalls: Int = 0
 
     var lastSort: ProposalSort? = null
     var lastGetId: String? = null
@@ -223,6 +228,8 @@ class FakeProposalRepository : ProposalRepository {
     var lastCreateBudget: Long? = null
     var lastVoteId: String? = null
     var lastVoteInFavor: Boolean? = null
+    var lastMarkId: String? = null
+    var lastMarkKind: RelevanceMark? = null
 
     override suspend fun list(sort: ProposalSort): ProposalSections {
         listCalls++
@@ -263,7 +270,29 @@ class FakeProposalRepository : ProposalRepository {
             votesFor = if (inFavor) current.votesFor + 1 else current.votesFor,
             votesAgainst = if (inFavor) current.votesAgainst else current.votesAgainst + 1,
             myVote = MyVote(inFavor = inFavor),
-            popularity = current.popularity + 1,
+        )
+        sections = ProposalSections(
+            inWork = sections.inWork.map { if (it.id == proposalId) updated else it },
+            discussing = sections.discussing.map { if (it.id == proposalId) updated else it },
+        )
+        return updated
+    }
+
+    override suspend fun mark(proposalId: String, kind: RelevanceMark): ProposalSummary {
+        markCalls++
+        lastMarkId = proposalId
+        lastMarkKind = kind
+        markError?.let { throw it }
+        markResult?.let { return it }
+        val current = sections.byId(proposalId) ?: sampleProposal(id = proposalId)
+        // BR-REL-2: значимость — «вверх» минус «вниз»; сервер считает её сам,
+        // и фейк повторяет только то, что ему пришлют.
+        val updated = current.copy(
+            up = if (kind == RelevanceMark.UP) current.up + 1 else current.up,
+            down = if (kind == RelevanceMark.DOWN) current.down + 1 else current.down,
+            relevance = current.relevance +
+                if (kind == RelevanceMark.UP) 1 else -1,
+            myMark = kind,
         )
         sections = ProposalSections(
             inWork = sections.inWork.map { if (it.id == proposalId) updated else it },
@@ -300,7 +329,7 @@ class FakeDiscussionRepository : DiscussionRepository {
     var lastPostBody: String? = null
     var lastPostParentId: String? = null
     var lastReactId: String? = null
-    var lastReactKind: ReactionKind? = null
+    var lastReactKind: RelevanceMark? = null
 
     override suspend fun thread(proposalId: String, sort: MessageSort): DiscussionThread {
         threadCalls++
@@ -328,31 +357,30 @@ class FakeDiscussionRepository : DiscussionRepository {
         return threadResult
     }
 
-    override suspend fun react(messageId: String, kind: ReactionKind): DiscussionThread {
+    override suspend fun react(messageId: String, kind: RelevanceMark): DiscussionThread {
         reactCalls++
         lastReactId = messageId
         lastReactKind = kind
         reactError?.let { throw it }
         threadResult = DiscussionThread(
-            messages = threadResult.messages.map { it.withReaction(messageId, kind) },
-            hidden = threadResult.hidden,
+            messages = threadResult.messages.map { it.withMark(messageId, kind) },
         )
         return threadResult
     }
 
-    /** Проставляет реакцию сообщению и всем ответам: ветка плоская по смыслу. */
-    private fun DiscussionMessage.withReaction(id: String, kind: ReactionKind): DiscussionMessage {
+    /** Проставляет метку сообщению и всем ответам: ветка плоская по смыслу. */
+    private fun DiscussionMessage.withMark(id: String, kind: RelevanceMark): DiscussionMessage {
         val updated = if (this.id == id) {
             copy(
-                plus = if (kind == ReactionKind.PLUS) plus + 1 else plus,
-                minus = if (kind == ReactionKind.MINUS) minus + 1 else minus,
-                spam = if (kind == ReactionKind.SPAM) spam + 1 else spam,
-                myReaction = kind,
+                up = if (kind == RelevanceMark.UP) up + 1 else up,
+                down = if (kind == RelevanceMark.DOWN) down + 1 else down,
+                relevance = relevance + if (kind == RelevanceMark.UP) 1 else -1,
+                myMark = kind,
             )
         } else {
             this
         }
-        return updated.copy(replies = replies.map { it.withReaction(id, kind) })
+        return updated.copy(replies = replies.map { it.withMark(id, kind) })
     }
 }
 
@@ -390,10 +418,11 @@ fun sampleMessage(
     id: String = "m1",
     authorName: String = "Борис",
     body: String = "Предлагаю аренду",
-    plus: Long = 0,
-    minus: Long = 0,
-    spam: Long = 0,
-    myReaction: ReactionKind? = null,
+    up: Long = 0,
+    down: Long = 0,
+    myMark: RelevanceMark? = null,
+    canMark: Boolean = true,
+    waitingForReview: Boolean = false,
     replies: List<DiscussionMessage> = emptyList(),
 ) = DiscussionMessage(
     id = id,
@@ -401,10 +430,12 @@ fun sampleMessage(
     authorName = authorName,
     body = body,
     createdAt = "2026-11-20T11:00:00Z",
-    plus = plus,
-    minus = minus,
-    spam = spam,
-    myReaction = myReaction,
+    up = up,
+    down = down,
+    relevance = up - down,
+    waitingForReview = waitingForReview,
+    myMark = myMark,
+    canMark = canMark,
     replies = replies,
 )
 
@@ -731,7 +762,11 @@ fun sampleProposal(
     votesFor: Long = 2,
     votesAgainst: Long = 1,
     participants: Long = 4,
-    popularity: Long = 5,
+    up: Long = 3,
+    down: Long = 0,
+    waitingForReview: Boolean = false,
+    myMark: RelevanceMark? = null,
+    canMark: Boolean = true,
     votingClosed: Boolean = false,
     votingStatus: String = "Голосование идёт",
     myVote: MyVote? = null,
@@ -747,7 +782,12 @@ fun sampleProposal(
     votesFor = votesFor,
     votesAgainst = votesAgainst,
     participants = participants,
-    popularity = popularity,
+    up = up,
+    down = down,
+    relevance = up - down,
+    waitingForReview = waitingForReview,
+    myMark = myMark,
+    canMark = canMark,
     createdAt = "2026-11-20T10:00:00Z",
     decidedAt = null,
     votingDeadline = "2026-11-22T10:00:00Z",

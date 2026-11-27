@@ -1,5 +1,6 @@
 package ru.peerflow.discussion.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -25,6 +26,8 @@ import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.relevance.domain.Relevance;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
  * Сообщение дискуссии под предложением ({@code BR-DISC-1}).
@@ -37,9 +40,9 @@ import ru.peerflow.proposal.domain.Proposal;
  * тоже сообщение под задачей, просто написанное лидером. Поэтому дискуссия под
  * отчётом работает теми же правилами без второй реализации.
  *
- * <p>Реакции — часть агрегата сообщения: они не имеют смысла без него и
- * меняются только через {@link #react(User, ReactionKind)}, чтобы правило
- * «одна реакция на человека» нельзя было обойти.
+ * <p>Метки — часть агрегата сообщения: они не имеют смысла без него и
+ * меняются только через {@link #react(User, RelevanceMark)}, чтобы правило
+ * «одна метка на человека» нельзя было обойти.
  */
 @Entity
 @Table(name = "message")
@@ -126,37 +129,43 @@ public class Message {
     }
 
     /**
-     * Ставит или меняет реакцию этого члена ({@code BR-DISC-2},
+     * Ставит или меняет метку «по делу» этого члена ({@code BR-REL-1},
      * {@code BR-VOTE-6}).
      *
-     * <p>Одна реакция на человека: повторное нажатие меняет её вид, а не
-     * добавляет вторую. Поэтому «одновременно плюс и спам» невозможно, и
-     * скрытие спама нельзя накрутить сменой метки.
+     * <p>Одна метка на человека: повторное нажатие меняет её вид, а не
+     * добавляет вторую. Поэтому «одновременно вверх и вниз» невозможно, и
+     * значимость нельзя накрутить сменой метки.
+     *
+     * <p>Своё сообщение оценивать нельзя: иначе автор поднимал бы свой
+     * аргумент, то есть ровно то, что правило «поднимают другие» отменяет.
      *
      * @param member член сообщества
-     * @param kind   вид реакции
-     * @throws IllegalStateException если reacts не член сообщества предложения
+     * @param mark   вид метки
+     * @throws IllegalStateException если ставит не член сообщества или автор
      */
-    public void react(User member, ReactionKind kind) {
-        Objects.requireNonNull(member, "реагирующий обязателен");
-        Objects.requireNonNull(kind, "вид реакции обязателен");
+    public void react(User member, RelevanceMark mark) {
+        Objects.requireNonNull(member, "оценивающий обязателен");
+        Objects.requireNonNull(mark, "вид метки обязателен");
         if (!member.isActiveMember()
                 || !Objects.equals(member.getCommunity(), proposal.getCommunity())) {
-            throw new IllegalStateException("реагировать может только член сообщества");
+            throw new IllegalStateException("оценивать может только член сообщества");
+        }
+        if (Objects.equals(member, author)) {
+            throw new IllegalStateException("своё сообщение оценивать нельзя");
         }
         Reaction existing = reactionOf(member);
         if (existing == null) {
-            reactions.add(new Reaction(this, member, kind));
+            reactions.add(new Reaction(this, member, mark));
         } else {
-            existing.changeTo(kind);
+            existing.changeTo(mark);
         }
     }
 
     /**
-     * Реакция этого члена, если она есть.
+     * Метка этого члена, если она есть.
      *
      * @param candidate член сообщества
-     * @return реакция или {@code null}
+     * @return метка или {@code null}
      */
     public Reaction reactionOf(User candidate) {
         return reactions.stream()
@@ -166,48 +175,40 @@ public class Message {
     }
 
     /**
-     * Сколько меток «плюс» ({@code BR-DISC-4}).
+     * Сколько раз сообщение отметили «вверх» ({@code BR-REL-2}).
      *
-     * @return число плюсов
+     * @return число меток «вверх»
      */
-    public long plusCount() {
-        return count(ReactionKind.PLUS);
+    public long upCount() {
+        return count(RelevanceMark.UP);
     }
 
     /**
-     * Сколько меток «минус» ({@code BR-DISC-4}).
+     * Сколько раз сообщение отметили «вниз» ({@code BR-REL-2}).
      *
-     * @return число минусов
+     * @return число меток «вниз»
      */
-    public long minusCount() {
-        return count(ReactionKind.MINUS);
+    public long downCount() {
+        return count(RelevanceMark.DOWN);
     }
 
     /**
-     * Сколько меток «спам» ({@code BR-SPAM-1}).
+     * Значимость сообщения и место в очереди на внимание ({@code BR-REL-2},
+     * {@code BR-REL-3}).
      *
-     * @return число меток спама
+     * <p>Считается при чтении, а не хранится: иначе пришлось бы держать в
+     * схеме копию формулы, и она разошлась бы с доменом.
+     *
+     * @param now    текущий момент
+     * @param window окно ожидания оценки
+     * @return значимость сообщения
      */
-    public long spamCount() {
-        return count(ReactionKind.SPAM);
+    public Relevance relevance(Instant now, Duration window) {
+        return Relevance.of(upCount(), downCount(), createdAt, now, window);
     }
 
-    /**
-     * Скрыто ли сообщение как спам ({@code BR-SPAM-1}).
-     *
-     * <p>Скрытие, а не удаление: метку можно снять, и сообщение снова станет
-     * видимым. Порог приходит из настроек ({@code BR-LIMIT-2}), а не зашит
-     * числом: он может измениться без переписывания правил.
-     *
-     * @param hideMarks порог из настроек
-     * @return {@code true}, если меток спама достаточно для скрытия
-     */
-    public boolean isHidden(int hideMarks) {
-        return spamCount() >= hideMarks;
-    }
-
-    private long count(ReactionKind kind) {
-        return reactions.stream().filter(reaction -> reaction.getKind() == kind).count();
+    private long count(RelevanceMark mark) {
+        return reactions.stream().filter(reaction -> reaction.getKind() == mark).count();
     }
 
     public UUID getId() {
@@ -235,10 +236,10 @@ public class Message {
     }
 
     /**
-     * Реакции только для чтения: менять их можно лишь через
-     * {@link #react(User, ReactionKind)}.
+     * Метки только для чтения: менять их можно лишь через
+     * {@link #react(User, RelevanceMark)}.
      *
-     * @return неизменяемое представление реакций
+     * @return неизменяемое представление меток
      */
     public Set<Reaction> getReactions() {
         return Collections.unmodifiableSet(reactions);

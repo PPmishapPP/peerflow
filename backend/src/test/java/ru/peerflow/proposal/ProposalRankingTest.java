@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
@@ -20,21 +21,22 @@ import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.discussion.repo.MessageRepository;
 import ru.peerflow.discussion.service.DiscussionService;
 import ru.peerflow.discussion.web.dto.PostMessageRequest;
-import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.service.ProposalSort;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
+import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.support.PostgresTestBase;
 
 /**
- * Популярность и сортировки списка ({@code BR-RANK-1}–{@code BR-RANK-4}).
+ * Значимость предложений и сортировки списка ({@code BR-RANK-4}–
+ * {@code BR-RANK-6}, {@code BR-REL-2}, {@code BR-REL-3}).
  *
- * <p>Главное, что здесь защищается, — формула популярности: «участники плюс
- * перевес голосов» ({@code BR-RANK-2}). Объём активности её не повышает
- * ({@code BR-RANK-3}): повторные голоса одних и тех же людей и громкие
- * непопулярные предложения не должны всплывать наверх.
+ * <p>Главное, что здесь защищается, — предложение поднимают только явные метки
+ * «по делу». Ни число участников, ни объём обсуждения, ни перевес голосов
+ * «делаем / не делаем» на порядок не влияют: иначе активность поднимала бы
+ * задачу сама по себе ({@code BR-RANK-6}).
  *
  * <p>Сообщество намеренно большое (десять человек): при малом сообществе
  * голосование закрывалось бы досрочно прямо в тесте, и предложение уезжало бы
@@ -63,6 +65,9 @@ class ProposalRankingTest extends PostgresTestBase {
     @Autowired
     private DiscussionService discussionService;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private Community community;
     private User anna;
     private User boris;
@@ -90,87 +95,162 @@ class ProposalRankingTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Популярность = участники + перевес голосов (BR-RANK-2)")
-    void popularityIsParticipantsPlusVoteLead() {
+    @DisplayName("Значимость предложения — это «вверх» минус «вниз» (BR-REL-2)")
+    void relevanceIsUpMinusDown() {
         ProposalResponse proposal = create(anna, "Вода", 2000);
-        vote(boris, proposal.id(), true);
 
-        ProposalResponse afterVote = proposalService.get(anna.getId(), proposal.id());
+        mark(boris, proposal.id(), RelevanceMark.UP);
+        mark(vera, proposal.id(), RelevanceMark.UP);
+        ProposalResponse afterDown = mark(fourthMember(), proposal.id(), RelevanceMark.DOWN);
 
-        // Участники: автор и Борис = 2. Перевес: 1 − 0 = 1. Итого 3.
-        assertThat(afterVote.participants()).isEqualTo(2);
-        assertThat(afterVote.votesFor()).isEqualTo(1);
-        assertThat(afterVote.popularity()).isEqualTo(3);
+        assertThat(afterDown.up()).isEqualTo(2);
+        assertThat(afterDown.down()).isEqualTo(1);
+        assertThat(afterDown.relevance()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("Автор — участник, даже если сам не голосовал (BR-RANK-2)")
-    void authorCountsAsParticipantWithoutVoting() {
+    @DisplayName("Голоса «делаем / не делаем» значимость не меняют (BR-RANK-6)")
+    void votesDoNotAffectRelevance() {
         ProposalResponse proposal = create(anna, "Вода", 2000);
+
+        vote(boris, proposal.id(), true);
+        vote(vera, proposal.id(), true);
 
         ProposalResponse loaded = proposalService.get(anna.getId(), proposal.id());
 
-        assertThat(loaded.participants()).isEqualTo(1);
-        assertThat(loaded.popularity())
-                .as("голосов нет, перевес 0 — популярность равна числу участников")
-                .isEqualTo(1);
+        assertThat(loaded.votesFor()).isEqualTo(2);
+        assertThat(loaded.up()).isZero();
+        assertThat(loaded.down()).isZero();
+        assertThat(loaded.relevance())
+                .as("поднимают метки, а не голоса")
+                .isZero();
+        assertThat(loaded.waitingForReview())
+                .as("меток не было — предложение всё ещё ждёт оценки")
+                .isTrue();
     }
 
     @Test
-    @DisplayName("Повторные голоса одних и тех же не поднимают популярность (BR-RANK-3)")
-    void repeatedVotesDoNotRaisePopularity() {
-        ProposalResponse proposal = create(anna, "Вода", 2000);
-        vote(boris, proposal.id(), true);
-        long popularityOnce = proposalService.get(anna.getId(), proposal.id()).popularity();
+    @DisplayName("Автор — участник, но участники порядок не задают (BR-RANK-6)")
+    void participantsStayReferenceOnly() {
+        ProposalResponse quiet = create(anna, "Тихое", 2000);
+        ProposalResponse discussed = create(vera, "Обсуждаемое", 2000);
 
-        // Борис меняет голос туда-обратно и голосует ещё раз — «объём» растёт,
-        // а людей и перевес те же.
-        vote(boris, proposal.id(), false);
-        vote(boris, proposal.id(), true);
-        vote(boris, proposal.id(), true);
+        discussionService.post(anna.getId(), discussed.id(),
+                new PostMessageRequest("Первый аргумент", null));
+        discussionService.post(boris.getId(), discussed.id(),
+                new PostMessageRequest("Второй аргумент", null));
 
-        ProposalResponse after = proposalService.get(anna.getId(), proposal.id());
-
-        assertThat(after.participants()).isEqualTo(2);
-        assertThat(after.popularity())
-                .as("активность одного человека не должна раздувать метрику")
-                .isEqualTo(popularityOnce);
-    }
-
-    @Test
-    @DisplayName("Перевес «против» опускает популярность ниже числа участников (BR-RANK-2)")
-    void negativeLeadLowersPopularity() {
-        ProposalResponse proposal = create(anna, "Диско-шар", 30000);
-        vote(boris, proposal.id(), false);
-
-        ProposalResponse after = proposalService.get(anna.getId(), proposal.id());
-
-        // Участники: 2, перевес: 0 − 1 = −1. Итого 1.
-        assertThat(after.participants()).isEqualTo(2);
-        assertThat(after.popularity()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("Сортировка по популярности: поддержанное выше шумного (BR-RANK-1, BR-RANK-3)")
-    void popularSortPutsSupportedProposalFirst() {
-        ProposalResponse real = create(anna, "Аренда помещения", 12000);
-        ProposalResponse noise = create(vera, "Борьба с 5G", 3000);
-
-        // Живое обсуждение: двое поддержали.
-        vote(boris, real.id(), true);
-        vote(vera, real.id(), true);
-
-        // Шумное: голоса есть, но перевес отрицательный.
-        vote(anna, noise.id(), false);
-        vote(boris, noise.id(), false);
+        ProposalResponse loaded = proposalService.get(anna.getId(), discussed.id());
+        assertThat(loaded.participants())
+                .as("участники остаются справкой о задаче")
+                .isEqualTo(3);
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.POPULAR).discussing();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT).discussing();
 
-        assertThat(discussing)
-                .extracting(ProposalResponse::id)
-                .as("поддержанное выше шумного, хотя у шумного тоже есть голоса")
-                .containsExactly(real.id(), noise.id());
+        assertThat(discussing).extracting(ProposalResponse::id)
+                .as("объём обсуждения не поднимает: оба ждут оценки, порядок по дате")
+                .containsExactly(quiet.id(), discussed.id());
+    }
+
+    @Test
+    @DisplayName("Неоценённое предложение выше оценённого (BR-REL-3)")
+    void unratedGoesAboveRated() {
+        ProposalResponse supported = createWithDistinctTime(anna, "Поддержанное");
+        mark(boris, supported.id(), RelevanceMark.UP);
+        ProposalResponse fresh = createWithDistinctTime(vera, "Свежее без меток");
+
+        List<ProposalResponse> discussing =
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT).discussing();
+
+        assertThat(discussing).extracting(ProposalResponse::id)
+                .as("очередь внимания выше витрины оценённых")
+                .containsExactly(fresh.id(), supported.id());
+    }
+
+    @Test
+    @DisplayName("После окна неоценённое уходит в общий порядок со значимостью 0 (BR-REL-3)")
+    void expiredWindowLeavesWaitingBlock() {
+        ProposalResponse stale = create(anna, "Давно неоценённое", 2000);
+        ageProposal(stale.id(), 6);
+        // Спорное: метки есть, перевес ноль. Оно оценено, но значимость та же.
+        ProposalResponse neutral = createWithDistinctTime(vera, "Спорное с нулём");
+        mark(boris, neutral.id(), RelevanceMark.UP);
+        mark(fourthMember(), neutral.id(), RelevanceMark.DOWN);
+
+        ProposalResponse loaded = proposalService.get(anna.getId(), stale.id());
+        assertThat(loaded.waitingForReview())
+                .as("окно в пять часов истекло — блок ожидания закрыт")
+                .isFalse();
+        assertThat(loaded.relevance()).isZero();
+
+        List<ProposalResponse> discussing =
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT).discussing();
+
+        assertThat(discussing).extracting(ProposalResponse::id)
+                .as("оба вне блока ожидания, значимость 0 — порядок решает дата создания")
+                .containsExactly(stale.id(), neutral.id());
+    }
+
+    @Test
+    @DisplayName("После окна неоценённое стоит ниже оценённого «вверх» (BR-REL-3)")
+    void expiredWindowDoesNotFloatAboveRated() {
+        ProposalResponse stale = create(anna, "Давно неоценённое", 2000);
+        ageProposal(stale.id(), 6);
+        ProposalResponse supported = createWithDistinctTime(vera, "Поддержанное");
+        mark(boris, supported.id(), RelevanceMark.UP);
+
+        List<ProposalResponse> discussing =
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT).discussing();
+
+        assertThat(discussing).extracting(ProposalResponse::id)
+                .as("истёкшее окно не даёт второго шанса всплыть без меток")
+                .containsExactly(supported.id(), stale.id());
+    }
+
+    @Test
+    @DisplayName("Спорное +1/−1 считается оценённым (BR-REL-2)")
+    void zeroScoreIsNotWaiting() {
+        ProposalResponse neutral = create(anna, "Спорное", 2000);
+        mark(boris, neutral.id(), RelevanceMark.UP);
+        mark(vera, neutral.id(), RelevanceMark.DOWN);
+
+        ProposalResponse loaded = proposalService.get(anna.getId(), neutral.id());
+
+        assertThat(loaded.relevance()).isZero();
+        assertThat(loaded.waitingForReview()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Сортировка «По делу»: «вверх» поднимает выше «вниз» (BR-RANK-6)")
+    void relevantSortPutsUpMarkedFirst() {
+        ProposalResponse supported = create(anna, "Аренда помещения", 12000);
+        ProposalResponse noise = create(vera, "Борьба с 5G", 3000);
+
+        mark(boris, supported.id(), RelevanceMark.UP);
+        mark(fourthMember(), noise.id(), RelevanceMark.DOWN);
+
+        List<ProposalResponse> discussing =
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT).discussing();
+
+        assertThat(discussing).extracting(ProposalResponse::id)
+                .containsExactly(supported.id(), noise.id());
+    }
+
+    @Test
+    @DisplayName("При равной значимости выше созданное раньше (BR-REL-3)")
+    void equalScoreBreaksByEarlierDate() {
+        ProposalResponse first = createWithDistinctTime(anna, "Раннее");
+        ProposalResponse second = createWithDistinctTime(vera, "Позднее");
+
+        mark(boris, first.id(), RelevanceMark.UP);
+        mark(fourthMember(), second.id(), RelevanceMark.UP);
+
+        List<ProposalResponse> discussing =
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT).discussing();
+
+        assertThat(discussing).extracting(ProposalResponse::id)
+                .containsExactly(first.id(), second.id());
     }
 
     @Test
@@ -198,103 +278,74 @@ class ProposalRankingTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Сортировка по умолчанию — популярность (BR-RANK-4)")
-    void defaultSortIsPopular() {
-        assertThat(ProposalSort.parse(null)).isEqualTo(ProposalSort.POPULAR);
-        assertThat(ProposalSort.parse("  ")).isEqualTo(ProposalSort.POPULAR);
+    @DisplayName("Сортировка по умолчанию — «По делу» (BR-RANK-4)")
+    void defaultSortIsRelevant() {
+        assertThat(ProposalSort.parse(null)).isEqualTo(ProposalSort.RELEVANT);
+        assertThat(ProposalSort.parse("  ")).isEqualTo(ProposalSort.RELEVANT);
+        assertThat(ProposalSort.parse("relevant")).isEqualTo(ProposalSort.RELEVANT);
         assertThat(ProposalSort.parse("budget")).isEqualTo(ProposalSort.BUDGET);
         assertThat(ProposalSort.parse("new")).isEqualTo(ProposalSort.NEW);
     }
 
     @Test
-    @DisplayName("Неизвестная сортировка — ошибка клиента, а не молчаливая подмена (BR-RANK-4)")
+    @DisplayName("Прежнее «popular» — ошибка клиента, а не молчаливая подмена (BR-RANK-4)")
     void rejectsUnknownSort() {
-        assertThatThrownBy(() -> ProposalSort.parse("cheapest"))
+        assertThatThrownBy(() -> ProposalSort.parse("popular"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("неизвестная сортировка");
+        assertThatThrownBy(() -> ProposalSort.parse("cheapest"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    @DisplayName("Популярность в секции «В работе» считается по тем же правилам (BR-RANK-2)")
-    void popularityWorksForProposalsInWork() {
-        ProposalResponse accepted = create(anna, "Вода", 2000);
-        vote(anna, accepted.id(), true);
-        vote(boris, accepted.id(), true);
-        vote(vera, accepted.id(), true);
-
-        Proposal proposal = proposalRepository.findByIdWithVotes(accepted.id()).orElseThrow();
-
-        assertThat(proposal.participants()).isEqualTo(3);
-        assertThat(proposal.popularity()).isEqualTo(6);
-    }
-
-    @Test
-    @DisplayName("Авторы сообщений — тоже участники (BR-RANK-2)")
-    void messageAuthorsCountAsParticipants() {
+    @DisplayName("Своё предложение оценивать нельзя (BR-REL-1)")
+    void authorCannotMarkOwnProposal() {
         ProposalResponse proposal = create(anna, "Вода", 2000);
-        UUID proposalId = proposal.id();
 
-        discussionService.post(boris.getId(), proposalId,
-                new PostMessageRequest("Поддерживаю", null));
-        discussionService.post(vera.getId(), proposalId,
-                new PostMessageRequest("И я", null));
-
-        ProposalResponse loaded = proposalService.get(anna.getId(), proposalId);
-
-        // Автор и двое писавших = 3; голосов нет, перевес 0.
-        assertThat(loaded.participants()).isEqualTo(3);
-        assertThat(loaded.popularity()).isEqualTo(3);
+        assertThatThrownBy(() -> mark(anna, proposal.id(), RelevanceMark.UP))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("своё предложение");
+        assertThat(proposalService.get(anna.getId(), proposal.id()).up())
+                .as("значимость не изменилась")
+                .isZero();
     }
 
     @Test
-    @DisplayName("Объём сообщений популярность не поднимает (BR-RANK-3)")
-    void messageVolumeDoesNotRaisePopularity() {
+    @DisplayName("Своё предложение помечено недоступным для метки (BR-REL-1)")
+    void ownProposalHasNoMarkButtons() {
         ProposalResponse proposal = create(anna, "Вода", 2000);
-        UUID proposalId = proposal.id();
 
-        // Борис пишет много и отвечает сам себе — «объёма» много, людей один.
-        UUID rootId = discussionService.post(boris.getId(), proposalId,
-                new PostMessageRequest("Первое", null)).messages().get(0).id();
-        discussionService.post(boris.getId(), proposalId,
-                new PostMessageRequest("Второе", rootId.toString()));
-        discussionService.post(boris.getId(), proposalId,
-                new PostMessageRequest("Третье", rootId.toString()));
-
-        ProposalResponse after = proposalService.get(anna.getId(), proposalId);
-
-        assertThat(after.participants())
-                .as("участник считается один раз, сколько бы он ни написал")
-                .isEqualTo(2);
-        assertThat(after.popularity())
-                .as("громкое обсуждение не поднимает предложение")
-                .isEqualTo(2);
+        assertThat(proposalService.get(anna.getId(), proposal.id()).canMark()).isFalse();
+        assertThat(proposalService.get(boris.getId(), proposal.id()).canMark()).isTrue();
     }
 
     @Test
-    @DisplayName("Сортировка по популярности учитывает авторов сообщений (BR-RANK-1)")
-    void popularSortCountsMessageAuthors() {
-        ProposalResponse quiet = create(anna, "Тихое", 2000);
-        ProposalResponse discussed = create(vera, "Обсуждаемое", 2000);
+    @DisplayName("Одна метка на человека: повторное нажатие меняет её (BR-REL-1)")
+    void markIsSinglePerMember() {
+        ProposalResponse proposal = create(anna, "Вода", 2000);
 
-        // У обсуждаемого два автора сообщений — участников больше.
-        discussionService.post(anna.getId(), discussed.id(),
-                new PostMessageRequest("Первый аргумент", null));
-        discussionService.post(boris.getId(), discussed.id(),
-                new PostMessageRequest("Второй аргумент", null));
+        mark(boris, proposal.id(), RelevanceMark.UP);
+        ProposalResponse after = mark(boris, proposal.id(), RelevanceMark.DOWN);
 
-        List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.POPULAR).discussing();
-
-        assertThat(discussing).extracting(ProposalResponse::id)
-                .as("живое обсуждение поднимает предложение выше тихого")
-                .contains(quiet.id(), discussed.id())
-                .startsWith(discussed.id());
+        assertThat(after.up()).isZero();
+        assertThat(after.down()).isEqualTo(1);
+        assertThat(proposalReactions(proposal.id()))
+                .as("в базе одна строка метки, а не две")
+                .hasSize(1);
     }
 
     private ProposalResponse create(User author, String title, long budget) {
         return proposalService.create(
                 author.getId(),
                 new CreateProposalRequest(title, "Описание предложения", budget));
+    }
+
+    /**
+     * Четвёртый участник — для случаев, где Анна, Борис и Вера уже заняты
+     * другой ролью в сценарии.
+     */
+    private User fourthMember() {
+        return userRepository.findByLogin("member3").orElseThrow();
     }
 
     /**
@@ -318,7 +369,29 @@ class ProposalRankingTest extends PostgresTestBase {
         }
     }
 
-    private void vote(User member, java.util.UUID proposalId, boolean inFavor) {
+    /**
+     * Отодвигает предложение в прошлое, чтобы окно ожидания истекло.
+     *
+     * <p>Через SQL: {@code created_at} неизменяем после создания, и это
+     * правильно — иначе окно можно было бы обнулить правкой сущности.
+     */
+    private void ageProposal(UUID proposalId, int hours) {
+        jdbcTemplate.update(
+                "update proposal set created_at = created_at - interval '1 hour' * ? where id = ?::uuid",
+                hours, proposalId.toString());
+    }
+
+    private List<UUID> proposalReactions(UUID proposalId) {
+        return jdbcTemplate.queryForList(
+                "select id from proposal_reaction where proposal_id = ?::uuid",
+                UUID.class, proposalId.toString());
+    }
+
+    private ProposalResponse mark(User member, UUID proposalId, RelevanceMark kind) {
+        return proposalService.react(member.getId(), proposalId, kind);
+    }
+
+    private void vote(User member, UUID proposalId, boolean inFavor) {
         proposalService.vote(member.getId(), proposalId, inFavor);
     }
 

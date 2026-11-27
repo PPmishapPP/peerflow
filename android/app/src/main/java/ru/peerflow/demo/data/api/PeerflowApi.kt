@@ -78,7 +78,7 @@ interface PeerflowApi {
      * Список предложений двумя секциями (`BR-RANK-5`).
      *
      * Сортировку задаёт параметр `sort` (`BR-RANK-4`): порядок считает сервер,
-     * потому что метрика популярности — правило сообщества, а не клиента.
+     * потому что правило значимости — правило сообщества, а не клиента.
      */
     @GET("api/proposals")
     suspend fun proposals(@Query("sort") sort: String): ProposalListDto
@@ -101,11 +101,25 @@ interface PeerflowApi {
     ): ProposalDto
 
     /**
-     * Ветка обсуждения предложения (`BR-DISC-1`–`BR-DISC-5`).
+     * `BR-REL-1`, `BR-RANK-6`: поставить или сменить метку «по делу» на
+     * предложении.
+     *
+     * Отдельная точка от голосования: метка и голос — разные шкалы, и
+     * смешивать их в одном запросе значило бы однажды перепутать одно с
+     * другим.
+     */
+    @POST("api/proposals/{id}/marks")
+    suspend fun markProposal(
+        @Path("id") proposalId: String,
+        @Body body: ProposalMarkDto,
+    ): ProposalDto
+
+    /**
+     * Ветка обсуждения предложения (`BR-DISC-1`–`BR-DISC-7`).
      *
      * Порядок сообщений на каждом уровне ветки задаёт `sort`
-     * (`BR-DISC-4`, `BR-DISC-5`): правило ранжирования — общее для
-     * сообщества, поэтому считает его сервер.
+     * (`BR-DISC-5`, `BR-DISC-7`): правило значимости — общее для сообщества,
+     * поэтому считает его сервер.
      */
     @GET("api/proposals/{id}/messages")
     suspend fun messages(
@@ -120,7 +134,7 @@ interface PeerflowApi {
         @Body body: PostMessageDto,
     ): ThreadDto
 
-    /** `BR-DISC-2`: поставить или сменить свою реакцию на сообщение. */
+    /** `BR-REL-1`: поставить или сменить свою метку «по делу» на сообщении. */
     @POST("api/messages/{id}/reactions")
     suspend fun react(
         @Path("id") messageId: String,

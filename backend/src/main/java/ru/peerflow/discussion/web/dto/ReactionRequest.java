@@ -2,20 +2,20 @@ package ru.peerflow.discussion.web.dto;
 
 import jakarta.validation.constraints.NotNull;
 
-import ru.peerflow.discussion.domain.ReactionKind;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
- * Реакция на сообщение ({@code BR-DISC-2}).
+ * Метка «по делу» на сообщение ({@code BR-REL-1}).
  *
- * <p>{@code @NotNull}: отсутствие реакции — ошибка клиента, а не молчаливый
- * выбор «плюс». Иначе опечатка в теле запроса поднимала бы сообщение вместо
+ * <p>{@code @NotNull}: отсутствие метки — ошибка клиента, а не молчаливый
+ * выбор «вверх». Иначе опечатка в теле запроса поднимала бы сообщение вместо
  * того, чтобы быть замеченной.
  *
- * @param kind {@code PLUS}, {@code MINUS} или {@code SPAM}
+ * @param kind {@code UP} — стоит прочитать первым, {@code DOWN} — не по делу
  */
 public record ReactionRequest(
 
-        @NotNull(message = "реакция обязательна")
-        ReactionKind kind
+        @NotNull(message = "метка обязательна")
+        RelevanceMark kind
 ) {
 }

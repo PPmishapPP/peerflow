@@ -18,10 +18,10 @@
 | Часть | Состояние |
 |---|---|
 | Мобильное приложение | Один модуль (`android/`) на реальном API: вход, регистрация, вступление в сообщество, список и карточка предложения с голосованием, дискуссия, легитимность и лидер, отчёт лидера с бюджетом, закрытие задачи и живое обновление ленты. Демо-данные остались только на экране «боль» |
-| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список с секциями и сортировками, голосование «делаем / не делаем», дискуссия с ответами и реакциями, передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий. Домены `auth`, `community`, `proposal`, `discussion`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
-| База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату) |
+| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список с секциями и сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий. Домены `auth`, `community`, `proposal`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
+| База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`) |
 | Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED` |
-| Тесты | Бэкенд — 274 теста на реальном PostgreSQL в контейнере; клиент — 156 модульных тестов ViewModel, разбора SSE и демо-данных |
+| Тесты | Бэкенд — 302 теста на реальном PostgreSQL в контейнере; клиент — 161 модульный тест ViewModel, разбора SSE и демо-данных |
 | Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт); файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/` |
 
 > MVP собран целиком: человек вносит предложение с обязательным бюджетом,
@@ -31,7 +31,9 @@
 > лидера задачи; лидер отчитывается файлами и сообщениями, распоряжается
 > бюджетом и запускает закрытие, а сообщество решает, выполнена ли работа.
 > Остаток легитимности лидера при закрытии становится репутацией. Дискуссия и
-> счётчики обновляются по SSE без перезагрузки экрана.
+> счётчики обновляются по SSE без перезагрузки экрана. Порядок аргументов и
+> предложений задают только явные метки «по делу»: «вниз» опускает, но ничего
+> не скрывает.
 
 ---
 
@@ -45,7 +47,8 @@
   считает правила. Реализованы домены `auth` (вход, токены), `community`
   (члены, заявки на вступление, голоса), `proposal` (предложения, бюджет,
   сортировки, голосование «делаем / не делаем», закрытие), `discussion`
-  (сообщения, реакции), `legitimacy` (доверие, кандидаты, мандат),
+  (сообщения, метки «по делу»), `relevance` (общая шкала значимости и блок
+  ожидания), `legitimacy` (доверие, кандидаты, мандат),
   `reputation` (журнал репутации), `report` (отчёты, вложения, траты бюджета) и
   `realtime` (SSE-поток событий).
 
@@ -66,17 +69,17 @@
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/data/api/PeerflowApi.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/PeerflowApi.kt) | Описание HTTP-API Retrofit: регистрация, вход, профиль, заявка, голос, предложения и голосование по ним, дискуссия и реакции, легитимность, отчёт и закрытие задачи | `BR-JOIN-*`, `BR-PRIV-1`, `BR-RANK-4`, `BR-VOTE-4`, `BR-DISC-1`–`BR-DISC-3`, `BR-LIFE-7`, `BR-LIFE-9` |
+| [`…/data/api/PeerflowApi.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/PeerflowApi.kt) | Описание HTTP-API Retrofit: регистрация, вход, профиль, заявка, голос, предложения, голосование и метки «по делу», дискуссия, легитимность, отчёт и закрытие задачи | `BR-JOIN-*`, `BR-PRIV-1`, `BR-RANK-4`, `BR-RANK-6`, `BR-VOTE-4`, `BR-DISC-1`–`BR-DISC-3`, `BR-REL-1`, `BR-LIFE-7`, `BR-LIFE-9` |
 | [`…/data/api/Dto.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/Dto.kt) | Транспортные DTO под JSON сервера | — |
 | [`…/data/api/EventSource.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/EventSource.kt) | Потребитель SSE: одно соединение на приложение, переподключение, разбор `event:`/`data:` по строкам | `BR-DISC-1`, `BR-VOTE-4`, `BR-LIFE-7` |
 | [`…/data/api/ApiCall.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/ApiCall.kt) | Единая обёртка вызовов: перевод кодов и тела ошибки в `ApiException` / `NetworkException` | — |
 | [`…/data/api/TokenStore.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/TokenStore.kt) | Хранение JWT между запусками | `BR-JOIN-1` |
 | [`…/data/api/AuthInterceptor.kt`](../android/app/src/main/java/ru/peerflow/demo/data/api/AuthInterceptor.kt) | Подстановка `Authorization: Bearer` в каждый запрос | `BR-PRIV-1` |
-| [`…/data/model/ProposalModels.kt`](../android/app/src/main/java/ru/peerflow/demo/data/model/ProposalModels.kt) | Модели предложения для экранов: стадия, сортировка, секции, «мой голос» | `BR-RANK-2`, `BR-RANK-4`, `BR-RANK-5` |
-| [`…/data/model/DiscussionModels.kt`](../android/app/src/main/java/ru/peerflow/demo/data/model/DiscussionModels.kt) | Модели дискуссии: сообщение с ответами, вид реакции, сортировка, число скрытых | `BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1` |
+| [`…/data/model/ProposalModels.kt`](../android/app/src/main/java/ru/peerflow/demo/data/model/ProposalModels.kt) | Модели предложения для экранов: стадия, сортировка, секции, «мой голос», метки «по делу» и значимость | `BR-RANK-4`–`BR-RANK-6`, `BR-REL-2`, `BR-REL-3` |
+| [`…/data/model/DiscussionModels.kt`](../android/app/src/main/java/ru/peerflow/demo/data/model/DiscussionModels.kt) | Модели дискуссии: сообщение с ответами, метка «по делу», сортировка, значимость и «ждёт оценки» | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-5`, `BR-DISC-7`, `BR-REL-1`–`BR-REL-3` |
 | [`…/data/model/LegitimacyModels.kt`](../android/app/src/main/java/ru/peerflow/demo/data/model/LegitimacyModels.kt) | Модели легитимности: кандидат, лидер со шкалой удержания, доска задачи, передача доверия, своя легитимность | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-1`–`BR-LEADER-6`, `BR-REP-2` |
 | [`…/data/model/ReportModels.kt`](../android/app/src/main/java/ru/peerflow/demo/data/model/ReportModels.kt) | Модели отчёта: файл, трата бюджета, остаток и доля потраченного, готовый к отправке файл, состояние закрытия с долями и «сколько молчит» | `BR-LIFE-7`–`BR-LIFE-9`, `BR-BUDGET-1`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-VOTE-5`, `BR-REP-1` |
-| [`…/data/repo/Repositories.kt`](../android/app/src/main/java/ru/peerflow/demo/data/repo/Repositories.kt) | Интерфейсы и реализации репозиториев аккаунта, заявки, предложений, дискуссии, легитимности, отчёта и закрытия | `BR-JOIN-2`–`BR-JOIN-5`, `BR-RANK-5`, `BR-VOTE-4`, `BR-DISC-1`–`BR-DISC-3`, `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LIFE-7`, `BR-LIFE-9` |
+| [`…/data/repo/Repositories.kt`](../android/app/src/main/java/ru/peerflow/demo/data/repo/Repositories.kt) | Интерфейсы и реализации репозиториев аккаунта, заявки, предложений, дискуссии, легитимности, отчёта и закрытия | `BR-JOIN-2`–`BR-JOIN-5`, `BR-RANK-5`, `BR-RANK-6`, `BR-VOTE-4`, `BR-DISC-1`–`BR-DISC-3`, `BR-REL-1`, `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LIFE-7`, `BR-LIFE-9` |
 | [`…/di/NetworkModule.kt`](../android/app/src/main/java/ru/peerflow/demo/di/NetworkModule.kt), [`…/di/RepositoryModule.kt`](../android/app/src/main/java/ru/peerflow/demo/di/RepositoryModule.kt) | Hilt: клиент HTTP, JSON, репозитории | — |
 | [`…/ui/session/SessionViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/session/SessionViewModel.kt) | Единая точка входа: есть токен → профиль, 401 → выход, нет сети → сообщение | `BR-JOIN-1`, `BR-PRIV-1` |
 | [`…/ui/auth/LoginScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/auth/LoginScreen.kt), [`LoginViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/auth/LoginViewModel.kt) | Вход по логину и паролю | `BR-JOIN-1` |
@@ -85,10 +88,10 @@
 | [`…/ui/join/JoinCommunityScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/join/JoinCommunityScreen.kt), [`JoinRequestViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/join/JoinRequestViewModel.kt) | Своя заявка на вступление и её состояние: на рассмотрении, принята, отклонена | `BR-JOIN-2`, `BR-JOIN-3`, `BR-JOIN-4` |
 | [`…/ui/join/JoinRequestsScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/join/JoinRequestsScreen.kt), [`JoinRequestsViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/join/JoinRequestsViewModel.kt) | Очередь заявок для действующего члена: прогресс до порога, голос «принять / отклонить» | `BR-JOIN-5`, `BR-VOTE-1`, `BR-VOTE-8`, `BR-LIMIT-3` |
 | [`…/ui/join/PendingJoinRequestsViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/join/PendingJoinRequestsViewModel.kt) | Счётчик ожидающих заявок для отметки в шапке главного экрана | `BR-JOIN-5` |
-| [`…/feature/proposal/ProposalViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/proposal/ProposalViewModel.kt), [`…/ui/screens/ProposalListScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/ProposalListScreen.kt) | Список предложений двумя секциями, переключение сортировки, вход в очередь заявок со счётчиком | `BR-RANK-4`, `BR-RANK-5`, `BR-JOIN-5` |
+| [`…/feature/proposal/ProposalViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/proposal/ProposalViewModel.kt), [`…/ui/screens/ProposalListScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/ProposalListScreen.kt) | Список предложений двумя секциями, переключение сортировки, заголовок «Ждёт оценки» по флагу с сервера, вход в очередь заявок со счётчиком | `BR-RANK-4`–`BR-RANK-6`, `BR-REL-3`, `BR-JOIN-5` |
 | [`…/feature/proposal/NewProposalViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/proposal/NewProposalViewModel.kt), [`…/ui/screens/NewProposalScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/NewProposalScreen.kt) | Внесение предложения: тема, описание, обязательный бюджет | `BR-OVER-2`, `BR-LIFE-1`, `BR-BUDGET-2` |
-| [`…/feature/proposal/ProposalDetailViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/proposal/ProposalDetailViewModel.kt), [`…/ui/screens/ProposalDetailScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/ProposalDetailScreen.kt) | Карточка предложения и голосование «делаем / не делаем» со сменой голоса; под карточкой — обсуждение | `BR-VOTE-4`, `BR-VOTE-9`–`BR-VOTE-13`, `BR-DISC-1` |
-| [`…/feature/discussion/DiscussionViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/discussion/DiscussionViewModel.kt), [`…/ui/components/DiscussionSection.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/components/DiscussionSection.kt) | Дискуссия под предложением: загрузка ветки, выбор сортировки, отправка сообщения и ответа, реакции, пояснение о скрытом спаме | `BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1` |
+| [`…/feature/proposal/ProposalDetailViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/proposal/ProposalDetailViewModel.kt), [`…/ui/screens/ProposalDetailScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/ProposalDetailScreen.kt) | Карточка предложения, голосование «делаем / не делаем» со сменой голоса, две стрелки «по делу»; под карточкой — обсуждение | `BR-VOTE-4`, `BR-VOTE-9`–`BR-VOTE-13`, `BR-REL-1`, `BR-RANK-6`, `BR-DISC-1` |
+| [`…/feature/discussion/DiscussionViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/discussion/DiscussionViewModel.kt), [`…/ui/components/DiscussionSection.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/components/DiscussionSection.kt) | Дискуссия под предложением: загрузка ветки в готовом порядке, выбор сортировки, отправка сообщения и ответа, две стрелки «по делу», недоступность метки на своём сообщении | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-5`, `BR-DISC-7`, `BR-REL-1`–`BR-REL-3` |
 | [`…/feature/legitimacy/LegitimacyViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/legitimacy/LegitimacyViewModel.kt), [`…/ui/components/LegitimacySection.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/components/LegitimacySection.kt) | Легитимность под задачей: кандидаты, лидер со шкалой удержания, выдвижение, передача и отзыв доверия; профиль — свои передачи и репутация | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-1`, `BR-LEADER-5`, `BR-LEADER-6`, `BR-REP-2` |
 | [`…/feature/report/ReportViewModel.kt`](../android/app/src/main/java/ru/peerflow/demo/feature/report/ReportViewModel.kt), [`…/ui/screens/LeaderReportScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/LeaderReportScreen.kt), [`…/ui/screens/CloseTaskScreen.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/screens/CloseTaskScreen.kt) | Отчёт лидера (файлы, журнал трат, остаток бюджета), публикация отчёта с выбором файла, запись траты; голосование «выполнено / нет» и показ перехода легитимности в репутацию | `BR-LIFE-7`–`BR-LIFE-9`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-VOTE-5`, `BR-OVER-7`, `BR-OVER-9`, `BR-REP-1` |
 | [`…/ui/components/DetailChrome.kt`](../android/app/src/main/java/ru/peerflow/demo/ui/components/DetailChrome.kt) | Общая обвязка внутренних экранов: верхняя панель, центр для загрузки и ошибки, плашка ошибки поверх показанных данных | — |
@@ -140,12 +143,12 @@
 |---|---|---|
 | [`backend/build.gradle.kts`](../backend/build.gradle.kts) | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper) | Инфраструктура |
 | [`backend/…/PeerflowApplication.java`](../backend/src/main/java/ru/peerflow/PeerflowApplication.java) | Точка входа, `@ConfigurationPropertiesScan` | — |
-| [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ | `BR-LIMIT-1`, `BR-LIMIT-2`, `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6` |
+| [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ, включая окно ожидания оценки `relevanceWindow` | `BR-LIMIT-1`, `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7` |
 | [`backend/…/config/ClockConfig.java`](../backend/src/main/java/ru/peerflow/config/ClockConfig.java) | Бин `Clock`: единственный источник «сейчас» | `BR-VOTE-9` |
 | [`backend/…/config/SecurityConfig.java`](../backend/src/main/java/ru/peerflow/config/SecurityConfig.java) | Безопасность: `/api/auth/*` и health открыты, остальное требует JWT, сессий нет | `BR-PRIV-1` |
 | [`backend/…/config/JwtProperties.java`](../backend/src/main/java/ru/peerflow/config/JwtProperties.java), [`JwtConfig.java`](../backend/src/main/java/ru/peerflow/config/JwtConfig.java) | Настройки и бин разбора JWT (HS256) | `BR-JOIN-1` |
 | [`backend/…/web/ApiExceptionHandler.java`](../backend/src/main/java/ru/peerflow/web/ApiExceptionHandler.java) | Перевод доменных исключений в `ProblemDetail` с русским текстом | — |
-| [`backend/src/main/resources/application.yml`](../backend/src/main/resources/application.yml) | Рабочие умолчания БД для локальной разработки, JPA `validate`, Flyway, Actuator, секрет JWT | — |
+| [`backend/src/main/resources/application.yml`](../backend/src/main/resources/application.yml) | Рабочие умолчания БД для локальной разработки, JPA `validate`, Flyway, Actuator, секрет JWT, `relevance-window: PT5H` | `BR-LIMIT-7` |
 | [`backend/src/main/resources/application-local.yml.example`](../backend/src/main/resources/application-local.yml.example) | Шаблон локального переопределения настроек БД | — |
 | [`backend/…/support/PostgresTestBase.java`](../backend/src/test/java/ru/peerflow/support/PostgresTestBase.java) | База интеграционных тестов: настоящий PostgreSQL в контейнере, настройки подставляет `@ServiceConnection` | — |
 | `backend/README.md` | Как настроить локальный PostgreSQL и запустить сервер | — |
@@ -175,34 +178,52 @@
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/proposal/domain/Proposal.java`](../backend/src/main/java/ru/peerflow/proposal/domain/Proposal.java), [`ProposalStage.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalStage.java) | Агрегат предложения: бюджет, стадия, голоса; фабрика `create` требует действующего члена и положительный бюджет | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-VOTE-1` |
+| [`…/proposal/domain/Proposal.java`](../backend/src/main/java/ru/peerflow/proposal/domain/Proposal.java), [`ProposalStage.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalStage.java) | Агрегат предложения: бюджет, стадия, голоса, метки «по делу»; фабрика `create` требует действующего члена и положительный бюджет; `react` запрещает метку своего предложения | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-VOTE-1`, `BR-REL-1` |
+| [`…/proposal/domain/ProposalReaction.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalReaction.java) | Метка «по делу» на предложении: одна на человека, вид `UP` / `DOWN` | `BR-REL-1`, `BR-RANK-6` |
 | [`…/proposal/domain/DecisionVote.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionVote.java), [`DecisionTally.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionTally.java) | Голос «делаем / не делаем» и сводка голосов | `BR-VOTE-4`, `BR-VOTE-13` |
 | [`…/proposal/domain/VotingRules.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingRules.java), [`VotingOutcome.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingOutcome.java) | Правило закрытия голосования: срок, досрочное закрытие при активности и перевесе, отказ без голосов | `BR-VOTE-9`–`BR-VOTE-12`, `BR-LIMIT-5`, `BR-LIMIT-6` |
-| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список с секциями и сортировками, карточка, голосование; ленивое закрытие истёкших голосований | `BR-OVER-2`, `BR-RANK-4`, `BR-RANK-5`, `BR-VOTE-4` |
-| [`…/proposal/service/ProposalSort.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalSort.java) | Разбор параметра `sort`: `popular`, `budget`, `new` | `BR-RANK-4` |
-| [`…/proposal/web/ProposalController.java`](../backend/src/main/java/ru/peerflow/proposal/web/ProposalController.java) | `GET /api/proposals?sort=`, `GET /api/proposals/{id}`, `POST /api/proposals`, `POST /api/proposals/{id}/votes` | `BR-OVER-2`, `BR-RANK-5`, `BR-VOTE-4` |
+| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список с секциями и сортировками, карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1`–`BR-REL-3` |
+| [`…/proposal/service/ProposalSort.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalSort.java) | Разбор параметра `sort`: `relevant`, `budget`, `new`; неизвестное значение — ошибка клиента | `BR-RANK-4` |
+| [`…/proposal/web/ProposalController.java`](../backend/src/main/java/ru/peerflow/proposal/web/ProposalController.java) | `GET /api/proposals?sort=`, `GET /api/proposals/{id}`, `POST /api/proposals`, `POST /api/proposals/{id}/votes`, `POST /api/proposals/{id}/marks` | `BR-OVER-2`, `BR-RANK-5`, `BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1` |
 | [`…/proposal/repo/ProposalRepository.java`](../backend/src/main/java/ru/peerflow/proposal/repo/ProposalRepository.java) | Запросы с `fetch join` голосов: список по сообществу и стадиям, карточка | `BR-RANK-5` |
+
+### Домен `relevance` (значимость и очередь внимания)
+
+| Место в коде | Что делает | Отношение к требованиям |
+|---|---|---|
+| [`…/relevance/domain/Relevance.java`](../backend/src/main/java/ru/peerflow/relevance/domain/Relevance.java) | Значимость как пара «ждёт оценки + перевес меток» и общий компаратор `ORDER`: неоценённое выше, затем по убыванию значимости, при равенстве — по возрастанию даты создания | `BR-REL-2`, `BR-REL-3`, `BR-LIMIT-7` |
+| [`…/relevance/domain/RelevanceMark.java`](../backend/src/main/java/ru/peerflow/relevance/domain/RelevanceMark.java) | Вид метки: `UP` («по делу»), `DOWN` («не по делу»); третьего состояния нет | `BR-REL-1` |
+| [`…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | `relevanceWindow` — окно ожидания оценки, умолчание `PT5H` | `BR-LIMIT-7` |
+
+### Где живёт правило значимости
+
+Одна шкала для сообщений и предложений: значимость = «вверх» минус «вниз»,
+неоценённое (ровно ноль меток) стоит выше оценённых, пока не истекло окно от
+`created_at`. Ключ порядка собирает [`Relevance`](../backend/src/main/java/ru/peerflow/relevance/domain/Relevance.java),
+потребители его не дублируют: сообщения — через `MessageOrder`, предложения —
+через `ProposalService.comparatorFor`. Клиент приходящий порядок не
+пересортировывает, а флаг `waitingForReview` использует только как повод
+нарисовать заголовок секции. Сами правила — в спеке
+[`relevance`](../openspec/specs/relevance/spec.md).
 
 ### Домен `discussion`
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/discussion/domain/Message.java`](../backend/src/main/java/ru/peerflow/discussion/domain/Message.java) | Сообщение под предложением: текст, автор, родитель для ответа; реакции — часть агрегата | `BR-DISC-1`, `BR-DISC-3` |
-| [`…/discussion/domain/Reaction.java`](../backend/src/main/java/ru/peerflow/discussion/domain/Reaction.java), [`ReactionKind.java`](../backend/src/main/java/ru/peerflow/discussion/domain/ReactionKind.java) | Реакция члена: «плюс», «минус», «спам» — ровно одна на человека | `BR-DISC-2`, `BR-VOTE-6` |
-| [`…/discussion/domain/MessageOrder.java`](../backend/src/main/java/ru/peerflow/discussion/domain/MessageOrder.java) | Порядок сообщений: «Популярные» (плюсы, затем минусы) и «Новые» | `BR-DISC-4`, `BR-DISC-5` |
-| [`…/discussion/service/DiscussionService.java`](../backend/src/main/java/ru/peerflow/discussion/service/DiscussionService.java) | Создание сообщения и ответа, реакции, сборка дерева, скрытие спама | `BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1` |
-| [`…/discussion/service/MessageSort.java`](../backend/src/main/java/ru/peerflow/discussion/service/MessageSort.java) | Разбор параметра `sort`: `popular`, `new` | `BR-DISC-4`, `BR-DISC-5` |
-| [`…/discussion/web/DiscussionController.java`](../backend/src/main/java/ru/peerflow/discussion/web/DiscussionController.java) | `GET/POST /api/proposals/{id}/messages`, `POST /api/messages/{id}/reactions` | `BR-DISC-1`–`BR-DISC-3` |
-| [`…/discussion/repo/MessageRepository.java`](../backend/src/main/java/ru/peerflow/discussion/repo/MessageRepository.java) | Ветка с авторами и реакциями одним запросом; авторы сообщений для метрики популярности | `BR-DISC-1`, `BR-RANK-2` |
+| [`…/discussion/domain/Message.java`](../backend/src/main/java/ru/peerflow/discussion/domain/Message.java) | Сообщение под предложением: текст, автор, родитель для ответа; метки — часть агрегата, `react` запрещает метку своего сообщения | `BR-DISC-1`, `BR-DISC-3`, `BR-REL-1` |
+| [`…/discussion/domain/Reaction.java`](../backend/src/main/java/ru/peerflow/discussion/domain/Reaction.java) | Метка члена на сообщении: `UP` или `DOWN`, ровно одна на человека | `BR-REL-1` |
+| [`…/discussion/domain/MessageOrder.java`](../backend/src/main/java/ru/peerflow/discussion/domain/MessageOrder.java) | Порядок сообщений: `relevant` (компаратор из `Relevance`) и `NEWEST` | `BR-DISC-5`, `BR-DISC-7`, `BR-REL-2` |
+| [`…/discussion/service/DiscussionService.java`](../backend/src/main/java/ru/peerflow/discussion/service/DiscussionService.java) | Создание сообщения и ответа, метки, сборка дерева; один `now` на ветку, скрытия нет | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-6`, `BR-DISC-7`, `BR-REL-1` |
+| [`…/discussion/service/MessageSort.java`](../backend/src/main/java/ru/peerflow/discussion/service/MessageSort.java) | Разбор параметра `sort`: `relevant`, `new`; неизвестное значение — ошибка клиента | `BR-DISC-5` |
+| [`…/discussion/web/DiscussionController.java`](../backend/src/main/java/ru/peerflow/discussion/web/DiscussionController.java) | `GET/POST /api/proposals/{id}/messages`, `POST /api/messages/{id}/reactions` | `BR-DISC-1`–`BR-DISC-3`, `BR-REL-1` |
+| [`…/discussion/repo/MessageRepository.java`](../backend/src/main/java/ru/peerflow/discussion/repo/MessageRepository.java) | Ветка с авторами и метками одним запросом | `BR-DISC-1` |
 
 ### Где живёт правило дискуссии
 
 Порядок и вложенность считает сервер, клиент показывает дерево как есть.
-Компараторы — `MessageOrder.POPULAR` / `NEWEST`, скрытие — фильтр при чтении,
-порог — `PeerflowThresholds.spamHideMarks`. Скрытый корень уносит всю ветку,
-поэтому ответ приходит парой `{messages, hidden}`. Сами правила — в спеках
-[`discussion`](../openspec/specs/discussion/spec.md) и
-[`spam-hiding`](../openspec/specs/spam-hiding/spec.md).
+Компаратор — `MessageOrder.relevant(now, window)`; метка «вниз» только опускает
+аргумент. Ответ приходит одним списком `messages` — счётчика скрытых больше нет.
+Сами правила — в спеке [`discussion`](../openspec/specs/discussion/spec.md).
 
 ### Домен `legitimacy` (легитимность и лидер)
 
@@ -360,7 +381,8 @@ Hibernate её сверяет (`ddl-auto=validate`). Если PostgreSQL нед�
 
 - **Существующие домены:** `auth` (вход и токены), `community` (члены,
   заявки, голоса), `proposal` (предложения, бюджет, голосование по решению,
-  закрытие задачи), `discussion` (сообщения, реакции), `legitimacy` (доверие,
+  закрытие задачи), `discussion` (сообщения, метки «по делу»), `relevance`
+  (общая шкала значимости и очередь внимания), `legitimacy` (доверие,
   кандидаты, мандат), `reputation` (журнал репутации), `report` (отчёты,
   вложения, траты бюджета), `realtime` (SSE-поток событий); общая
   конфигурация — `config`, сквозные HTTP-ошибки — `web`.
@@ -385,7 +407,7 @@ Flyway накатывает неприменённое до старта кон�
 | `V3__join_request.sql` | `join_request` (заявитель, «о себе», путь к аватару, статус, время решения) и `join_vote` (голос члена), частичный уникальный индекс ожидающей заявки | `BR-JOIN-4`, `BR-JOIN-5`, `BR-VOTE-8` |
 | `V4__proposal.sql` | `proposal` (автор, сообщество, тема, описание, бюджет, стадия, время создания и решения), проверки «бюджет > 0» и допустимой стадии, индекс по сообществу и стадии | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-BUDGET-3` |
 | `V5__decision_vote.sql` | `proposal_decision_vote` (предложение, голосующий, «за/против», время голоса и изменения), уникальность пары «предложение + голосующий» | `BR-VOTE-4`, `BR-VOTE-13` |
-| `V6__discussion.sql` | `message` (предложение, автор, родитель, текст, время) и `message_reaction` (сообщение, член, вид, время создания и изменения), уникальность пары «сообщение + член», проверка «текст не пустой» | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-2`, `BR-SPAM-1` |
+| `V6__discussion.sql` | `message` (предложение, автор, родитель, текст, время) и `message_reaction` (сообщение, член, вид, время создания и изменения), уникальность пары «сообщение + член», проверка «текст не пустой» | `BR-DISC-1`–`BR-DISC-3` |
 | `V7__legitimacy.sql` | `legitimacy_event` (задача, член, кандидат, вид, время) с колонкой `seq` для порядка, индекс по `(proposal_id, seq)`; триггер запрещает `UPDATE` | `BR-LEGIT-2`, `BR-LEGIT-3`, `BR-LEGIT-5` |
 | `V8__leader.sql` | `candidate` (задача + член, уникальность пары), `leader_mandate` (изначальная поддержка, начало, конец и причина), частичный уникальный индекс действующего мандата, `proposal.voting_opened_at` | `BR-LEADER-1`, `BR-LEADER-3`, `BR-LEADER-5`, `BR-LIFE-10` |
 | `V9__reputation.sql` | `reputation_ledger` (член, задача, очки, причина), уникальность начисления на задачу, триггер запрещает `UPDATE` | `BR-REP-1`, `BR-REP-4` |
@@ -393,6 +415,7 @@ Flyway накатывает неприменённое до старта кон�
 | `V11__closure.sql` | `closure_vote` (задача, голосующий, «выполнено/нет», время создания и изменения), уникальность пары «задача + голосующий»; `proposal.closure_opened_at` | `BR-LIFE-9`, `BR-VOTE-5` |
 | `V12__candidate_price.sql` | `candidate.price` (цена кандидата, «> 0»), `proposal.task_budget` (бюджет текущего мандата, «> 0 или пусто»); существующим строкам цена проставляется из потолка | `BR-BUDGET-2`, `BR-BUDGET-3`, `BR-BUDGET-8`, `BR-LIFE-6`, `BR-LIFE-10`, `BR-LEADER-1` |
 | `V13__expense_mandate.sql` | `budget_expense.mandate_id` (мандат, в рамках которого сделана трата) с внешним ключом и индексом; существующие траты привязываются к действовавшему мандату | `BR-BUDGET-4`, `BR-BUDGET-7` |
+| `V14__relevance_marks.sql` | Метки переведены на две стрелки: строки `message_reaction` удалены (старые `MINUS`/`SPAM` не отображаются в новую шкалу), ограничение `ck_message_reaction_kind` заменено на `('UP', 'DOWN')`; создана `proposal_reaction` (предложение, член, вид, время) с уникальностью пары «предложение + член» и индексом по предложению | `BR-REL-1`, `BR-REL-2`, `BR-RANK-6` |
 
 Соглашения для последующих миграций:
 
@@ -417,7 +440,8 @@ Flyway накатывает неприменённое до старта кон�
 | `proposal` | Предложение, стадия, потолок бюджета (`budget`), цена действующего лидера (`task_budget`) | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-LIFE-6` |
 | `proposal_decision_vote` | Голос «делаем / не делаем» | `BR-LIFE-4`, `BR-VOTE-4`, `BR-VOTE-13` |
 | `message` | Сообщения дискуссии и ответы | `BR-DISC-1`, `BR-DISC-3` |
-| `message_reaction` | Реакции на сообщения: плюс, минус, спам | `BR-DISC-2`, `BR-VOTE-6` |
+| `message_reaction` | Метки «по делу» на сообщения: «вверх» / «вниз» | `BR-REL-1` |
+| `proposal_reaction` | Метки «по делу» на предложениях: «вверх» / «вниз» | `BR-REL-1`, `BR-RANK-6` |
 | `candidate` | Кандидаты в лидеры и их цена | `BR-LEADER-1`, `BR-BUDGET-8` |
 | `leader_mandate` | Мандаты лидера: поддержка, начало и конец | `BR-LEADER-3`, `BR-LEADER-5`, `BR-LEADER-6` |
 | `legitimacy_event` | Журнал передачи и отзыва легитимности | `BR-LEGIT-2`, `BR-LEGIT-5` |
@@ -429,11 +453,11 @@ Flyway накатывает неприменённое до старта кон�
 ### Принятые технические решения
 
 - **Голоса идемпотентны:** уникальные ограничения не дают повторным нажатиям
-  создавать дубли. Касается реакций, голосов по решению и по закрытию.
+  создавать дубли. Касается меток «по делу», голосов по решению и по закрытию.
 - **Легитимность — журнал только на добавление:** пишем события «передал /
   отозвал», текущее состояние считаем из них. Даёт аудит и воспроизводимость.
 - **Пороги — константы конфигурации**, не «зашиты» в логику: `BR-LIMIT-1`,
-  `BR-LIMIT-2`, `BR-LIMIT-3`.
+  `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7`.
 - **Файлы отчётов** хранятся на диске сервера, в БД — только описание файла.
 - **Realtime** — только для «горячих» поверхностей: лента дискуссии, счётчики
   голосов, уведомления.
@@ -454,12 +478,12 @@ Flyway накатывает неприменённое до старта кон�
 успевают править. Вместо неё — два источника, которые не могут разойтись с кодом.
 
 **Где правило реализовано.** Каждый класс и тест ссылается на ID требования в
-javadoc/KDoc (`{@code BR-DISC-4}`), поэтому трассировка получается запросом:
+javadoc/KDoc (`{@code BR-DISC-5}`), поэтому трассировка получается запросом:
 
 ```powershell
 # все места, где упомянуто требование (код, тесты, клиент)
 Get-ChildItem backend\src,android\app\src -Recurse -Include *.java,*.kt |
-    Select-String -Pattern "BR-DISC-4" |
+    Select-String -Pattern "BR-DISC-5" |
     ForEach-Object { "{0}:{1}" -f $_.Filename, $_.LineNumber }
 ```
 
@@ -469,8 +493,8 @@ Get-ChildItem backend\src,android\app\src -Recurse -Include *.java,*.kt |
 Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageOrder.java -Pattern "BR-"
 ```
 
-Правило работает, потому что 77 из 91 требования уже проставлены в коде, а в
-тестах — 306 ссылок. Ссылка на требование — часть определения «сделано»: код без
+Правило работает, потому что 80 из 87 требований уже проставлены в коде, а ссылок
+на требования — 1432. Ссылка на требование — часть определения «сделано»: код без
 неё не считается реализацией правила.
 
 ### Правила без кода
@@ -482,7 +506,7 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 | Требование | Почему кода нет |
 |---|---|
 | `BR-BUDGET-6` | Реальных денег, платёжной интеграции и эскроу нет — бюджет только учётный |
-| `BR-SPAM-2` | Защиты от сговора массовыми метками нет — ждём реального кейса |
+| `BR-SPAM-2` | Защиты от сговора массовыми метками «вниз» нет — ждём реального кейса |
 | `BR-RISK-1` | Кворум не требуется — решение проходит большинством проголосовавших |
 | `BR-LIMIT-4` | Пороги не меняются через предложение — они конфигурация сервера |
 

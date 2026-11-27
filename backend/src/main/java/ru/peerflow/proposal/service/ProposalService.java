@@ -1,6 +1,7 @@
 package ru.peerflow.proposal.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -38,6 +39,8 @@ import ru.peerflow.proposal.web.dto.ProposalListResponse;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 import ru.peerflow.realtime.EventPublisher;
 import ru.peerflow.realtime.EventType;
+import ru.peerflow.relevance.domain.Relevance;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
  * Предложения и голосование «делаем / не делаем»
@@ -111,7 +114,8 @@ public class ProposalService {
                 clock.instant());
 
         Proposal saved = proposalRepository.save(proposal);
-        return response(saved, author, countMembers(author.getCommunity()), Set.of());
+        return response(saved, author, countMembers(author.getCommunity()), Set.of(),
+                clock.instant());
     }
 
     /**
@@ -150,16 +154,20 @@ public class ProposalService {
         // в разделе «В работе» до первого визита в карточку.
         reconcileClosures(proposals);
 
-        // Авторы сообщений — тоже участники ({@code BR-RANK-2}), и берём их
+        // Авторы сообщений — тоже участники ({@code BR-RANK-6}), и берём их
         // одним запросом на весь список: обходить сообщения каждого
         // предложения — это тот же N+1, только по другой таблице.
         Map<UUID, Set<UUID>> messageAuthors = messageAuthors(proposals);
 
-        Comparator<Proposal> order = comparatorFor(sort, messageAuthors);
+        // Момент чтения один на весь список: иначе два предложения, чьё окно
+        // ожидания истекает в эту секунду, попали бы в разные блоки, и
+        // порядок «поехал» бы между запросами (BR-REL-3).
+        Instant now = clock.instant();
+        Comparator<Proposal> order = comparatorFor(sort, now);
         List<ProposalResponse> inWork = section(
-                proposals, ProposalStage.IN_WORK, order, member, members, messageAuthors);
+                proposals, ProposalStage.IN_WORK, order, member, members, messageAuthors, now);
         List<ProposalResponse> discussing = section(
-                proposals, ProposalStage.DISCUSSION, order, member, members, messageAuthors);
+                proposals, ProposalStage.DISCUSSION, order, member, members, messageAuthors, now);
 
         return new ProposalListResponse(inWork, discussing);
     }
@@ -188,7 +196,7 @@ public class ProposalService {
         if (proposal.isClosureOpen()) {
             closureService.reconcile(proposal);
         }
-        return response(proposal, member, members, messageAuthors(proposal));
+        return response(proposal, member, members, messageAuthors(proposal), clock.instant());
     }
 
     /**
@@ -226,25 +234,60 @@ public class ProposalService {
         events.publishAfterCommit(
                 member.getCommunity(), EventType.VOTE_CHANGED, proposal.getId());
 
-        return response(proposal, member, members, messageAuthors(proposal));
+        return response(proposal, member, members, messageAuthors(proposal), clock.instant());
+    }
+
+    /**
+     * Ставит или меняет метку «по делу» на предложении ({@code BR-REL-1},
+     * {@code BR-RANK-6}).
+     *
+     * <p>Метка не является голосом «делаем / не делаем»: это разные шкалы
+     * ({@code BR-VOTE-6}), и предложение поднимается по меткам, а не по
+     * голосам.
+     *
+     * @param memberId   аккаунт из токена
+     * @param proposalId предложение
+     * @param mark       вид метки
+     * @return предложение после метки
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     * @throws ProposalNotFoundException   если предложения нет в этом сообществе
+     * @throws IllegalStateException       если это своё предложение
+     */
+    @Transactional
+    public ProposalResponse react(UUID memberId, UUID proposalId, RelevanceMark mark) {
+        User member = loadActiveMember(memberId);
+        Proposal proposal = loadProposal(member, proposalId);
+        long members = countMembers(member.getCommunity());
+
+        proposal.react(member, mark);
+        // BR-RANK-6: метки меняют порядок списка — «горячая» поверхность.
+        events.publishAfterCommit(
+                member.getCommunity(), EventType.VOTE_CHANGED, proposal.getId());
+
+        return response(proposal, member, members, messageAuthors(proposal), clock.instant());
     }
 
     /**
      * Порядок сортировки внутри секций ({@code BR-RANK-4}).
      *
+     * <p>Формула порядка «по делу» живёт в правиле значимости
+     * ({@link Relevance#ORDER}) и одна для сообщений и предложений. Сортировки
+     * по бюджету и новизне о метках не знают вовсе: иначе «по бюджету»
+     * перестала бы быть бюджетной.
+     *
      * <p>При равенстве метрики порядок добивается по времени создания: иначе
-     * два одинаковых по популярности предложения «прыгали» бы между запросами.
+     * два одинаковых предложения «прыгали» бы между запросами.
      */
-    private Comparator<Proposal> comparatorFor(ProposalSort sort,
-                                               Map<UUID, Set<UUID>> messageAuthors) {
+    private Comparator<Proposal> comparatorFor(ProposalSort sort, Instant now) {
         Comparator<Proposal> byNewest =
                 Comparator.comparing(Proposal::getCreatedAt).reversed();
         return switch (sort) {
-            case POPULAR -> Comparator
-                    .comparingLong((Proposal proposal) ->
-                            proposal.popularity(authorsOf(proposal, messageAuthors)))
-                    .reversed()
-                    .thenComparing(byNewest);
+            case RELEVANT -> {
+                Duration window = thresholds.relevanceWindow();
+                yield Comparator.comparing(
+                        (Proposal proposal) -> proposal.relevance(now, window),
+                        Relevance.ORDER);
+            }
             case BUDGET -> Comparator
                     .comparingLong(Proposal::getBudget).reversed()
                     .thenComparing(byNewest);
@@ -255,21 +298,23 @@ public class ProposalService {
     private List<ProposalResponse> section(List<Proposal> proposals, ProposalStage stage,
                                            Comparator<Proposal> order, User viewer,
                                            long members,
-                                           Map<UUID, Set<UUID>> messageAuthors) {
+                                           Map<UUID, Set<UUID>> messageAuthors,
+                                           Instant now) {
         return proposals.stream()
                 .filter(proposal -> proposal.getStage() == stage)
                 .sorted(order)
                 .map(proposal -> response(
-                        proposal, viewer, members, authorsOf(proposal, messageAuthors)))
+                        proposal, viewer, members, authorsOf(proposal, messageAuthors), now))
                 .toList();
     }
 
     /**
-     * Авторы сообщений по предложениям — одним запросом ({@code BR-RANK-2}).
+     * Авторы сообщений по предложениям — одним запросом.
      *
      * <p>Возвращаем множество идентификаторов, а не число: уникальность
      * участников считает домен вместе с автором и голосовавшими, иначе одна и
-     * та же формула жила бы в двух местах.
+     * та же формула жила бы в двух местах. На порядок эти данные не влияют:
+     * {@code participants} — справка о задаче ({@code BR-RANK-6}).
      */
     private Map<UUID, Set<UUID>> messageAuthors(List<Proposal> proposals) {
         if (proposals.isEmpty()) {
@@ -375,9 +420,10 @@ public class ProposalService {
     }
 
     private ProposalResponse response(Proposal proposal, User viewer, long members,
-                                      Collection<UUID> messageAuthors) {
+                                      Collection<UUID> messageAuthors, Instant now) {
         DecisionTally tally = proposal.tally();
         boolean open = proposal.getStage() == ProposalStage.DISCUSSION;
+        var relevance = proposal.relevance(now, thresholds.relevanceWindow());
 
         // Итог считаем только для открытого голосования: у решённого
         // предложения стадия — уже состоявшееся решение, и пересчитывать его
@@ -385,10 +431,11 @@ public class ProposalService {
         // которой решение приняли.
         String votingStatus = open
                 ? VotingOutcome.evaluate(tally, rules(), members,
-                        proposal.getCreatedAt(), clock.instant()).reason()
+                        proposal.getCreatedAt(), now).reason()
                 : closedReason(proposal.getStage());
 
         DecisionVote mine = proposal.voteOf(viewer);
+        var myReaction = proposal.reactionOf(viewer);
         return new ProposalResponse(
                 proposal.getId(),
                 proposal.getTitle(),
@@ -401,7 +448,14 @@ public class ProposalService {
                 tally.votesFor(),
                 tally.votesAgainst(),
                 proposal.participants(messageAuthors),
-                proposal.popularity(messageAuthors),
+                proposal.upCount(),
+                proposal.downCount(),
+                relevance.score(),
+                relevance.waitingForReview(),
+                myReaction == null ? null : myReaction.getKind(),
+                // BR-REL-1: своё предложение оценивать нельзя, и кнопки должны
+                // быть недоступны, а не отклонять нажатие после отправки.
+                !Objects.equals(proposal.getAuthor(), viewer),
                 proposal.getCreatedAt(),
                 proposal.getDecidedAt(),
                 rules().deadlineFor(proposal.getCreatedAt()),

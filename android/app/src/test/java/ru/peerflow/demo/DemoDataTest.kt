@@ -1,9 +1,9 @@
 package ru.peerflow.demo
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import androidx.compose.ui.graphics.Color
 import ru.peerflow.demo.data.DemoData
 import ru.peerflow.demo.data.Proposal
 import ru.peerflow.demo.data.ProposalStage
@@ -12,15 +12,19 @@ import ru.peerflow.demo.data.SortTab
 class DemoDataTest {
 
     @Test
-    fun popularSortPutsRealDiscussionFirstAndNoiseLast() {
-        val sorted = DemoData.sorted(SortTab.POPULAR)
+    fun relevantSortPutsRealDiscussionFirstAndNoiseLast() {
+        // BR-RANK-6: порядок задают метки «по делу», а не объём обсуждения.
+        val sorted = DemoData.sorted(SortTab.RELEVANT)
         assertEquals("p1", sorted.first().id)
         assertEquals("p2", sorted.last().id)
     }
 
     @Test
-    fun popularityDoesNotRewardSpamVolume() {
-        assertTrue(DemoData.rentProposal.popularity > DemoData.fiveGProposal.popularity)
+    fun relevanceDoesNotRewardSpamVolume() {
+        // BR-RANK-6: 412 сообщений и 12 участников не поднимают предложение —
+        // его опускают метки «не по делу».
+        assertTrue(DemoData.rentProposal.comments < DemoData.fiveGProposal.comments)
+        assertTrue(DemoData.rentProposal.relevance > DemoData.fiveGProposal.relevance)
     }
 
     @Test
@@ -31,9 +35,23 @@ class DemoDataTest {
     }
 
     @Test
-    fun threeSpamMarksHideMessage() {
-        val hidden = DemoData.rentProposal.messages.first { it.id == "r4" }
-        assertTrue(hidden.isHidden)
+    fun downMarksOnlyLowerTheMessage() {
+        // BR-REL-1: «вниз» опускает, но ничего не скрывает — сообщение про
+        // гараж остаётся в ветке со своей значимостью.
+        val noisy = DemoData.rentProposal.messages.first { it.id == "r4" }
+        assertEquals(-8, noisy.relevance)
+        assertEquals(
+            "в ветке нет отдельного признака «скрыто»",
+            DemoData.rentProposal.messages.size,
+            DemoData.rentProposal.messages.count { it.id.isNotBlank() },
+        )
+    }
+
+    @Test
+    fun messageRelevanceIsUpMinusDown() {
+        val mark = DemoData.rentProposal.messages.first { it.id == "r1" }
+        assertEquals(mark.up - mark.down, mark.relevance)
+        assertEquals(17, mark.relevance)
     }
 
     @Test
@@ -72,6 +90,9 @@ class DemoDataTest {
 
         assertEquals(ProposalStage.DISCUSSION, created.stage)
         assertTrue(created.justCreated)
+        // BR-REL-3: у нового предложения меток нет, поэтому значимость 0 —
+        // выше оценённых оно поднимется только через блок ожидания.
+        assertEquals(0, created.relevance)
         // Демо-предложения по умолчанию не помечены как только что внесённые.
         assertTrue(DemoData.allProposals.none { it.justCreated })
     }

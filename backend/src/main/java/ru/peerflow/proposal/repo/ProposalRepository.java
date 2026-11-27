@@ -15,15 +15,16 @@ import ru.peerflow.proposal.domain.ProposalStage;
 /**
  * Доступ к предложениям ({@code BR-OVER-2}, {@code BR-LIFE-1}).
  *
- * <p>Читаем сразу с автором и голосами: список и карточка всегда показывают
- * и автора, и счётчики ({@code BR-RANK-2}), а «ленивая» подгрузка на каждую
- * строку списка дала бы N+1 запрос. Голосующих внутри голосов тоже подгружаем
- * — без них нельзя посчитать уникальных участников.
+ * <p>Читаем сразу с автором, голосами и метками «по делу»: список и карточка
+ * всегда показывают и автора, и счётчики ({@code BR-RANK-6}), а «ленивая»
+ * подгрузка на каждую строку списка дала бы N+1 запрос. Голосующих внутри
+ * голосов тоже подгружаем — без них нельзя посчитать уникальных участников.
  *
- * <p>Сортировка по популярности в SQL не выражается честно: популярность —
- * функция от числа голосов и уникальных участников, и её формула должна жить
- * в одном месте — в домене ({@link Proposal#popularity()}). Поэтому из базы
- * приходят все нужные предложения, а порядок задаёт сервис.
+ * <p>Сортировка по значимости в SQL не выражается честно: значимость — функция
+ * от меток и времени создания, и её формула должна жить в одном месте — в
+ * правиле значимости ({@link Proposal#relevance(java.time.Instant,
+ * java.time.Duration)}). Поэтому из базы приходят все нужные предложения, а
+ * порядок задаёт сервис.
  */
 public interface ProposalRepository extends JpaRepository<Proposal, UUID> {
 
@@ -43,22 +44,26 @@ public interface ProposalRepository extends JpaRepository<Proposal, UUID> {
             join fetch proposal.author
             left join fetch proposal.votes vote
             left join fetch vote.voter
+            left join fetch proposal.reactions reaction
+            left join fetch reaction.member
             where proposal.community = :community and proposal.stage in :stages
             """)
     List<Proposal> findAllForCommunity(Community community, Collection<ProposalStage> stages);
 
     /**
-     * Одно предложение с автором и голосами.
+     * Одно предложение с автором, голосами и метками.
      *
      * @param id идентификатор предложения
      * @return предложение, если оно есть
      */
     @Query("""
-            select proposal
+            select distinct proposal
             from Proposal proposal
             join fetch proposal.author
             left join fetch proposal.votes vote
             left join fetch vote.voter
+            left join fetch proposal.reactions reaction
+            left join fetch reaction.member
             where proposal.id = :id
             """)
     Optional<Proposal> findByIdWithVotes(UUID id);

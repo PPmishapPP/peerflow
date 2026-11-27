@@ -12,12 +12,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
-import ru.peerflow.discussion.domain.ReactionKind;
 import ru.peerflow.discussion.repo.MessageRepository;
 import ru.peerflow.discussion.service.DiscussionService;
 import ru.peerflow.discussion.service.MessageSort;
@@ -26,19 +26,20 @@ import ru.peerflow.discussion.web.dto.PostMessageRequest;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
+import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.support.PostgresTestBase;
 
 /**
- * Порядок сообщений и скрытие спама ({@code BR-DISC-4}–{@code BR-DISC-6},
- * {@code BR-SPAM-1}, {@code BR-LIMIT-2}).
+ * Порядок сообщений по меткам «по делу» ({@code BR-DISC-5}–{@code BR-DISC-7},
+ * {@code BR-REL-2}, {@code BR-REL-3}).
  *
- * <p>Главное, что здесь защищается, — две разные шкалы, которые легко
- * перепутать: «плюсы» поднимают сообщение, «минусы» опускают его только при
- * равенстве плюсов, а «спам» не участвует в порядке вовсе — он скрывает.
+ * <p>Главное, что здесь защищается, — две вещи, которые легко перепутать:
+ * «нет меток» — это отдельный блок сверху, ограниченный окном ожидания, а
+ * внутри оценённых порядок задаёт перевес «вверх минус вниз».
  *
- * <p>Сообщество из пяти человек: чтобы ставить метки «спам» от разных людей,
- * нужно несколько независимых аккаунтов, а голосование по предложению при
- * таком составе не должно закрыться само.
+ * <p>Сообщество из пяти человек: чтобы ставить метки от разных людей, нужно
+ * несколько независимых аккаунтов, а голосование по предложению при таком
+ * составе не должно закрыться само.
  */
 @SpringBootTest
 class MessageRankingTest extends PostgresTestBase {
@@ -63,6 +64,9 @@ class MessageRankingTest extends PostgresTestBase {
     @Autowired
     private CommunityRepository communityRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private Community community;
     private final java.util.List<User> members = new java.util.ArrayList<>();
     private UUID proposalId;
@@ -85,133 +89,143 @@ class MessageRankingTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("«Плюс» поднимает сообщение выше (BR-DISC-4)")
-    void plusRaisesMessage() {
-        UUID plain = postId(members.get(0), "Просто мнение");
-        UUID supported = postId(members.get(1), "Поддержанное мнение");
-        react(members.get(2), supported, ReactionKind.PLUS);
-        react(members.get(3), supported, ReactionKind.PLUS);
+    @DisplayName("Неоценённое сообщение выше любого оценённого (BR-REL-3)")
+    void unratedMessageGoesAboveRated() {
+        UUID supported = postId(members.get(0), "Поддержанное мнение");
+        react(members.get(2), supported, RelevanceMark.UP);
+        react(members.get(3), supported, RelevanceMark.UP);
+        UUID fresh = postId(members.get(1), "Ещё никто не оценил");
 
-        List<MessageResponse> thread = thread(MessageSort.POPULAR);
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
 
         assertThat(thread).extracting(MessageResponse::id)
-                .as("поддержанное выше, хотя написано позже")
-                .containsExactly(supported, plain);
+                .as("пока меток нет, сообщение стоит в очереди на внимание")
+                .containsExactly(fresh, supported);
     }
 
     @Test
-    @DisplayName("«Минус» опускает сообщение при равенстве плюсов (BR-DISC-4)")
-    void minusLowersOnEqualPlus() {
-        UUID neutral = postId(members.get(0), "Нейтральное");
-        UUID disliked = postId(members.get(1), "Спорное");
-        react(members.get(2), disliked, ReactionKind.MINUS);
-        react(members.get(3), disliked, ReactionKind.MINUS);
+    @DisplayName("В блоке ожидания раньше созданное выше (BR-REL-3)")
+    void waitingBlockIsOldestFirst() {
+        UUID first = postId(members.get(0), "Первое");
+        UUID second = postId(members.get(1), "Второе");
 
-        List<MessageResponse> thread = thread(MessageSort.POPULAR);
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
 
         assertThat(thread).extracting(MessageResponse::id)
-                .as("при равных плюсах выше то, у чего меньше минусов")
-                .containsExactly(neutral, disliked);
+                .as("очередь внимания: старое неоценённое не должно застревать")
+                .containsExactly(first, second);
     }
 
     @Test
-    @DisplayName("Плюсы важнее минусов: 3 плюса и 2 минуса выше, чем 2 плюса (BR-DISC-4)")
-    void plusOutweighsMinus() {
-        UUID twoPlus = postId(members.get(0), "Два плюса");
-        UUID threePlusTwoMinus = postId(members.get(1), "Три плюса");
+    @DisplayName("Первая метка выводит сообщение из блока ожидания (BR-REL-3)")
+    void firstMarkLeavesWaitingBlock() {
+        UUID marked = postId(members.get(0), "Оценённое вниз");
+        UUID waiting = postId(members.get(1), "Ждёт оценки");
 
-        react(members.get(0), twoPlus, ReactionKind.PLUS);
-        react(members.get(1), twoPlus, ReactionKind.PLUS);
+        react(members.get(2), marked, RelevanceMark.DOWN);
 
-        react(members.get(0), threePlusTwoMinus, ReactionKind.PLUS);
-        react(members.get(1), threePlusTwoMinus, ReactionKind.PLUS);
-        react(members.get(2), threePlusTwoMinus, ReactionKind.PLUS);
-        react(members.get(3), threePlusTwoMinus, ReactionKind.MINUS);
-        react(members.get(4), threePlusTwoMinus, ReactionKind.MINUS);
-
-        List<MessageResponse> thread = thread(MessageSort.POPULAR);
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
 
         assertThat(thread).extracting(MessageResponse::id)
-                .as("сначала сравниваются плюсы, минусы решают только при равенстве")
-                .containsExactly(threePlusTwoMinus, twoPlus);
+                .as("оценённое вниз уходит из очереди вниз, даже если оно создано раньше")
+                .containsExactly(waiting, marked);
     }
 
     @Test
-    @DisplayName("«Новые»: свежее сверху, даже если оно непопулярно (BR-DISC-5)")
+    @DisplayName("«Вверх» поднимает выше, чем «вниз» (BR-REL-2)")
+    void upOutranksDown() {
+        UUID downvoted = postId(members.get(0), "Не по делу");
+        UUID upvoted = postId(members.get(1), "По делу");
+
+        react(members.get(2), downvoted, RelevanceMark.DOWN);
+        react(members.get(3), upvoted, RelevanceMark.UP);
+
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
+
+        assertThat(thread).extracting(MessageResponse::id)
+                .containsExactly(upvoted, downvoted);
+    }
+
+    @Test
+    @DisplayName("При равной значимости выше созданное раньше (BR-REL-3)")
+    void equalScoreBreaksByEarlierDate() {
+        UUID first = postId(members.get(0), "Раннее");
+        UUID second = postId(members.get(1), "Позднее");
+
+        react(members.get(2), first, RelevanceMark.UP);
+        react(members.get(3), second, RelevanceMark.UP);
+
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
+
+        assertThat(thread).extracting(MessageResponse::id)
+                .as("при равном перевесе выигрывает довод, проверенный временем")
+                .containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("Спорное +2/−2 не считается неоценённым и уходит вниз (BR-REL-2)")
+    void zeroScoreIsNotWaiting() {
+        UUID neutral = postId(members.get(0), "Ровно ноль");
+        UUID waiting = postId(members.get(1), "Без меток");
+
+        react(members.get(2), neutral, RelevanceMark.UP);
+        react(members.get(3), neutral, RelevanceMark.UP);
+        react(members.get(4), neutral, RelevanceMark.DOWN);
+        react(members.get(1), neutral, RelevanceMark.DOWN);
+
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
+
+        assertThat(thread).extracting(MessageResponse::id)
+                .as("ноль меток и нулевой перевес — разные состояния")
+                .containsExactly(waiting, neutral);
+        assertThat(thread.get(1).relevance()).isZero();
+        assertThat(thread.get(1).waitingForReview()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Истекшее окно ожидания отправляет неоценённое в общий порядок (BR-REL-3)")
+    void expiredWindowLeavesWaitingBlock() {
+        UUID stale = postId(members.get(0), "Давно неоценённое");
+        react(members.get(2), stale, RelevanceMark.UP);
+        // Сообщение создано шесть часов назад — окно в пять часов истекло.
+        ageMessage(stale, 6);
+        UUID fresh = postId(members.get(1), "Свежее без меток");
+
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
+
+        assertThat(thread).extracting(MessageResponse::id)
+                .as("неоценённое всплывает только в пределах окна ожидания")
+                .containsExactly(fresh, stale);
+    }
+
+    @Test
+    @DisplayName("Метка «вниз» не скрывает сообщение (BR-REL-1)")
+    void downMarkDoesNotHideMessage() {
+        UUID noisy = postId(members.get(0), "Шум");
+
+        react(members.get(1), noisy, RelevanceMark.DOWN);
+        react(members.get(2), noisy, RelevanceMark.DOWN);
+        List<MessageResponse> thread = react(members.get(3), noisy, RelevanceMark.DOWN);
+
+        assertThat(thread)
+                .as("опущенное вниз остаётся в ветке и читается")
+                .hasSize(1);
+        assertThat(thread.get(0).down()).isEqualTo(3);
+        assertThat(thread.get(0).relevance()).isEqualTo(-3);
+    }
+
+    @Test
+    @DisplayName("«Новые»: свежее сверху, метки не влияют (BR-DISC-5)")
     void newestSortPutsFreshFirst() {
         UUID old = postId(members.get(0), "Старое");
         UUID fresh = postId(members.get(1), "Новое");
-        react(members.get(2), old, ReactionKind.PLUS);
+        react(members.get(2), old, RelevanceMark.UP);
 
         List<MessageResponse> thread = thread(MessageSort.NEW);
 
         assertThat(thread).extracting(MessageResponse::id)
-                .as("в «Новых» популярность не влияет: свежее не тонет")
+                .as("в «Новых» значимость не влияет: свежее не тонет")
                 .containsExactly(fresh, old);
-    }
-
-    @Test
-    @DisplayName("Три метки «спам» скрывают сообщение (BR-SPAM-1, BR-LIMIT-2)")
-    void threeSpamMarksHideMessage() {
-        UUID messageId = postId(members.get(0), "Купите слона");
-
-        react(members.get(1), messageId, ReactionKind.SPAM);
-        react(members.get(2), messageId, ReactionKind.SPAM);
-        List<MessageResponse> afterTwo = thread(MessageSort.NEW);
-        assertThat(afterTwo)
-                .as("две метки — ещё не спам, сообщение видно")
-                .hasSize(1);
-        assertThat(afterTwo.get(0).spam()).isEqualTo(2);
-
-        react(members.get(3), messageId, ReactionKind.SPAM);
-        List<MessageResponse> afterThree = thread(MessageSort.NEW);
-
-        assertThat(afterThree)
-                .as("третья метка скрывает сообщение")
-                .isEmpty();
-        assertThat(hiddenCount(MessageSort.NEW))
-                .as("скрытое не исчезает бесследно: клиенту сообщается число")
-                .isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("Скрытый спам не удаляется: снятие метки возвращает сообщение (BR-SPAM-1)")
-    void hiddenSpamIsNotDeleted() {
-        UUID messageId = postId(members.get(0), "Шум");
-        react(members.get(1), messageId, ReactionKind.SPAM);
-        react(members.get(2), messageId, ReactionKind.SPAM);
-        react(members.get(3), messageId, ReactionKind.SPAM);
-        assertThat(thread(MessageSort.NEW)).isEmpty();
-
-        // Один из поставивших «спам» передумал и поставил «плюс».
-        List<MessageResponse> afterChange = react(members.get(1), messageId, ReactionKind.PLUS);
-
-        assertThat(messageRepository.findById(messageId))
-                .as("строка сообщения осталась в базе")
-                .isPresent();
-        assertThat(afterChange)
-                .as("меток спама стало две — сообщение снова видно")
-                .hasSize(1);
-        assertThat(afterChange.get(0).plus()).isEqualTo(1);
-        assertThat(afterChange.get(0).spam()).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("Скрытие действует и внутри ветки (BR-DISC-6)")
-    void hiddenSpamInsideThread() {
-        UUID rootId = postId(members.get(0), "Корень");
-        UUID replyId = replyId(members.get(1), "Ответ-спам", rootId);
-
-        react(members.get(2), replyId, ReactionKind.SPAM);
-        react(members.get(3), replyId, ReactionKind.SPAM);
-        react(members.get(4), replyId, ReactionKind.SPAM);
-
-        List<MessageResponse> thread = thread(MessageSort.POPULAR);
-
-        assertThat(thread).hasSize(1);
-        assertThat(thread.get(0).replies())
-                .as("скрытый ответ исчезает из ветки, корень остаётся")
-                .isEmpty();
     }
 
     @Test
@@ -220,38 +234,49 @@ class MessageRankingTest extends PostgresTestBase {
         UUID rootId = postId(members.get(0), "Корень");
         UUID plainReply = replyId(members.get(1), "Обычный ответ", rootId);
         UUID supportedReply = replyId(members.get(2), "Поддержанный ответ", rootId);
-        react(members.get(3), supportedReply, ReactionKind.PLUS);
+        react(members.get(3), supportedReply, RelevanceMark.UP);
 
-        List<MessageResponse> thread = thread(MessageSort.POPULAR);
+        List<MessageResponse> thread = thread(MessageSort.RELEVANT);
 
         assertThat(thread.get(0).replies()).extracting(MessageResponse::id)
-                .as("внутри ветки популярное тоже выше")
-                .containsExactly(supportedReply, plainReply);
+                .as("внутри ветки неоценённый ответ выше оценённого")
+                .containsExactly(plainReply, supportedReply);
     }
 
     @Test
-    @DisplayName("Сортировка по умолчанию — «Популярные» (BR-DISC-4)")
-    void defaultSortIsPopular() {
-        assertThat(MessageSort.parse(null)).isEqualTo(MessageSort.POPULAR);
-        assertThat(MessageSort.parse("  ")).isEqualTo(MessageSort.POPULAR);
+    @DisplayName("Сортировка по умолчанию — «По делу» (BR-DISC-7)")
+    void defaultSortIsRelevant() {
+        assertThat(MessageSort.parse(null)).isEqualTo(MessageSort.RELEVANT);
+        assertThat(MessageSort.parse("  ")).isEqualTo(MessageSort.RELEVANT);
         assertThat(MessageSort.parse("new")).isEqualTo(MessageSort.NEW);
-        assertThat(MessageSort.parse("popular")).isEqualTo(MessageSort.POPULAR);
+        assertThat(MessageSort.parse("relevant")).isEqualTo(MessageSort.RELEVANT);
     }
 
     @Test
-    @DisplayName("Неизвестная сортировка — ошибка клиента, а не молчаливая подмена (BR-DISC-4)")
+    @DisplayName("Прежнее «popular» — ошибка клиента, а не молчаливая подмена (BR-DISC-7)")
     void rejectsUnknownSort() {
-        assertThatThrownBy(() -> MessageSort.parse("oldest"))
+        assertThatThrownBy(() -> MessageSort.parse("popular"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("неизвестная сортировка сообщений");
+        assertThatThrownBy(() -> MessageSort.parse("oldest"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private List<MessageResponse> thread(MessageSort sort) {
         return discussionService.thread(members.get(0).getId(), proposalId, sort).messages();
     }
 
-    private long hiddenCount(MessageSort sort) {
-        return discussionService.thread(members.get(0).getId(), proposalId, sort).hidden();
+    /**
+     * Отодвигает сообщение в прошлое на {@code hours} часов.
+     *
+     * <p>Через SQL, а не через домен: {@code created_at} неизменяем после
+     * создания, и это правильно — иначе окно ожидания можно было бы обнулить
+     * правкой сущности.
+     */
+    private void ageMessage(UUID messageId, int hours) {
+        jdbcTemplate.update(
+                "update message set created_at = created_at - interval '1 hour' * ? where id = ?::uuid",
+                hours, messageId.toString());
     }
 
     private List<MessageResponse> post(User author, String body) {
@@ -268,7 +293,7 @@ class MessageRankingTest extends PostgresTestBase {
      * Идентификатор только что написанного сообщения.
      *
      * <p>Ищем по тексту, а не берём первый элемент: порядок в ветке —
-     * «Популярные», и только что написанное сообщение не обязано оказаться
+     * «По делу», и только что написанное сообщение не обязано оказаться
      * первым. Текст в каждом тесте уникален.
      */
     private UUID postId(User author, String body) {
@@ -298,8 +323,8 @@ class MessageRankingTest extends PostgresTestBase {
         return all;
     }
 
-    private List<MessageResponse> react(User member, UUID messageId, ReactionKind kind) {
-        return discussionService.react(member.getId(), messageId, kind).messages();
+    private List<MessageResponse> react(User member, UUID messageId, RelevanceMark mark) {
+        return discussionService.react(member.getId(), messageId, mark).messages();
     }
 
     private User member(String login, String displayName) {

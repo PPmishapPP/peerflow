@@ -1,6 +1,8 @@
 package ru.peerflow.discussion.service;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -19,7 +21,6 @@ import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.config.PeerflowThresholds;
 import ru.peerflow.discussion.domain.Message;
 import ru.peerflow.discussion.domain.MessageOrder;
-import ru.peerflow.discussion.domain.ReactionKind;
 import ru.peerflow.discussion.repo.MessageRepository;
 import ru.peerflow.discussion.web.dto.MessageResponse;
 import ru.peerflow.discussion.web.dto.PostMessageRequest;
@@ -29,24 +30,25 @@ import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.realtime.EventPublisher;
 import ru.peerflow.realtime.EventType;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
- * Дискуссия под предложением: сообщения, ответы и реакции
- * ({@code BR-DISC-1}–{@code BR-DISC-3}, {@code BR-VOTE-6}).
+ * Дискуссия под предложением: сообщения, ответы и метки «по делу»
+ * ({@code BR-DISC-1}–{@code BR-DISC-3}, {@code BR-DISC-7},
+ * {@code BR-VOTE-6}).
  *
- * <p>Что здесь, а что в домене: правила «одна реакция на человека», «ответ
- * только в свою ветку», «текст не пустой» живут в {@link Message}; порядок
- * сообщений — в {@link MessageOrder}. Сервис только загружает данные,
- * проверяет доступ и собирает дерево ответов.
+ * <p>Что здесь, а что в домене: правила «одна метка на человека», «своё
+ * оценивать нельзя», «ответ только в свою ветку», «текст не пустой» живут в
+ * {@link Message}; порядок сообщений — в {@link MessageOrder}, а сама формула
+ * значимости — в правиле «по делу» ({@code BR-REL-2}, {@code BR-REL-3}).
+ * Сервис только загружает данные, проверяет доступ и собирает дерево ответов.
  *
  * <p>Дерево собирает сервер, а не клиент: вложенность и порядок внутри ветки —
- * правило сообщества ({@code BR-DISC-6}). Если бы клиент восстанавливал
- * дерево сам, порядок разъехался бы между платформами.
+ * правило сообщества ({@code BR-DISC-6}).
  *
- * <p>Скрытие спама — фильтр при чтении, а не удаление: метку можно снять, и
- * сообщение снова станет видимым ({@code BR-SPAM-1}). Вместе со скрытым
- * сообщением уходит и его ветка: отвечать на сообщение, которого не видно,
- * бессмысленно.
+ * <p>Скрытия в ветке нет: метка «вниз» опускает сообщение, но не прячет его
+ * ({@code BR-REL-1}). Поэтому сервис не фильтрует сообщения и не считает
+ * «сколько скрыто» — все аргументы остаются читаемыми.
  */
 @Service
 public class DiscussionService {
@@ -99,38 +101,38 @@ public class DiscussionService {
         events.publishAfterCommit(
                 proposal.getCommunity(), EventType.MESSAGE_POSTED, proposal.getId());
 
-        return threadFor(member, proposal, MessageSort.POPULAR);
+        return threadFor(member, proposal, MessageSort.RELEVANT);
     }
 
     /**
-     * Ставит или меняет реакцию на сообщение ({@code BR-DISC-2},
+     * Ставит или меняет метку «по делу» на сообщении ({@code BR-REL-1},
      * {@code BR-VOTE-6}).
      *
-     * <p>Одна реакция на человека: повторное нажатие меняет её вид. Поэтому
+     * <p>Одна метка на человека: повторное нажатие меняет её вид. Поэтому
      * быстрые повторные нажатия на клиенте не создают дублей и не раздувают
      * счётчики.
      *
      * @param memberId  аккаунт из токена
      * @param messageId сообщение
-     * @param kind      вид реакции
-     * @return ветка обсуждения после реакции
+     * @param kind      вид метки
+     * @return ветка обсуждения после метки
      * @throws MembershipRequiredException если аккаунт не действующий член
      * @throws MessageNotFoundException    если сообщения нет в этом сообществе
      */
     @Transactional
-    public ThreadResponse react(UUID memberId, UUID messageId, ReactionKind kind) {
+    public ThreadResponse react(UUID memberId, UUID messageId, RelevanceMark kind) {
         User member = loadActiveMember(memberId);
         Message message = loadMessage(member, messageId);
         message.react(member, kind);
-        // BR-DISC-2: реакции меняют порядок и счётчики — это тоже «горячая»
+        // BR-REL-1: метки меняют порядок и счётчики — это тоже «горячая»
         // поверхность, и лента должна перерисоваться без ручного обновления.
         events.publishAfterCommit(message.getProposal().getCommunity(),
                 EventType.MESSAGE_POSTED, message.getProposal().getId());
-        return threadFor(member, message.getProposal(), MessageSort.POPULAR);
+        return threadFor(member, message.getProposal(), MessageSort.RELEVANT);
     }
 
     /**
-     * Ветка обсуждения предложения ({@code BR-DISC-1}–{@code BR-DISC-5}).
+     * Ветка обсуждения предложения ({@code BR-DISC-1}–{@code BR-DISC-7}).
      *
      * @param memberId   аккаунт из токена
      * @param proposalId предложение
@@ -147,8 +149,7 @@ public class DiscussionService {
     }
 
     /**
-     * Ветка обсуждения в «Популярном» порядке — для экранов, где выбора ещё
-     * нет.
+     * Ветка обсуждения в порядке «По делу» — для экранов, где выбора ещё нет.
      *
      * @param memberId   аккаунт из токена
      * @param proposalId предложение
@@ -156,15 +157,19 @@ public class DiscussionService {
      */
     @Transactional(readOnly = true)
     public ThreadResponse thread(UUID memberId, UUID proposalId) {
-        return thread(memberId, proposalId, MessageSort.POPULAR);
+        return thread(memberId, proposalId, MessageSort.RELEVANT);
     }
 
     private ThreadResponse threadFor(User viewer, Proposal proposal, MessageSort sort) {
         List<Message> messages = messageRepository.findAllForProposal(proposal);
-        int hideMarks = thresholds.spamHideMarks();
+        // Момент чтения берём один на всю ветку: иначе два сообщения,
+        // прочитанные в разные микросекунды, могли бы попасть в разные блоки
+        // и порядок «поехал» бы между запросами (BR-REL-3).
+        Instant now = clock.instant();
+        Duration window = thresholds.relevanceWindow();
         Comparator<Message> order = sort == MessageSort.NEW
                 ? MessageOrder.NEWEST
-                : MessageOrder.POPULAR;
+                : MessageOrder.relevant(now, window);
 
         Map<UUID, List<Message>> repliesByParent = new LinkedHashMap<>();
         List<Message> roots = new ArrayList<>();
@@ -179,31 +184,19 @@ public class DiscussionService {
         }
 
         roots.sort(order);
-        List<MessageResponse> shown = roots.stream()
-                // BR-SPAM-1: скрытое не показываем ни в корне, ни в ветке.
-                .filter(root -> !root.isHidden(hideMarks))
-                .map(root -> response(root, viewer, repliesByParent, order, hideMarks))
-                .toList();
-
-        // Скрытое считаем как разницу: скрытый корень уносит с собой всю ветку,
-        // и «сколько скрыто» должно включать ответы, иначе человек решил бы,
-        // что спрятано меньше, чем есть ({@code BR-SPAM-1}).
-        long visible = shown.stream().mapToLong(DiscussionService::countWithReplies).sum();
-        return new ThreadResponse(shown, messages.size() - visible);
-    }
-
-    private static long countWithReplies(MessageResponse message) {
-        return 1 + message.replies().stream()
-                .mapToLong(DiscussionService::countWithReplies)
-                .sum();
+        return new ThreadResponse(roots.stream()
+                .map(root -> response(root, viewer, repliesByParent, order, now, window))
+                .toList());
     }
 
     private MessageResponse response(Message message, User viewer,
                                      Map<UUID, List<Message>> repliesByParent,
-                                     Comparator<Message> order, int hideMarks) {
+                                     Comparator<Message> order,
+                                     Instant now, Duration window) {
         List<Message> replies = new ArrayList<>(
                 repliesByParent.getOrDefault(message.getId(), List.of()));
         replies.sort(order);
+        var relevance = message.relevance(now, window);
 
         return new MessageResponse(
                 message.getId(),
@@ -211,19 +204,23 @@ public class DiscussionService {
                 message.getAuthor().getDisplayName(),
                 message.getBody(),
                 message.getCreatedAt(),
-                message.plusCount(),
-                message.minusCount(),
-                message.spamCount(),
-                reactionOf(message, viewer),
-                // BR-DISC-6: порядок и скрытие действуют и внутри веток,
-                // вложенно — на каждом уровне одинаково.
+                message.upCount(),
+                message.downCount(),
+                relevance.score(),
+                relevance.waitingForReview(),
+                markOf(message, viewer),
+                // BR-REL-1: своё сообщение оценивать нельзя, и кнопки должны
+                // быть недоступны, а не отклонять нажатие уже после отправки.
+                !Objects.equals(message.getAuthor(), viewer),
+                // BR-DISC-6: порядок действует и внутри веток, вложенно — на
+                // каждом уровне одинаково.
                 replies.stream()
-                        .filter(reply -> !reply.isHidden(hideMarks))
-                        .map(reply -> response(reply, viewer, repliesByParent, order, hideMarks))
+                        .map(reply -> response(
+                                reply, viewer, repliesByParent, order, now, window))
                         .toList());
     }
 
-    private ReactionKind reactionOf(Message message, User viewer) {
+    private RelevanceMark markOf(Message message, User viewer) {
         var reaction = message.reactionOf(viewer);
         return reaction == null ? null : reaction.getKind();
     }

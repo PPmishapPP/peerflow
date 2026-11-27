@@ -18,8 +18,6 @@ import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.community.service.MembershipRequiredException;
-import ru.peerflow.discussion.domain.Message;
-import ru.peerflow.discussion.domain.ReactionKind;
 import ru.peerflow.discussion.repo.MessageRepository;
 import ru.peerflow.discussion.service.DiscussionService;
 import ru.peerflow.discussion.service.MessageNotFoundException;
@@ -30,17 +28,16 @@ import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
-import ru.peerflow.proposal.web.dto.ProposalResponse;
+import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.support.PostgresTestBase;
 
 /**
- * Сообщения, ответы и реакции ({@code BR-DISC-1}–{@code BR-DISC-3},
- * {@code BR-VOTE-6}, {@code BR-PRIV-1}).
+ * Сообщения, ответы и метки «по делу» ({@code BR-DISC-1}–{@code BR-DISC-3},
+ * {@code BR-REL-1}, {@code BR-VOTE-6}, {@code BR-PRIV-1}).
  *
- * <p>Ранжирование и скрытие спама проверяются отдельно — в
- * {@link MessageRankingTest}: это другое правило, и смешивать его с
- * «написать и ответить» значило бы, что падение одного теста не говорит, что
- * именно сломалось.
+ * <p>Ранжирование проверяется отдельно — в {@link MessageRankingTest}: это
+ * другое правило, и смешивать его с «написать и ответить» значило бы, что
+ * падение одного теста не говорит, что именно сломалось.
  *
  * <p>Сообщество намеренно небольшое: предложение остаётся «на обсуждении»,
  * пока его никто не поддержал, — иначе голосование закрылось бы досрочно и
@@ -101,11 +98,13 @@ class DiscussionServiceTest extends PostgresTestBase {
         MessageResponse message = thread.get(0);
         assertThat(message.body()).isEqualTo("Предлагаю взять в аренду");
         assertThat(message.authorName()).isEqualTo("Анна");
-        assertThat(message.plus()).isZero();
-        assertThat(message.minus()).isZero();
-        assertThat(message.spam()).isZero();
-        assertThat(message.myReaction()).isNull();
+        assertThat(message.up()).isZero();
+        assertThat(message.down()).isZero();
+        assertThat(message.myMark()).isNull();
         assertThat(message.replies()).isEmpty();
+        assertThat(message.waitingForReview())
+                .as("только что созданное и неоценённое ждёт оценки")
+                .isTrue();
     }
 
     @Test
@@ -151,71 +150,98 @@ class DiscussionServiceTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Реакция «плюс» считается в счётчиках (BR-DISC-2)")
-    void reactionIsCounted() {
+    @DisplayName("Метка «вверх» считается в счётчиках (BR-REL-1)")
+    void markIsCounted() {
         UUID messageId = post(anna, "Аренда").get(0).id();
 
-        List<MessageResponse> thread = react(boris, messageId, ReactionKind.PLUS);
+        List<MessageResponse> thread = react(boris, messageId, RelevanceMark.UP);
 
-        assertThat(thread.get(0).plus()).isEqualTo(1);
-        assertThat(thread.get(0).minus()).isZero();
+        assertThat(thread.get(0).up()).isEqualTo(1);
+        assertThat(thread.get(0).down()).isZero();
+        assertThat(thread.get(0).relevance()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("У человека одна реакция: повторное нажатие меняет её, а не добавляет (BR-DISC-2)")
-    void reactionIsSinglePerMember() {
+    @DisplayName("У человека одна метка: повторное нажатие меняет её, а не добавляет (BR-REL-1)")
+    void markIsSinglePerMember() {
         UUID messageId = post(anna, "Аренда").get(0).id();
 
-        react(boris, messageId, ReactionKind.PLUS);
-        List<MessageResponse> thread = react(boris, messageId, ReactionKind.MINUS);
+        react(boris, messageId, RelevanceMark.UP);
+        List<MessageResponse> thread = react(boris, messageId, RelevanceMark.DOWN);
 
-        assertThat(thread.get(0).plus())
-                .as("старая реакция сменилась, а не осталась рядом")
+        assertThat(thread.get(0).up())
+                .as("старая метка сменилась, а не осталась рядом")
                 .isZero();
-        assertThat(thread.get(0).minus()).isEqualTo(1);
+        assertThat(thread.get(0).down()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("Повторная та же реакция не создаёт дубль")
-    void repeatedSameReactionIsIdempotent() {
+    @DisplayName("Повторная та же метка не создаёт дубль")
+    void repeatedSameMarkIsIdempotent() {
         UUID messageId = post(anna, "Аренда").get(0).id();
 
-        react(boris, messageId, ReactionKind.PLUS);
-        react(boris, messageId, ReactionKind.PLUS);
-        List<MessageResponse> thread = react(boris, messageId, ReactionKind.PLUS);
+        react(boris, messageId, RelevanceMark.UP);
+        react(boris, messageId, RelevanceMark.UP);
+        List<MessageResponse> thread = react(boris, messageId, RelevanceMark.UP);
 
-        assertThat(thread.get(0).plus()).isEqualTo(1);
+        assertThat(thread.get(0).up()).isEqualTo(1);
         assertThat(reactionRows(messageId))
-                .as("в базе одна строка реакции, а не три")
+                .as("в базе одна строка метки, а не три")
                 .hasSize(1);
     }
 
     @Test
-    @DisplayName("Своя реакция видна человеку, чужая — нет (BR-DISC-2)")
-    void showsOwnReactionOnly() {
+    @DisplayName("Своя метка видна человеку, чужая — нет (BR-REL-1)")
+    void showsOwnMarkOnly() {
         UUID messageId = post(anna, "Аренда").get(0).id();
-        react(boris, messageId, ReactionKind.SPAM);
+        react(boris, messageId, RelevanceMark.DOWN);
 
         List<MessageResponse> seenByBoris =
                 discussionService.thread(boris.getId(), proposalId).messages();
         List<MessageResponse> seenByVera =
                 discussionService.thread(vera.getId(), proposalId).messages();
 
-        assertThat(seenByBoris.get(0).myReaction()).isEqualTo(ReactionKind.SPAM);
-        assertThat(seenByVera.get(0).myReaction())
-                .as("чужая реакция не должна выглядеть своей")
+        assertThat(seenByBoris.get(0).myMark()).isEqualTo(RelevanceMark.DOWN);
+        assertThat(seenByVera.get(0).myMark())
+                .as("чужая метка не должна выглядеть своей")
                 .isNull();
     }
 
     @Test
-    @DisplayName("Реакции разных людей складываются (BR-DISC-2)")
-    void reactionsOfDifferentMembersAddUp() {
+    @DisplayName("Метки разных людей складываются (BR-REL-2)")
+    void marksOfDifferentMembersAddUp() {
         UUID messageId = post(anna, "Аренда").get(0).id();
 
-        react(boris, messageId, ReactionKind.PLUS);
-        List<MessageResponse> thread = react(vera, messageId, ReactionKind.PLUS);
+        react(boris, messageId, RelevanceMark.UP);
+        List<MessageResponse> thread = react(vera, messageId, RelevanceMark.UP);
 
-        assertThat(thread.get(0).plus()).isEqualTo(2);
+        assertThat(thread.get(0).up()).isEqualTo(2);
+        assertThat(thread.get(0).relevance()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Своё сообщение оценивать нельзя (BR-REL-1)")
+    void authorCannotMarkOwnMessage() {
+        UUID messageId = post(anna, "Аренда").get(0).id();
+
+        assertThatThrownBy(() -> react(anna, messageId, RelevanceMark.UP))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("своё сообщение");
+        assertThat(discussionService.thread(vera.getId(), proposalId).messages().get(0).up())
+                .as("значимость не изменилась")
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("Своё сообщение помечено недоступным для метки (BR-REL-1)")
+    void ownMessageHasNoMarkButtons() {
+        post(anna, "Аренда");
+
+        assertThat(discussionService.thread(anna.getId(), proposalId).messages().get(0).canMark())
+                .as("клиент рисует кнопки недоступными, а не ловит отказ после нажатия")
+                .isFalse();
+        assertThat(discussionService.thread(boris.getId(), proposalId).messages().get(0).canMark())
+                .isTrue();
     }
 
     @Test
@@ -255,15 +281,15 @@ class DiscussionServiceTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Реакция на несуществующее сообщение — 404-исключение")
-    void rejectsReactionToUnknownMessage() {
-        assertThatThrownBy(() -> react(anna, UUID.randomUUID(), ReactionKind.PLUS))
+    @DisplayName("Метка на несуществующее сообщение — 404-исключение")
+    void rejectsMarkOnUnknownMessage() {
+        assertThatThrownBy(() -> react(anna, UUID.randomUUID(), RelevanceMark.UP))
                 .isInstanceOf(MessageNotFoundException.class);
     }
 
     @Test
-    @DisplayName("Порядок в ветке — по времени: разговор читается сверху вниз")
-    void ordersThreadByTime() {
+    @DisplayName("Порядок в ветке — по «По делу»: неоценённое сверху")
+    void ordersThreadByRelevance() {
         post(anna, "Первое");
         post(boris, "Второе");
 
@@ -271,27 +297,21 @@ class DiscussionServiceTest extends PostgresTestBase {
                 discussionService.thread(vera.getId(), proposalId).messages();
 
         assertThat(thread).extracting(MessageResponse::body)
+                .as("блок ожидания читается как очередь: раньше созданное выше")
                 .containsExactly("Первое", "Второе");
     }
 
     @Test
-    @DisplayName("Скрытое спамом считается отдельно, а не молча исчезает (BR-SPAM-1)")
-    void reportsNumberOfHiddenMessages() {
-        UUID messageId = post(anna, "Шум").get(0).id();
-        react(boris, messageId, ReactionKind.SPAM);
-        react(vera, messageId, ReactionKind.SPAM);
+    @DisplayName("В ответе нет счётчика скрытых: скрывать больше нечего (BR-REL-1)")
+    void threadHasNoHiddenCount() {
+        post(anna, "Единственное сообщение");
 
-        // В сообществе три человека: третьей метки нет, но и двух мало —
-        // проверяем, что при двух метках счётчик скрытых ещё нулевой.
-        assertThat(discussionService.thread(anna.getId(), proposalId).hidden()).isZero();
+        ThreadResponse thread = discussionService.thread(vera.getId(), proposalId);
 
-        react(anna, messageId, ReactionKind.SPAM);
-
-        var thread = discussionService.thread(anna.getId(), proposalId);
-        assertThat(thread.messages()).isEmpty();
-        assertThat(thread.hidden())
-                .as("человек должен знать, что сообщение было и скрыто")
-                .isEqualTo(1);
+        assertThat(thread.messages()).hasSize(1);
+        assertThat(ThreadResponse.class.getRecordComponents())
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .containsExactly("messages");
     }
 
     private List<MessageResponse> post(User author, String body) {
@@ -314,7 +334,7 @@ class DiscussionServiceTest extends PostgresTestBase {
     }
 
     /**
-     * Строки реакций сообщения — отдельным запросом.
+     * Строки метки сообщения — отдельным запросом.
      *
      * <p>Читаем в своей транзакции, а не через {@code getReactions()}: после
      * выхода из сервиса коллекция уже отсоединена, и её размер нельзя получить
@@ -329,8 +349,8 @@ class DiscussionServiceTest extends PostgresTestBase {
                 .toList());
     }
 
-    private List<MessageResponse> react(User member, UUID messageId, ReactionKind kind) {
-        return discussionService.react(member.getId(), messageId, kind).messages();
+    private List<MessageResponse> react(User member, UUID messageId, RelevanceMark mark) {
+        return discussionService.react(member.getId(), messageId, mark).messages();
     }
 
     private User member(String login, String displayName) {

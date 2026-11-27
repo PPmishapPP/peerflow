@@ -20,17 +20,18 @@ import jakarta.validation.constraints.NotNull;
 import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
- * Реакция члена сообщества на сообщение ({@code BR-DISC-2}, {@code BR-VOTE-6}).
+ * Метка члена сообщества на сообщение ({@code BR-REL-1}, {@code BR-VOTE-6}).
  *
- * <p>Право реакции есть у каждого действующего члена и оно фиксированное —
- * один человек, одна реакция ({@code BR-VOTE-2}). Поэтому пара «сообщение +
+ * <p>Право метки есть у каждого действующего члена и оно фиксированное —
+ * один человек, одна метка ({@code BR-REL-1}). Поэтому пара «сообщение +
  * член» уникальна в базе, а не только проверяется в коде: иначе быстрые
  * повторные нажатия на клиенте создали бы дубли и раздули счётчики.
  *
- * <p>В отличие от голоса по решению, реакцию можно поменять: человек вправе
- * передумать после ответа оппонента. Меняется вид реакции, а не добавляется
+ * <p>В отличие от голоса по решению, метку можно поменять: человек вправе
+ * передумать после ответа оппонента. Меняется вид метки, а не добавляется
  * вторая строка.
  */
 @Entity
@@ -55,34 +56,35 @@ public class Reaction {
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, length = 8)
-    private ReactionKind kind;
+    private RelevanceMark kind;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    /** Когда реакцию последний раз меняли. */
+    /** Когда метку последний раз меняли. */
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
     protected Reaction() {
     }
 
-    Reaction(Message message, User member, ReactionKind kind) {
+    Reaction(Message message, User member, RelevanceMark kind) {
         this.message = Objects.requireNonNull(message, "сообщение обязательно");
-        this.member = Objects.requireNonNull(member, "реагирующий обязателен");
-        this.kind = Objects.requireNonNull(kind, "вид реакции обязателен");
+        this.member = Objects.requireNonNull(member, "оценивающий обязателен");
+        this.kind = Objects.requireNonNull(kind, "вид метки обязателен");
     }
 
     /**
-     * Меняет вид реакции.
+     * Меняет вид метки.
      *
-     * <p>Проверку «это член сообщества предложения» делает {@link Message}:
-     * реакция не должна уметь менять себя в обход сообщения.
+     * <p>Проверку «это член сообщества предложения» и «не своё сообщение»
+     * делает {@link Message}: метка не должна уметь менять себя в обход
+     * сообщения.
      *
-     * @param kind новый вид реакции
+     * @param kind новый вид метки
      */
-    void changeTo(ReactionKind kind) {
-        Objects.requireNonNull(kind, "вид реакции обязателен");
+    void changeTo(RelevanceMark kind) {
+        Objects.requireNonNull(kind, "вид метки обязателен");
         if (this.kind != kind) {
             this.kind = kind;
             this.updatedAt = Instant.now();
@@ -90,10 +92,10 @@ public class Reaction {
     }
 
     /**
-     * Проверяет, что реакцию поставил этот человек.
+     * Проверяет, что метку поставил этот человек.
      *
      * @param candidate проверяемый аккаунт
-     * @return {@code true}, если реакция его
+     * @return {@code true}, если метка его
      */
     public boolean isMadeBy(User candidate) {
         return member.equals(candidate);
@@ -111,7 +113,7 @@ public class Reaction {
         return member;
     }
 
-    public ReactionKind getKind() {
+    public RelevanceMark getKind() {
         return kind;
     }
 

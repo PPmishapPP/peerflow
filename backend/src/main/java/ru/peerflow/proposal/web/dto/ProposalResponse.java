@@ -4,20 +4,25 @@ import java.time.Instant;
 import java.util.UUID;
 
 import ru.peerflow.proposal.domain.ProposalStage;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
- * Предложение в том виде, в каком его видит клиент ({@code BR-RANK-2},
- * {@code BR-RANK-4}, {@code BR-VOTE-4}).
+ * Предложение в том виде, в каком его видит клиент ({@code BR-RANK-4},
+ * {@code BR-RANK-6}, {@code BR-VOTE-4}).
  *
  * <p>Почему отдаём посчитанные значения, а не сырые данные:
  * <ul>
- *   <li>{@code popularity} — метрика сортировки; если бы клиент считал её сам,
- *       правила разъехались бы между платформами ({@code BR-RANK-2});</li>
+ *   <li>{@code relevance}, {@code up}, {@code down} — метки «по делу» и их
+ *       перевес ({@code BR-REL-2}); если бы клиент считал их сам, правило
+ *       разъехалось бы между платформами;</li>
+ *   <li>{@code waitingForReview} — признак блока «Ждёт оценки»; порядок уже
+ *       задан сервером, клиенту остаётся нарисовать заголовок
+ *       ({@code BR-REL-3});</li>
  *   <li>{@code votingDeadline} и {@code votingClosed} — срок голосования
  *       ({@code BR-VOTE-9}); клиенту нужен дедлайн, чтобы показать таймер, а
  *       не выдумывать его из даты внесения;</li>
- *   <li>{@code myVote} — выбор человека, чтобы кнопки были в правильном
- *       состоянии.</li>
+ *   <li>{@code myVote} и {@code myMark} — выбор человека, чтобы кнопки были в
+ *       правильном состоянии.</li>
  * </ul>
  *
  * @param id             идентификатор
@@ -31,8 +36,15 @@ import ru.peerflow.proposal.domain.ProposalStage;
  * @param stage          стадия предложения
  * @param votesFor       сколько голосов «делаем»
  * @param votesAgainst   сколько голосов «не делаем»
- * @param participants   число уникальных участников ({@code BR-RANK-2})
- * @param popularity     метрика популярности ({@code BR-RANK-2})
+ * @param participants   число уникальных участников — справка, не метрика
+ *                       порядка ({@code BR-RANK-6})
+ * @param up             сколько меток «вверх»
+ * @param down           сколько меток «вниз»
+ * @param relevance      значимость: «вверх» минус «вниз» ({@code BR-REL-2})
+ * @param waitingForReview ждёт ли оценки: меток нет и окно не истекло
+ * @param myMark         метка текущего пользователя; {@code null} — не оценивал
+ * @param canMark        может ли текущий пользователь поставить метку: своё
+ *                       предложение оценивать нельзя ({@code BR-REL-1})
  * @param createdAt      когда внесено
  * @param decidedAt      когда принято решение; {@code null}, пока идёт обсуждение
  * @param votingDeadline когда голосование закроется по сроку ({@code BR-VOTE-9})
@@ -52,7 +64,12 @@ public record ProposalResponse(
         long votesFor,
         long votesAgainst,
         long participants,
-        long popularity,
+        long up,
+        long down,
+        long relevance,
+        boolean waitingForReview,
+        RelevanceMark myMark,
+        boolean canMark,
         Instant createdAt,
         Instant decidedAt,
         Instant votingDeadline,

@@ -26,9 +26,9 @@ import org.springframework.validation.annotation.Validated;
  *                              {@code 0.70} означает «потерял больше 30% —
  *                              мандат утрачен» ({@code BR-LIMIT-1},
  *                              {@code BR-LEADER-5})
- * @param spamHideMarks         количество меток «спам», начиная с которого
- *                              сообщение скрывается ({@code BR-LIMIT-2},
- *                              {@code BR-SPAM-1})
+ * @param relevanceWindow       сколько объект ждёт оценки, прежде чем уйти в
+ *                              общий порядок ({@code BR-LIMIT-7},
+ *                              {@code BR-REL-3}); по умолчанию 5 часов
  * @param joinAcceptRatio       минимальная доля голосов «за» от числа членов
  *                              сообщества для приёма нового участника
  *                              ({@code BR-LIMIT-3}, {@code BR-JOIN-5})
@@ -51,9 +51,8 @@ public record PeerflowThresholds(
         @DecimalMax(value = "1.0", message = "доля удержания легитимности не может быть больше 1")
         double legitimacyRetainRatio,
 
-        @DefaultValue("3")
-        @Min(value = 1, message = "для скрытия спама нужна хотя бы одна метка")
-        int spamHideMarks,
+        @DefaultValue("PT5H")
+        Duration relevanceWindow,
 
         @DefaultValue("0.30")
         @DecimalMin(value = "0.0", message = "доля голосов за приём не может быть отрицательной")
@@ -72,4 +71,16 @@ public record PeerflowThresholds(
         @Min(value = 2, message = "перевес для досрочного закрытия — не меньше 2:1")
         int proposalEarlyCloseLead
 ) {
+
+    /**
+     * Окно ожидания оценки обязано быть положительным: нулевое окно отменило бы
+     * очередь на внимание, и неоценённое сразу уезжало бы в общий порядок
+     * ({@code BR-LIMIT-7}). Проверяем при старте, а не в момент чтения списка.
+     */
+    public PeerflowThresholds {
+        if (relevanceWindow == null || relevanceWindow.isZero() || relevanceWindow.isNegative()) {
+            throw new IllegalArgumentException(
+                    "окно ожидания оценки должно быть положительным");
+        }
+    }
 }

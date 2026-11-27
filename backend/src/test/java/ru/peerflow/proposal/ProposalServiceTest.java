@@ -155,7 +155,7 @@ class ProposalServiceTest extends PostgresTestBase {
     @Test
     @DisplayName("Список: пустые секции приходят пустыми списками, а не null")
     void emptySectionsAreEmptyLists() {
-        ProposalListResponse sections = proposalService.list(anna.getId(), ProposalSort.POPULAR);
+        ProposalListResponse sections = proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(sections.inWork()).isNotNull().isEmpty();
         assertThat(sections.discussing()).isNotNull().isEmpty();
@@ -196,7 +196,7 @@ class ProposalServiceTest extends PostgresTestBase {
     void listRequiresMembership() {
         User outsider = userRepository.save(User.register("petr", "hash", "Пётр"));
 
-        assertThatThrownBy(() -> proposalService.list(outsider.getId(), ProposalSort.POPULAR))
+        assertThatThrownBy(() -> proposalService.list(outsider.getId(), ProposalSort.RELEVANT))
                 .isInstanceOf(MembershipRequiredException.class);
     }
 

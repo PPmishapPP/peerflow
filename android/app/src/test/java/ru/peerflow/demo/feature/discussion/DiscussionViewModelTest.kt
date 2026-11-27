@@ -11,14 +11,14 @@ import ru.peerflow.demo.data.api.ApiException
 import ru.peerflow.demo.data.api.NetworkException
 import ru.peerflow.demo.data.model.DiscussionThread
 import ru.peerflow.demo.data.model.MessageSort
-import ru.peerflow.demo.data.model.ReactionKind
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.testing.FakeDiscussionRepository
 import ru.peerflow.demo.testing.FakeRealtimeClient
 import ru.peerflow.demo.testing.MainDispatcherRule
 import ru.peerflow.demo.testing.sampleMessage
 
 /**
- * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1`).
+ * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-7`, `BR-REL-1`).
  *
  * Порядок и вложенность проверяются на сервере: здесь важно, что ViewModel не
  * пересортировывает пришедшее, отправляет действия человека и не теряет уже
@@ -35,7 +35,7 @@ class DiscussionViewModelTest {
     private fun viewModel() = DiscussionViewModel(repository, realtime)
 
     @Test
-    fun `load fetches the thread in popular order by default`() = runTest {
+    fun `load fetches the thread in relevant order by default`() = runTest {
         val thread = DiscussionThread(messages = listOf(sampleMessage()))
         repository.threadResult = thread
         val vm = viewModel()
@@ -44,7 +44,7 @@ class DiscussionViewModelTest {
 
         assertEquals(DiscussionState.Loaded(thread), vm.state.value)
         assertEquals("p1", repository.lastThreadProposalId)
-        assertEquals(MessageSort.POPULAR, repository.lastSort)
+        assertEquals(MessageSort.RELEVANT, repository.lastSort)
     }
 
     @Test
@@ -90,7 +90,7 @@ class DiscussionViewModelTest {
         val vm = viewModel()
         vm.load("p1")
 
-        vm.selectSort(MessageSort.POPULAR)
+        vm.selectSort(MessageSort.RELEVANT)
 
         assertEquals(1, repository.threadCalls)
     }
@@ -165,41 +165,46 @@ class DiscussionViewModelTest {
     }
 
     @Test
-    fun `react sends the chosen reaction`() = runTest {
+    fun `react sends the chosen mark`() = runTest {
         repository.threadResult = DiscussionThread(messages = listOf(sampleMessage(id = "m1")))
         val vm = viewModel()
         vm.load("p1")
 
-        vm.react("m1", ReactionKind.PLUS)
+        vm.react("m1", RelevanceMark.UP)
 
         assertEquals(1, repository.reactCalls)
         assertEquals("m1", repository.lastReactId)
-        assertEquals(ReactionKind.PLUS, repository.lastReactKind)
+        assertEquals(RelevanceMark.UP, repository.lastReactKind)
     }
 
     @Test
-    fun `reaction failure is shown to the person`() = runTest {
+    fun `mark failure is shown to the person`() = runTest {
         repository.threadResult = DiscussionThread(messages = listOf(sampleMessage()))
         val vm = viewModel()
         vm.load("p1")
         repository.reactError = NetworkException("offline")
 
-        vm.react("m1", ReactionKind.SPAM)
+        vm.react("m1", RelevanceMark.DOWN)
 
         assertEquals("нет связи с сервером, проверьте интернет", vm.message.value)
         assertFalse(vm.sending.value)
     }
 
     @Test
-    fun `hidden messages are kept as a number, not as silence`() = runTest {
-        repository.threadResult = DiscussionThread(messages = emptyList(), hidden = 3)
+    fun `a thread without marks is still content, not silence`() = runTest {
+        // BR-REL-3: неоценённое — не пустота. Ветка без единой метки
+        // показывается как есть, и «ждёт оценки» — флаг с сервера, а не
+        // отдельный счётчик скрытых.
+        repository.threadResult = DiscussionThread(
+            messages = listOf(sampleMessage(waitingForReview = true)),
+        )
         val vm = viewModel()
 
         vm.load("p1")
 
         val loaded = vm.state.value as DiscussionState.Loaded
-        assertEquals(3, loaded.thread.hidden)
-        assertTrue("скрытое — повод показать пояснение", loaded.thread.hasContent)
+        assertTrue(loaded.thread.hasContent)
+        assertTrue(loaded.thread.messages.single().waitingForReview)
     }
 
     @Test

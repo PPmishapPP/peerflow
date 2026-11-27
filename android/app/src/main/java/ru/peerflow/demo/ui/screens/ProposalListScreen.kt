@@ -53,7 +53,7 @@ import ru.peerflow.demo.ui.join.PendingJoinRequestsViewModel
 
 /**
  * Главный экран: предложения сообщества двумя секциями
- * (`BR-RANK-1`–`BR-RANK-5`).
+ * (`BR-RANK-4`–`BR-RANK-6`).
  *
  * Данные — с сервера: порядок внутри секций и метрику популярности считает он,
  * потому что это правила сообщества, а не оформление. Экран только показывает
@@ -109,6 +109,7 @@ fun ProposalListScreen(
                     )
                     is ProposalListState.Loaded -> Sections(
                         state = current,
+                        sort = sort,
                         onOpenProposal = onOpenProposal,
                     )
                 }
@@ -144,6 +145,7 @@ fun ProposalListScreen(
 @Composable
 private fun Sections(
     state: ProposalListState.Loaded,
+    sort: ProposalSort,
     onOpenProposal: (String) -> Unit,
 ) {
     val sections = state.sections
@@ -182,9 +184,49 @@ private fun Sections(
                 accent = Color(0xFF4F46E5),
             )
         }
-        items(sections.discussing, key = { it.id }) { proposal ->
-            ProposalCard(proposal, onClick = { onOpenProposal(proposal.id) })
+        // BR-REL-3: блок «Ждёт оценки» — не отдельная секция и не второй
+        // список. Порядок задан сервером, а флаг лишь говорит, где нарисовать
+        // заголовок. Пересортировка на клиенте развела бы правило по
+        // платформам.
+        val waitingAt = if (sort == ProposalSort.RELEVANT) {
+            sections.discussing.indexOfFirst { it.waitingForReview }
+        } else {
+            -1
         }
+        sections.discussing.forEachIndexed { index, proposal ->
+            if (index == waitingAt) {
+                item(key = "waiting-header") {
+                    WaitingHeader()
+                }
+            }
+            item(key = proposal.id) {
+                ProposalCard(proposal, onClick = { onOpenProposal(proposal.id) })
+            }
+        }
+    }
+}
+
+/**
+ * Заголовок блока «Ждёт оценки» (`BR-REL-3`).
+ *
+ * Подпись объясняет, почему эти предложения стоят сверху: их ещё никто не
+ * оценил, и они ждут внимания. Через пять часов ожидание заканчивается, и они
+ * уходят в общий порядок.
+ */
+@Composable
+private fun WaitingHeader() {
+    Column(modifier = Modifier.padding(top = 4.dp)) {
+        Text(
+            "🕒 Ждёт оценки",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color(0xFFB45309),
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            "Ещё никто не отметил «по делу» — ждут внимания",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+        )
     }
 }
 
@@ -419,8 +461,10 @@ private fun ProposalCard(proposal: ProposalSummary, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill(text = proposal.stage.label, color = stageColor(proposal.stage))
                 Spacer(Modifier.weight(1f))
+                // BR-REL-2: значимость видна как две стрелки, а не как «🔥
+                // популярность». Счётчики считает сервер.
                 Text(
-                    "🔥 ${proposal.popularity}",
+                    "▲ ${proposal.up} · ▼ ${proposal.down}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                 )

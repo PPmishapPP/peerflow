@@ -36,7 +36,7 @@ import ru.peerflow.support.PostgresTestBase;
  *
  * <p>Здесь проверяется то, что видит клиент: коды ответа, форма секций и
  * закрытость точек ({@code BR-PRIV-1}, {@code BR-RANK-5}). Арифметика
- * популярности проверяется в {@link ProposalRankingTest}, ход голосования —
+ * значимости проверяется в {@link ProposalRankingTest}, ход голосования —
  * в {@link DecisionVoteTest}: дублировать правила на уровне HTTP незачем.
  */
 @SpringBootTest
@@ -269,6 +269,115 @@ class ProposalControllerTest extends PostgresTestBase {
                 .as("30% из десяти и перевес 3:0 — решение принято досрочно")
                 .isEqualTo("IN_WORK");
         assertThat(last.path("votingClosed").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Сортировка «по делу» и старое «popular» (BR-RANK-4)")
+    void acceptsRelevantSortAndRejectsPopular() throws Exception {
+        create(members.get(0), "Вода", 2000);
+
+        assertThat(list(members.get(0), "relevant").path("discussing")).hasSize(1);
+
+        mockMvc.perform(get("/api/proposals")
+                        .param("sort", "popular")
+                        .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Метка на предложение: счётчики и своя метка в ответе (BR-REL-1)")
+    void marksProposal() throws Exception {
+        UUID proposalId = UUID.fromString(create(members.get(0), "Вода", 2000)
+                .path("id").asText());
+
+        JsonNode body = mark(members.get(1), proposalId, "UP");
+
+        assertThat(body.path("up").asLong()).isEqualTo(1);
+        assertThat(body.path("down").asLong()).isZero();
+        assertThat(body.path("relevance").asLong()).isEqualTo(1);
+        assertThat(body.path("myMark").asText()).isEqualTo("UP");
+        assertThat(body.path("canMark").asBoolean())
+                .as("чужое предложение оценивать можно")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("Метка: у автора кнопки недоступны, и своё оценить нельзя (BR-REL-1)")
+    void authorCannotMarkOwnProposal() throws Exception {
+        UUID proposalId = UUID.fromString(create(members.get(0), "Вода", 2000)
+                .path("id").asText());
+
+        mockMvc.perform(post("/api/proposals/{id}/marks", proposalId)
+                        .header("Authorization", bearer(members.get(0)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"UP\"}"))
+                .andExpect(status().isConflict());
+
+        JsonNode view = json(mockMvc.perform(get("/api/proposals/{id}", proposalId)
+                        .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse());
+
+        assertThat(view.path("canMark").asBoolean())
+                .as("клиент рисует кнопки недоступными, а не ловит отказ после нажатия")
+                .isFalse();
+        assertThat(view.path("up").asLong()).isZero();
+    }
+
+    @Test
+    @DisplayName("Метка без вида — 400, а не молчаливый «вверх» (BR-REL-1)")
+    void rejectsMarkWithoutKind() throws Exception {
+        UUID proposalId = UUID.fromString(create(members.get(0), "Вода", 2000)
+                .path("id").asText());
+
+        mockMvc.perform(post("/api/proposals/{id}/marks", proposalId)
+                        .header("Authorization", bearer(members.get(1)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Метка: не-член получает 403 (BR-REL-1)")
+    void rejectsMarkByNonMember() throws Exception {
+        UUID proposalId = UUID.fromString(create(members.get(0), "Вода", 2000)
+                .path("id").asText());
+        User applicant = userRepository.save(User.register("petr", "hash", "Пётр"));
+
+        mockMvc.perform(post("/api/proposals/{id}/marks", proposalId)
+                        .header("Authorization", bearer(applicant))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"UP\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("В ответе нет прежнего поля popularity (BR-RANK-6)")
+    void responseHasNoPopularity() throws Exception {
+        UUID proposalId = UUID.fromString(create(members.get(0), "Вода", 2000)
+                .path("id").asText());
+
+        JsonNode body = mark(members.get(1), proposalId, "UP");
+
+        assertThat(body.has("popularity"))
+                .as("поле переименовано, а не переиспользовано под другую метрику")
+                .isFalse();
+        assertThat(body.has("relevance")).isTrue();
+        assertThat(body.has("participants"))
+                .as("участники остались справочной величиной")
+                .isTrue();
+    }
+
+    private JsonNode mark(User member, UUID proposalId, String kind) throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(
+                        post("/api/proposals/{id}/marks", proposalId)
+                                .header("Authorization", bearer(member))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"kind\":\"" + kind + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+        return json(response);
     }
 
     private JsonNode create(User author, String title, long budget) throws Exception {

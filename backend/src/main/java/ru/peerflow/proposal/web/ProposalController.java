@@ -21,6 +21,7 @@ import ru.peerflow.proposal.service.ProposalSort;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.DecisionVoteRequest;
 import ru.peerflow.proposal.web.dto.ProposalListResponse;
+import ru.peerflow.proposal.web.dto.ProposalMarkRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 
 /**
@@ -49,8 +50,8 @@ public class ProposalController {
      * оформление экрана. Клиент не должен восстанавливать разбиение сам, иначе
      * оно разъедется между платформами.
      *
-     * @param sort           сортировка: {@code POPULAR}, {@code BUDGET}, {@code NEW};
-     *                       по умолчанию популярность ({@code BR-RANK-4})
+     * @param sort           сортировка: {@code RELEVANT}, {@code BUDGET}, {@code NEW};
+     *                       по умолчанию «По делу» ({@code BR-RANK-4})
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return предложения двумя секциями
      */
@@ -111,5 +112,29 @@ public class ProposalController {
                                  Authentication authentication) {
         UUID memberId = UUID.fromString(authentication.getName());
         return proposalService.vote(memberId, proposalId, request.inFavor());
+    }
+
+    /**
+     * Ставит или меняет метку «по делу» на предложении ({@code BR-REL-1},
+     * {@code BR-RANK-6}).
+     *
+     * <p>Отдельная точка от голосования осознанно: метка и голос — разные
+     * шкалы ({@code BR-VOTE-6}), и смешивать их в одном запросе значило бы
+     * позволить клиенту однажды перепутать одно с другим.
+     *
+     * @param proposalId     предложение
+     * @param request        вид метки
+     * @param authentication текущая аутентификация из JWT-фильтра
+     * @return предложение после метки
+     */
+    @PostMapping(
+            path = "/{proposalId}/marks",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ProposalResponse mark(@PathVariable UUID proposalId,
+                                 @Valid @RequestBody ProposalMarkRequest request,
+                                 Authentication authentication) {
+        UUID memberId = UUID.fromString(authentication.getName());
+        return proposalService.react(memberId, proposalId, request.kind());
     }
 }

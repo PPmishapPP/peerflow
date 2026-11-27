@@ -1,5 +1,6 @@
 package ru.peerflow.proposal.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HashSet;
@@ -31,6 +32,8 @@ import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
+import ru.peerflow.relevance.domain.Relevance;
+import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
  * Предложение сообщества: то, что решают делать или не делать
@@ -154,6 +157,14 @@ public class Proposal {
 
     @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ClosureVote> closureVotes = new LinkedHashSet<>();
+
+    /**
+     * Метки «по делу» ({@code BR-RANK-6}): часть агрегата, потому что без
+     * предложения не имеют смысла и меняются только через
+     * {@link #react(User, RelevanceMark)}.
+     */
+    @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
+    private Set<ProposalReaction> reactions = new LinkedHashSet<>();
 
     protected Proposal() {
     }
@@ -490,11 +501,15 @@ public class Proposal {
     }
 
     /**
-     * Число уникальных участников обсуждения ({@code BR-RANK-2}).
+     * Число уникальных участников обсуждения ({@code BR-RANK-6}).
+     *
+     * <p>Это справка о том, сколько людей причастно к задаче, а не метрика
+     * порядка: поднимают предложение только явные метки «по делу»
+     * ({@code BR-REL-2}). Объём сообщений не считается — иначе шум поднимал бы
+     * предложение.
      *
      * <p>Без авторов сообщений: их знает только дискуссия, и сервис передаёт
-     * их в {@link #participants(java.util.Collection)}. Объём сообщений не
-     * считается — иначе шум поднимал бы предложение ({@code BR-RANK-3}).
+     * их в {@link #participants(java.util.Collection)}.
      *
      * @return количество уникальных людей, причастных к предложению
      */
@@ -504,11 +519,11 @@ public class Proposal {
 
     /**
      * Число уникальных участников с учётом авторов сообщений
-     * ({@code BR-RANK-2}).
+     * ({@code BR-RANK-6}).
      *
      * <p>Автор сообщения — участник обсуждения, но количество сообщений на
-     * метрику не влияет: человек учитывается один раз, сколько бы он ни
-     * написал ({@code BR-RANK-3}).
+     * показатель не влияет: человек учитывается один раз, сколько бы он ни
+     * написал.
      *
      * @param extraParticipants авторы сообщений, известные вне агрегата
      * @return количество уникальных людей, причастных к предложению
@@ -524,27 +539,83 @@ public class Proposal {
     }
 
     /**
-     * Метрика популярности: участники плюс перевес голосов
-     * ({@code BR-RANK-2}).
+     * Ставит или меняет метку «по делу» этого члена ({@code BR-REL-1},
+     * {@code BR-RANK-6}).
      *
-     * <p>Количество сообщений сюда не входит осознанно: иначе громкое и
-     * бессмысленное вылезало бы наверх за счёт объёма ({@code BR-RANK-3}).
+     * <p>Одна метка на человека: повторное нажатие меняет её вид. Своё
+     * предложение оценивать нельзя — иначе автор поднимал бы свою задачу, а
+     * правило «поднимают другие» потеряло бы смысл.
      *
-     * @return значение метрики
+     * @param member действующий член сообщества
+     * @param mark   вид метки
+     * @throws IllegalStateException если ставит не член сообщества или автор
      */
-    public long popularity() {
-        return popularity(Set.of());
+    public void react(User member, RelevanceMark mark) {
+        Objects.requireNonNull(member, "оценивающий обязателен");
+        Objects.requireNonNull(mark, "вид метки обязателен");
+        if (!member.isActiveMember() || !Objects.equals(member.getCommunity(), community)) {
+            throw new IllegalStateException("оценивать может только член сообщества");
+        }
+        if (Objects.equals(member, author)) {
+            throw new IllegalStateException("своё предложение оценивать нельзя");
+        }
+        ProposalReaction existing = reactionOf(member);
+        if (existing == null) {
+            reactions.add(new ProposalReaction(this, member, mark));
+        } else {
+            existing.changeTo(mark);
+        }
     }
 
     /**
-     * Метрика популярности с учётом авторов сообщений ({@code BR-RANK-2}).
+     * Метка этого человека, если она есть.
      *
-     * @param extraParticipants авторы сообщений, известные вне агрегата
-     * @return значение метрики
+     * @param candidate член сообщества
+     * @return метка или {@code null}
      */
-    public long popularity(java.util.Collection<UUID> extraParticipants) {
-        DecisionTally tally = tally();
-        return participants(extraParticipants) + (tally.votesFor() - tally.votesAgainst());
+    public ProposalReaction reactionOf(User candidate) {
+        return reactions.stream()
+                .filter(reaction -> reaction.isMadeBy(candidate))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Сколько раз предложение отметили «вверх» ({@code BR-REL-2}).
+     *
+     * @return число меток «вверх»
+     */
+    public long upCount() {
+        return count(RelevanceMark.UP);
+    }
+
+    /**
+     * Сколько раз предложение отметили «вниз» ({@code BR-REL-2}).
+     *
+     * @return число меток «вниз»
+     */
+    public long downCount() {
+        return count(RelevanceMark.DOWN);
+    }
+
+    /**
+     * Значимость предложения и место в очереди на внимание ({@code BR-REL-2},
+     * {@code BR-REL-3}).
+     *
+     * <p>Голоса «делаем / не делаем» и число участников в неё не входят: иначе
+     * предложение поднималось бы за счёт активности, что правило прямо
+     * отменяет.
+     *
+     * @param now    текущий момент
+     * @param window окно ожидания оценки
+     * @return значимость предложения
+     */
+    public Relevance relevance(Instant now, Duration window) {
+        return Relevance.of(upCount(), downCount(), createdAt, now, window);
+    }
+
+    private long count(RelevanceMark mark) {
+        return reactions.stream().filter(reaction -> reaction.getKind() == mark).count();
     }
 
     private void decide(ProposalStage decision, Instant now) {
@@ -624,6 +695,16 @@ public class Proposal {
      */
     public Set<ClosureVote> getClosureVotes() {
         return Collections.unmodifiableSet(closureVotes);
+    }
+
+    /**
+     * Метки «по делу» только для чтения: менять их можно лишь через
+     * {@link #react(User, RelevanceMark)}.
+     *
+     * @return неизменяемое представление меток
+     */
+    public Set<ProposalReaction> getReactions() {
+        return Collections.unmodifiableSet(reactions);
     }
 
     /**

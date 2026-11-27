@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import ru.peerflow.demo.data.model.ProposalSummary
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.data.repo.ProposalRepository
 import ru.peerflow.demo.ui.auth.toUserMessage
 
@@ -49,6 +50,10 @@ class ProposalDetailViewModel @Inject constructor(
 
     private val _voting = MutableStateFlow(false)
     val voting: StateFlow<Boolean> = _voting.asStateFlow()
+
+    /** Идёт отправка метки «по делу» — кнопки на это время недоступны. */
+    private val _marking = MutableStateFlow(false)
+    val marking: StateFlow<Boolean> = _marking.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -111,5 +116,33 @@ class ProposalDetailViewModel @Inject constructor(
 
     fun dismissMessage() {
         _message.value = null
+    }
+
+    /**
+     * Ставит или меняет свою метку «по делу» на предложении (`BR-REL-1`,
+     * `BR-RANK-6`).
+     *
+     * Ответ сервера — источник правды о счётчиках и значимости: порядок в
+     * списке считает он, и клиент не должен досчитывать метки сам.
+     *
+     * @param kind вид метки: «по делу» или «не по делу»
+     */
+    fun mark(kind: RelevanceMark) {
+        if (_marking.value || proposalId.isBlank()) return
+        _marking.value = true
+        _message.value = null
+        viewModelScope.launch {
+            try {
+                _state.value = ProposalDetailState.Loaded(
+                    proposalRepository.mark(proposalId, kind),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _message.value = e.toUserMessage()
+            } finally {
+                _marking.value = false
+            }
+        }
     }
 }

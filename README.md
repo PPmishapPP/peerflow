@@ -72,6 +72,6 @@ cd android
 ## Тесты
 
 ```powershell
-cd backend; .\gradlew.bat test                     # 274 теста, Testcontainers (нужен Docker)
-cd android; .\gradlew.bat :app:testDebugUnitTest    # 156 тестов
+cd backend; .\gradlew.bat test                     # 302 теста, Testcontainers (нужен Docker)
+cd android; .\gradlew.bat :app:testDebugUnitTest    # 161 тест
 ```

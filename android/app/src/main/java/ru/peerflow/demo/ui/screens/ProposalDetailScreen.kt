@@ -1,5 +1,7 @@
 package ru.peerflow.demo.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,7 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.peerflow.demo.data.model.MessageSort
 import ru.peerflow.demo.data.model.ProposalStage
 import ru.peerflow.demo.data.model.ProposalSummary
-import ru.peerflow.demo.data.model.ReactionKind
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.feature.discussion.DiscussionState
 import ru.peerflow.demo.feature.discussion.DiscussionViewModel
 import ru.peerflow.demo.feature.legitimacy.LegitimacyState
@@ -70,6 +72,7 @@ fun ProposalDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val voting by viewModel.voting.collectAsStateWithLifecycle()
+    val marking by viewModel.marking.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
 
     val discussion by discussionViewModel.state.collectAsStateWithLifecycle()
@@ -115,8 +118,10 @@ fun ProposalDetailScreen(
                 is ProposalDetailState.Loaded -> LoadedProposal(
                     proposal = current.proposal,
                     voting = voting,
+                    marking = marking,
                     message = message,
                     onVote = viewModel::vote,
+                    onMark = viewModel::mark,
                     onDismissMessage = viewModel::dismissMessage,
                     discussion = discussion,
                     discussionSort = discussionSort,
@@ -145,15 +150,17 @@ fun ProposalDetailScreen(
 private fun LoadedProposal(
     proposal: ProposalSummary,
     voting: Boolean,
+    marking: Boolean,
     message: String?,
     onVote: (Boolean) -> Unit,
+    onMark: (RelevanceMark) -> Unit,
     onDismissMessage: () -> Unit,
     discussion: DiscussionState,
     discussionSort: MessageSort,
     discussionSending: Boolean,
     onSelectSort: (MessageSort) -> Unit,
     onPostMessage: (String, String?) -> Unit,
-    onReact: (String, ReactionKind) -> Unit,
+    onReact: (String, RelevanceMark) -> Unit,
     onRetryDiscussion: () -> Unit,
     legitimacy: LegitimacyState,
     legitimacySending: Boolean,
@@ -173,7 +180,7 @@ private fun LoadedProposal(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        HeaderCard(proposal)
+        HeaderCard(proposal = proposal, marking = marking, onMark = onMark)
         DecisionCard(
             proposal = proposal,
             voting = voting,
@@ -265,7 +272,11 @@ private fun WorkSection(
 }
 
 @Composable
-private fun HeaderCard(proposal: ProposalSummary) {
+private fun HeaderCard(
+    proposal: ProposalSummary,
+    marking: Boolean,
+    onMark: (RelevanceMark) -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth(),
@@ -295,12 +306,105 @@ private fun HeaderCard(proposal: ProposalSummary) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                 )
                 Spacer(Modifier.weight(1f))
+                // BR-RANK-6: участники — справка о задаче, а не метрика
+                // порядка. Порядок задают метки «по делу».
                 Pill(
-                    text = "👥 ${proposal.participants} · 🔥 ${proposal.popularity}",
+                    text = "👥 ${proposal.participants}",
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            ProposalMarkRow(
+                proposal = proposal,
+                marking = marking,
+                onMark = onMark,
+            )
         }
+    }
+}
+
+/**
+ * Метки «по делу» на карточке предложения (`BR-REL-1`, `BR-RANK-6`).
+ *
+ * Своё предложение оценивать нельзя: кнопки недоступны сразу, по флагу
+ * `canMark` с сервера, а не после отказа. Если меток ещё нет и окно ожидания
+ * открыто, подпись объясняет, почему предложение стоит сверху списка
+ * (`BR-REL-3`).
+ */
+@Composable
+private fun ProposalMarkRow(
+    proposal: ProposalSummary,
+    marking: Boolean,
+    onMark: (RelevanceMark) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MarkChip(
+            label = "▲ по делу",
+            count = proposal.up,
+            active = proposal.myMark == RelevanceMark.UP,
+            color = Color(0xFF15803D),
+            enabled = !marking && proposal.canMark,
+            onClick = { onMark(RelevanceMark.UP) },
+        )
+        MarkChip(
+            label = "▼ не по делу",
+            count = proposal.down,
+            active = proposal.myMark == RelevanceMark.DOWN,
+            color = Color(0xFFB91C1C),
+            enabled = !marking && proposal.canMark,
+            onClick = { onMark(RelevanceMark.DOWN) },
+        )
+        if (proposal.waitingForReview) {
+            Text(
+                "ждёт оценки",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            )
+        }
+        if (!proposal.canMark) {
+            Text(
+                "своё не оценивают",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MarkChip(
+    label: String,
+    count: Long,
+    active: Boolean,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .background(
+                color = color.copy(alpha = if (active) 0.22f else 0.08f),
+                shape = RoundedCornerShape(50),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = color,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+        )
+        Text(
+            count.toString(),
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 

@@ -21,20 +21,18 @@ import ru.peerflow.discussion.service.MessageSort;
 import ru.peerflow.discussion.web.dto.PostMessageRequest;
 import ru.peerflow.discussion.web.dto.ReactionRequest;
 import ru.peerflow.discussion.web.dto.ThreadResponse;
-
 /**
  * Дискуссия под предложением ({@code BR-DISC-1}–{@code BR-DISC-6},
  * {@code BR-VOTE-6}).
  *
  * <p>Всё закрыто токеном и членством ({@code BR-PRIV-1}): обсуждение — контент
- * сообщества. Писать и реагировать может только действующий член
- * ({@code BR-VOTE-1}).
+ * сообщества. Писать и оценивать может только действующий член
+ * ({@code BR-REL-1}).
  *
  * <p>Ответы на сообщения возвращаются вложенными в том же ответе: дерево
  * собирает сервер, и клиент показывает его как есть ({@code BR-DISC-6}).
- * Вместе с деревом приходит число скрытых метками «спам» сообщений — иначе
- * человек видел бы пустоту и не знал, что обсуждение было
- * ({@code BR-SPAM-1}).
+ * Скрытых сообщений нет: метка «вниз» опускает аргумент, но не прячет его
+ * ({@code BR-REL-1}).
  */
 @RestController
 @RequestMapping("/api")
@@ -50,11 +48,11 @@ public class DiscussionController {
      * Ветка обсуждения предложения.
      *
      * @param proposalId     предложение
-     * @param sort           сортировка: {@code POPULAR} или {@code NEW};
-     *                       по умолчанию популярность ({@code BR-DISC-4},
+     * @param sort           сортировка: {@code RELEVANT} или {@code NEW};
+     *                       по умолчанию «По делу» ({@code BR-DISC-7},
      *                       {@code BR-DISC-5})
      * @param authentication текущая аутентификация из JWT-фильтра
-     * @return корневые сообщения с ответами и число скрытых
+     * @return корневые сообщения с ответами
      */
     @GetMapping(
             path = "/proposals/{proposalId}/messages",
@@ -64,7 +62,7 @@ public class DiscussionController {
                                  Authentication authentication) {
         UUID memberId = UUID.fromString(authentication.getName());
         // Разбор значения до обращения к базе: неизвестная сортировка должна
-        // давать 400, а не список в другом порядке ({@code BR-DISC-4}).
+        // давать 400, а не список в другом порядке ({@code BR-DISC-7}).
         return discussionService.thread(memberId, proposalId, MessageSort.parse(sort));
     }
 

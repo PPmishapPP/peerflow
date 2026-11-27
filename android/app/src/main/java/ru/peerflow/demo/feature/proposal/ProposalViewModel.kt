@@ -33,7 +33,7 @@ sealed interface ProposalListState {
 }
 
 /**
- * Список предложений (`BR-RANK-1`–`BR-RANK-5`).
+ * Список предложений (`BR-RANK-4`–`BR-RANK-6`).
  *
  * Сортировку и метрику популярности считает сервер: это правила сообщества, а
  * не оформление экрана. ViewModel только запоминает выбранную вкладку и
@@ -50,7 +50,7 @@ class ProposalViewModel @Inject constructor(
     private val _state = MutableStateFlow<ProposalListState>(ProposalListState.Loading)
     val state: StateFlow<ProposalListState> = _state.asStateFlow()
 
-    private val _sort = MutableStateFlow(ProposalSort.POPULAR)
+    private val _sort = MutableStateFlow(ProposalSort.RELEVANT)
     val sort: StateFlow<ProposalSort> = _sort.asStateFlow()
 
     /** Идёт загрузка списка; выбранная вкладка при этом остаётся активной. */

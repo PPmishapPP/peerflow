@@ -25,6 +25,7 @@ import ru.peerflow.demo.data.api.MyVoteDto
 import ru.peerflow.demo.data.api.NominateDto
 import ru.peerflow.demo.data.api.PeerflowApi
 import ru.peerflow.demo.data.api.PostMessageDto
+import ru.peerflow.demo.data.api.ProposalMarkDto
 import ru.peerflow.demo.data.api.ProposalDto
 import ru.peerflow.demo.data.api.ProposalListDto
 import ru.peerflow.demo.data.api.ReactionDto
@@ -49,7 +50,7 @@ import ru.peerflow.demo.data.model.LegitimacyBoard
 import ru.peerflow.demo.data.model.MessageSort
 import ru.peerflow.demo.data.model.MyLegitimacy
 import ru.peerflow.demo.data.model.MyVote
-import ru.peerflow.demo.data.model.ReactionKind
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.data.model.Report
 import ru.peerflow.demo.data.model.ReportUpload
 import ru.peerflow.demo.data.model.ProposalSections
@@ -232,6 +233,9 @@ interface ProposalRepository {
 
     /** `BR-VOTE-4`, `BR-VOTE-13`: проголосовать или поменять голос. */
     suspend fun vote(proposalId: String, inFavor: Boolean): ProposalSummary
+
+    /** `BR-REL-1`, `BR-RANK-6`: поставить или сменить метку «по делу». */
+    suspend fun mark(proposalId: String, kind: RelevanceMark): ProposalSummary
 }
 
 @Singleton
@@ -264,17 +268,22 @@ class ApiProposalRepository @Inject constructor(
         apiCall(json) {
             api.voteOnProposal(proposalId, DecisionVoteDto(inFavor = inFavor))
         }.toSummary()
+
+    override suspend fun mark(proposalId: String, kind: RelevanceMark): ProposalSummary =
+        apiCall(json) {
+            api.markProposal(proposalId, ProposalMarkDto(kind = kind.server))
+        }.toSummary()
 }
 
 /**
- * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1`).
+ * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-7`, `BR-REL-1`).
  *
  * Интерфейс, а не класс: ViewModel-тесты подставляют фейк и не поднимают
  * Retrofit.
  */
 interface DiscussionRepository {
 
-    /** Ветка обсуждения в выбранном порядке (`BR-DISC-4`, `BR-DISC-5`). */
+    /** Ветка обсуждения в выбранном порядке (`BR-DISC-5`, `BR-DISC-7`). */
     suspend fun thread(proposalId: String, sort: MessageSort): DiscussionThread
 
     /**
@@ -288,8 +297,8 @@ interface DiscussionRepository {
         parentId: String? = null,
     ): DiscussionThread
 
-    /** `BR-DISC-2`: поставить или сменить свою реакцию. */
-    suspend fun react(messageId: String, kind: ReactionKind): DiscussionThread
+    /** `BR-REL-1`: поставить или сменить свою метку «по делу». */
+    suspend fun react(messageId: String, kind: RelevanceMark): DiscussionThread
 }
 
 @Singleton
@@ -309,7 +318,7 @@ class ApiDiscussionRepository @Inject constructor(
         api.postMessage(proposalId, PostMessageDto(body = body, parentId = parentId))
     }.toThread()
 
-    override suspend fun react(messageId: String, kind: ReactionKind): DiscussionThread =
+    override suspend fun react(messageId: String, kind: RelevanceMark): DiscussionThread =
         apiCall(json) {
             api.react(messageId, ReactionDto(kind = kind.server))
         }.toThread()
@@ -532,7 +541,6 @@ private fun DelegationDto.toModel() = Delegation(
 /** DTO ветки → модель экрана. */
 private fun ThreadDto.toThread() = DiscussionThread(
     messages = messages.map { it.toMessage() },
-    hidden = hidden,
 )
 
 private fun MessageDto.toMessage(): DiscussionMessage = DiscussionMessage(
@@ -541,10 +549,12 @@ private fun MessageDto.toMessage(): DiscussionMessage = DiscussionMessage(
     authorName = authorName,
     body = body,
     createdAt = createdAt,
-    plus = plus,
-    minus = minus,
-    spam = spam,
-    myReaction = ReactionKind.fromServer(myReaction),
+    up = up,
+    down = down,
+    relevance = relevance,
+    waitingForReview = waitingForReview,
+    myMark = RelevanceMark.fromServer(myMark),
+    canMark = canMark,
     replies = replies.map { it.toMessage() },
 )
 
@@ -567,7 +577,12 @@ private fun ProposalDto.toSummary() = ProposalSummary(
     votesFor = votesFor,
     votesAgainst = votesAgainst,
     participants = participants,
-    popularity = popularity,
+    up = up,
+    down = down,
+    relevance = relevance,
+    waitingForReview = waitingForReview,
+    myMark = RelevanceMark.fromServer(myMark),
+    canMark = canMark,
     createdAt = createdAt,
     decidedAt = decidedAt,
     votingDeadline = votingDeadline,

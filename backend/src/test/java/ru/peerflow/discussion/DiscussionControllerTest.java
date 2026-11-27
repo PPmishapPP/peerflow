@@ -37,7 +37,7 @@ import ru.peerflow.support.PostgresTestBase;
  * {@code BR-PRIV-1}).
  *
  * <p>Здесь проверяется то, что видит клиент: коды ответа, вложенность ответов
- * и закрытость точек. Правила ранжирования и скрытия спама проверяются в
+ * и закрытость точек. Правила ранжирования «по делу» проверяются в
  * {@link MessageRankingTest}: дублировать их на уровне HTTP незачем.
  */
 @SpringBootTest
@@ -120,12 +120,26 @@ class DiscussionControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Неизвестная сортировка — 400 (BR-DISC-4)")
+    @DisplayName("Неизвестная сортировка — 400 (BR-DISC-7)")
     void rejectsUnknownSort() throws Exception {
         mockMvc.perform(get("/api/proposals/{id}/messages", proposalId)
                         .param("sort", "oldest")
                         .header("Authorization", bearer(anna)))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Сортировка по умолчанию — «По делу» (BR-DISC-7)")
+    void defaultSortIsRelevant() throws Exception {
+        postMessage(anna, "Единственное", null);
+
+        JsonNode thread = json(mockMvc.perform(
+                        get("/api/proposals/{id}/messages", proposalId)
+                                .header("Authorization", bearer(boris)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse()).path("messages");
+
+        assertThat(thread).hasSize(1);
     }
 
     @Test
@@ -146,8 +160,8 @@ class DiscussionControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Реакция на сообщение: счётчик в ответе (BR-DISC-2)")
-    void reactsToMessage() throws Exception {
+    @DisplayName("Метка на сообщение: счётчик в ответе (BR-REL-1)")
+    void marksMessage() throws Exception {
         UUID messageId = UUID.fromString(postMessage(anna, "Аренда", null)
                 .get(0).path("id").asText());
 
@@ -156,20 +170,22 @@ class DiscussionControllerTest extends PostgresTestBase {
                                 .header("Authorization", bearer(boris))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
-                                        {"kind": "PLUS"}
+                                        {"kind": "UP"}
                                         """))
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse();
 
         JsonNode thread = json(response).path("messages");
-        assertThat(thread.get(0).path("plus").asLong()).isEqualTo(1);
-        assertThat(thread.get(0).path("myReaction").asText()).isEqualTo("PLUS");
+        assertThat(thread.get(0).path("up").asLong()).isEqualTo(1);
+        assertThat(thread.get(0).path("relevance").asLong()).isEqualTo(1);
+        assertThat(thread.get(0).path("myMark").asText()).isEqualTo("UP");
+        assertThat(thread.get(0).path("canMark").asBoolean()).isTrue();
     }
 
     @Test
-    @DisplayName("Неизвестная реакция — 400, а не молчаливый «плюс» (BR-DISC-2)")
-    void rejectsUnknownReaction() throws Exception {
+    @DisplayName("Неизвестная метка — 400, а не молчаливый «вверх» (BR-REL-1)")
+    void rejectsUnknownMark() throws Exception {
         UUID messageId = UUID.fromString(postMessage(anna, "Аренда", null)
                 .get(0).path("id").asText());
 
@@ -177,21 +193,51 @@ class DiscussionControllerTest extends PostgresTestBase {
                         .header("Authorization", bearer(boris))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"kind": "LIKE"}
+                                {"kind": "PLUS"}
                                 """))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    @DisplayName("Реакция на несуществующее сообщение — 404")
-    void reactionToUnknownMessage() throws Exception {
+    @DisplayName("Метка без вида — 400 (BR-REL-1)")
+    void rejectsMarkWithoutKind() throws Exception {
+        UUID messageId = UUID.fromString(postMessage(anna, "Аренда", null)
+                .get(0).path("id").asText());
+
+        mockMvc.perform(post("/api/messages/{id}/reactions", messageId)
+                        .header("Authorization", bearer(boris))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Метка на несуществующее сообщение — 404")
+    void markOnUnknownMessage() throws Exception {
         mockMvc.perform(post("/api/messages/{id}/reactions", UUID.randomUUID())
                         .header("Authorization", bearer(boris))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"kind": "PLUS"}
+                                {"kind": "UP"}
                                 """))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Своё сообщение оценить нельзя — 409 (BR-REL-1)")
+    void authorCannotMarkOwnMessage() throws Exception {
+        UUID messageId = UUID.fromString(postMessage(anna, "Аренда", null)
+                .get(0).path("id").asText());
+
+        mockMvc.perform(post("/api/messages/{id}/reactions", messageId)
+                        .header("Authorization", bearer(anna))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"kind": "UP"}
+                                """))
+                .andExpect(status().isConflict());
     }
 
     private JsonNode postMessage(User author, String body, UUID parentId) throws Exception {

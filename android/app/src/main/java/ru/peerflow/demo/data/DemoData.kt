@@ -15,13 +15,16 @@ import ru.peerflow.demo.ui.theme.VoteUp
  * Главный сюжет:
  *  - реальное дело «Аренда помещения для лекции» уже в работе: выбран лидер,
  *    он отчитывается, и любой может забрать свою легитимность;
- *  - шумное «Борьба с 5G-вышками» набрало много сообщений, но заминусовано
- *    и оседает внизу среди тех, что ещё только обсуждаются.
+ *  - шумное «Борьба с 5G-вышками» набрало много сообщений, но получило
+ *    метки «не по делу» и оседает внизу среди тех, что ещё только обсуждаются.
+ *
+ * Метки здесь те же, что и в бою (`BR-REL-1`): «вверх» — по делу, «вниз» — не
+ * по делу. Ничего не скрывается: «вниз» только опускает (`BR-REL-1`).
  */
 
-enum class SortTab { POPULAR, BUDGET, NEW }
+enum class SortTab(val label: String) { RELEVANT("По делу"), BUDGET("По бюджету"), NEW("Новые") }
 
-enum class MessageFilter { POPULAR, NEW }
+enum class MessageFilter(val label: String) { RELEVANT("По делу"), NEW("Новые") }
 
 /** На какой стадии находится предложение. */
 enum class ProposalStage(val label: String) {
@@ -29,10 +32,15 @@ enum class ProposalStage(val label: String) {
     DISCUSSION("На обсуждении"),
 }
 
+/**
+ * Метка на сообщении или предложении (`BR-REL-1`).
+ *
+ * Две стрелки и ничего больше: согласие с аргументом выражается ответом, а не
+ * меткой, поэтому третьего состояния «спам» нет.
+ */
 enum class Reaction(val label: String, val symbol: String, val color: Color) {
-    PLUS("Согласен и по делу", "+", VoteUp),
-    MINUS("Не согласен, но по делу", "−", VoteDown),
-    SPAM("Это спам / не по делу", "⚑", Color(0xFF78716C)),
+    UP("По делу", "▲", VoteUp),
+    DOWN("Не по делу", "▼", VoteDown),
 }
 
 data class CommunityMember(
@@ -55,14 +63,14 @@ data class DiscussionMessage(
     val id: String,
     val author: CommunityMember,
     val text: String,
-    val plus: Int,
-    val minus: Int,
-    val spam: Int,
+    val up: Int,
+    val down: Int,
     val agoLabel: String,
     val isReply: Boolean = false,
     val replies: List<DiscussionMessage> = emptyList(),
 ) {
-    val isHidden: Boolean get() = spam >= 3
+    /** Значимость: «вверх» минус «вниз» (`BR-REL-2`). */
+    val relevance: Int get() = up - down
 }
 
 /** Отчёт лидера, прикреплённый к задаче в работе. */
@@ -84,6 +92,8 @@ data class Proposal(
     val participants: Int,
     val forVotes: Int,
     val againstVotes: Int,
+    val up: Int = 0,
+    val down: Int = 0,
     val stage: ProposalStage,
     val heat: String,
     val heatColor: Color,
@@ -101,15 +111,14 @@ data class Proposal(
     val justCreated: Boolean = false,
 ) {
     /**
-     * Метрика популярности для главного экрана.
+     * Значимость предложения для главного экрана (`BR-RANK-6`).
      *
-     * Документ описывал её как «комментарии + уникальные участники», но на
-     * демо-данных сразу видно изъян: зашумлённое предложение про 5G набрало
-     * 412 сообщений и вылезало на первое место — метрика награждала спам.
-     * Поэтому популярность считается как живая дискуссия С поддержкой:
-     * уникальные участники + перевес голосов (за − против).
+     * Считается только по меткам «по делу»: объём обсуждения, число участников
+     * и голоса по решению предложение не поднимают. На демо-данных это видно
+     * сразу — шумное предложение про 5G набрало 412 сообщений, но стоит внизу,
+     * потому что получило метки «не по делу».
      */
-    val popularity: Int get() = participants + (forVotes - againstVotes)
+    val relevance: Int get() = up - down
 
     val legitimacyPercent: Int
         get() = if (leaderLegitimacyFrom == 0) 0 else leaderLegitimacy * 100 / leaderLegitimacyFrom
@@ -139,6 +148,8 @@ object DemoData {
         participants = 9,
         forVotes = 27,
         againstVotes = 4,
+        up = 24,
+        down = 1,
         stage = ProposalStage.IN_WORK,
         heat = "Идёт исполнение",
         heatColor = HeatHot,
@@ -160,9 +171,8 @@ object DemoData {
                 author = dina,
                 text = "Нашла зал у метро: 12 000 за субботу, есть проектор. " +
                     "Предоплату нужно внести до четверга.",
-                plus = 18,
-                minus = 1,
-                spam = 0,
+                up = 18,
+                down = 1,
                 agoLabel = "2 ч назад",
                 replies = listOf(
                     DiscussionMessage(
@@ -170,9 +180,8 @@ object DemoData {
                         author = lev,
                         text = "Дорого. В соседнем доме культуры на 3 000 дешевле, " +
                             "но проектор надо везти свой.",
-                        plus = 9,
-                        minus = 2,
-                        spam = 0,
+                        up = 9,
+                        down = 2,
                         agoLabel = "1 ч назад",
                         isReply = true,
                     ),
@@ -181,9 +190,8 @@ object DemoData {
                         author = anna,
                         text = "Свой проектор везти — это ещё час на сборку. " +
                             "Предлагаю голосовать за вариант у метро.",
-                        plus = 12,
-                        minus = 0,
-                        spam = 0,
+                        up = 12,
+                        down = 0,
                         agoLabel = "40 мин назад",
                         isReply = true,
                     ),
@@ -193,27 +201,24 @@ object DemoData {
                 id = "r2",
                 author = grigory,
                 text = "Могу помочь с перевозкой проектора на своей машине, если выберем ДК.",
-                plus = 6,
-                minus = 0,
-                spam = 0,
+                up = 6,
+                down = 0,
                 agoLabel = "1 ч назад",
             ),
             DiscussionMessage(
                 id = "r3",
                 author = lev,
                 text = "Скидывайтесь все по 500, иначе опять я один оплачу.",
-                plus = 3,
-                minus = 11,
-                spam = 1,
+                up = 3,
+                down = 12,
                 agoLabel = "50 мин назад",
             ),
             DiscussionMessage(
                 id = "r4",
                 author = boris,
                 text = "РЕКЛАМА: сдам гараж, недорого!!! звоните!!!",
-                plus = 0,
-                minus = 2,
-                spam = 6,
+                up = 0,
+                down = 8,
                 agoLabel = "30 мин назад",
             ),
         ),
@@ -230,6 +235,8 @@ object DemoData {
         participants = 5,
         forVotes = 14,
         againstVotes = 1,
+        up = 14,
+        down = 2,
         stage = ProposalStage.IN_WORK,
         heat = "Идёт исполнение",
         heatColor = HeatWarm,
@@ -250,9 +257,8 @@ object DemoData {
                 id = "d1",
                 author = grigory,
                 text = "Мастер взялся за 4 500, петли и замок включены. Делает в четверг.",
-                plus = 7,
-                minus = 0,
-                spam = 0,
+                up = 7,
+                down = 0,
                 agoLabel = "вчера",
             ),
         ),
@@ -269,6 +275,8 @@ object DemoData {
         participants = 4,
         forVotes = 11,
         againstVotes = 0,
+        up = 9,
+        down = 0,
         stage = ProposalStage.DISCUSSION,
         heat = "Спокойно",
         heatColor = VoteUp,
@@ -281,9 +289,8 @@ object DemoData {
                 id = "w1",
                 author = boris,
                 text = "Возьму на себя закупку, чеки приложу в отчёт.",
-                plus = 5,
-                minus = 0,
-                spam = 0,
+                up = 5,
+                down = 0,
                 agoLabel = "2 дня назад",
             ),
         ),
@@ -301,6 +308,8 @@ object DemoData {
         participants = 12,
         forVotes = 9,
         againstVotes = 24,
+        up = 3,
+        down = 18,
         stage = ProposalStage.DISCUSSION,
         heat = "Много сообщений",
         heatColor = HeatWarm,
@@ -313,27 +322,24 @@ object DemoData {
                 id = "g1",
                 author = lev,
                 text = "Вышки убивают! Надо срочно писать во все инстанции, вот ссылка на петицию.",
-                plus = 4,
-                minus = 15,
-                spam = 2,
+                up = 4,
+                down = 17,
                 agoLabel = "3 ч назад",
             ),
             DiscussionMessage(
                 id = "g2",
                 author = grigory,
                 text = "Опять двадцать пять. Мы вообще про лекцию договаривались.",
-                plus = 2,
-                minus = 1,
-                spam = 0,
+                up = 2,
+                down = 1,
                 agoLabel = "2 ч назад",
             ),
             DiscussionMessage(
                 id = "g3",
                 author = lev,
                 text = "5G — это чипирование, читайте телеграм-каналы!!111",
-                plus = 1,
-                minus = 4,
-                spam = 8,
+                up = 1,
+                down = 12,
                 agoLabel = "2 ч назад",
             ),
         ),
@@ -353,7 +359,7 @@ object DemoData {
     fun nextCreatedId(): Int = created.size + 1
 
     fun sorted(tab: SortTab): List<Proposal> = when (tab) {
-        SortTab.POPULAR -> current().sortedByDescending { it.popularity }
+        SortTab.RELEVANT -> current().sortedByDescending { it.relevance }
         SortTab.BUDGET -> current().sortedByDescending { it.budget }
         SortTab.NEW -> current().reversed()
     }

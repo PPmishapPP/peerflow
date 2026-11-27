@@ -42,13 +42,15 @@ management:
       show-details: never
 
 # Пороги MVP — константы конфигурации, не «магические числа» в логике.
-# Значения из docs/peerflow.md, раздел 9 (BR-LIMIT-1, BR-LIMIT-2, BR-LIMIT-3).
+# Значения из docs/peerflow.md, раздел 9 (BR-LIMIT-1, BR-LIMIT-3, BR-LIMIT-5,
+# BR-LIMIT-6) и BR-LIMIT-7 из спеки relevance.
 peerflow:
   thresholds:
     # BR-LIMIT-1: остаток легитимности лидера ниже 70% — мандат утрачен.
     legitimacy-retain-ratio: 0.70
-    # BR-LIMIT-2: 3 метки «спам» скрывают сообщение.
-    spam-hide-marks: 3
+    # BR-LIMIT-7: неоценённое ждёт внимания 5 часов, потом уходит в общий
+    # порядок со значимостью 0 (BR-REL-3).
+    relevance-window: PT5H
     # BR-LIMIT-3: приём нового члена — минимум 30% голосов «за».
     join-accept-ratio: 0.30
     # BR-LIMIT-5: голосование по предложению идёт 48 часов.

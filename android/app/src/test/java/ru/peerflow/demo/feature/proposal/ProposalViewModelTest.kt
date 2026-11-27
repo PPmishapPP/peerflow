@@ -16,7 +16,7 @@ import ru.peerflow.demo.testing.MainDispatcherRule
 import ru.peerflow.demo.testing.sampleProposal
 
 /**
- * Список предложений (`BR-RANK-1`–`BR-RANK-5`).
+ * Список предложений (`BR-RANK-4`–`BR-RANK-6`, `BR-REL-3`).
  *
  * Главное, что проверяем: порядок и секции приходят с сервера и клиент их не
  * пересчитывает; сбой сети не стирает уже показанные данные; переключение
@@ -46,7 +46,7 @@ class ProposalViewModelTest {
             ProposalListState.Loaded(ProposalSections(listOf(inWork), listOf(discussing))),
             vm.state.value,
         )
-        assertEquals(ProposalSort.POPULAR, repository.lastSort)
+        assertEquals(ProposalSort.RELEVANT, repository.lastSort)
         assertFalse(vm.loading.value)
     }
 
@@ -111,7 +111,7 @@ class ProposalViewModelTest {
         vm.refresh()
         val callsBefore = repository.listCalls
 
-        vm.selectSort(ProposalSort.POPULAR)
+        vm.selectSort(ProposalSort.RELEVANT)
 
         assertEquals(callsBefore, repository.listCalls)
     }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import ru.peerflow.demo.data.api.RealtimeClient
 import ru.peerflow.demo.data.model.DiscussionThread
 import ru.peerflow.demo.data.model.MessageSort
-import ru.peerflow.demo.data.model.ReactionKind
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.data.repo.DiscussionRepository
 import ru.peerflow.demo.ui.auth.toUserMessage
 
@@ -48,14 +48,14 @@ sealed interface DiscussionState {
 }
 
 /**
- * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-6`, `BR-SPAM-1`).
+ * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-7`, `BR-REL-1`).
  *
- * Порядок сообщений, вложенность и скрытие спама считает сервер: это правила
- * сообщества, и клиент их не повторяет. ViewModel только запоминает выбранную
- * сортировку и отправляет действия человека.
+ * Порядок сообщений и вложенность считает сервер: это правила сообщества, и
+ * клиент их не повторяет. ViewModel только запоминает выбранную сортировку и
+ * отправляет действия человека.
  *
- * После каждого действия (сообщение, реакция) сервер возвращает всю ветку
- * заново — так счётчики и скрытие не расходятся с тем, что видят другие.
+ * После каждого действия (сообщение, метка) сервер возвращает всю ветку заново —
+ * так счётчики и порядок не расходятся с тем, что видят другие.
  */
 @HiltViewModel
 class DiscussionViewModel @Inject constructor(
@@ -71,7 +71,7 @@ class DiscussionViewModel @Inject constructor(
     private val _state = MutableStateFlow<DiscussionState>(DiscussionState.Loading)
     val state: StateFlow<DiscussionState> = _state.asStateFlow()
 
-    private val _sort = MutableStateFlow(MessageSort.POPULAR)
+    private val _sort = MutableStateFlow(MessageSort.RELEVANT)
     val sort: StateFlow<MessageSort> = _sort.asStateFlow()
 
     /** Идёт отправка сообщения или реакции — блокируем повторные нажатия. */
@@ -152,7 +152,7 @@ class DiscussionViewModel @Inject constructor(
         }
     }
 
-    /** Переключает сортировку и перезапрашивает ветку (`BR-DISC-4`, `BR-DISC-5`). */
+    /** Переключает сортировку и перезапрашивает ветку (`BR-DISC-7`). */
     fun selectSort(sort: MessageSort) {
         if (_sort.value == sort) return
         _sort.value = sort
@@ -190,12 +190,12 @@ class DiscussionViewModel @Inject constructor(
     }
 
     /**
-     * Ставит или меняет свою реакцию (`BR-DISC-2`).
+     * Ставит или меняет свою метку «по делу» (`BR-REL-1`).
      *
-     * Повторное нажатие той же реакции не отправляем: реакция уже стоит, и
+     * Повторное нажатие той же метки не отправляем: метка уже стоит, и
      * лишний запрос ничего не изменит.
      */
-    fun react(messageId: String, kind: ReactionKind) {
+    fun react(messageId: String, kind: RelevanceMark) {
         if (_sending.value) return
         _sending.value = true
         _message.value = null

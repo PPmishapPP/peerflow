@@ -13,7 +13,6 @@ val AmberTertiaryDark = Color(0xFFFCD34D)
 // Семантика для ленты и голосования.
 val VoteUp = Color(0xFF15803D)
 val VoteDown = Color(0xFFB91C1C)
-val VoteSpam = Color(0xFF78716C)
 val LegitAccent = Color(0xFF7C3AED)
 val BudgetAccent = Color(0xFF0369A1)
 val HeatHot = Color(0xFFDC2626)

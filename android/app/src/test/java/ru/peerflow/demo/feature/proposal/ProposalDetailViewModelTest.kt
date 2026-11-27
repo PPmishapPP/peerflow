@@ -12,12 +12,14 @@ import ru.peerflow.demo.data.api.NetworkException
 import ru.peerflow.demo.data.model.MyVote
 import ru.peerflow.demo.data.model.ProposalSections
 import ru.peerflow.demo.data.model.ProposalStage
+import ru.peerflow.demo.data.model.RelevanceMark
 import ru.peerflow.demo.testing.FakeProposalRepository
 import ru.peerflow.demo.testing.MainDispatcherRule
 import ru.peerflow.demo.testing.sampleProposal
 
 /**
- * Карточка предложения и голосование (`BR-VOTE-4`, `BR-VOTE-9`–`BR-VOTE-13`).
+ * Карточка предложения, голосование и метки (`BR-VOTE-4`, `BR-VOTE-9`–`BR-VOTE-13`,
+ * `BR-REL-1`, `BR-RANK-6`).
  *
  * Карточка всегда перезапрашивается при открытии: счётчики из списка могли
  * устареть, а решение по предложению принимается по свежим голосам.
@@ -139,6 +141,68 @@ class ProposalDetailViewModelTest {
         vm.vote(inFavor = true)
 
         assertEquals(0, repository.voteCalls)
+    }
+
+    @Test
+    fun `mark sends the chosen arrow and takes counters from the server`() = runTest {
+        repository.sections = ProposalSections(
+            discussing = listOf(sampleProposal(id = "p1", up = 3, down = 0)),
+        )
+        val vm = viewModel()
+        vm.load("p1")
+
+        vm.mark(RelevanceMark.UP)
+
+        assertEquals("p1", repository.lastMarkId)
+        assertEquals(RelevanceMark.UP, repository.lastMarkKind)
+        val loaded = (vm.state.value as ProposalDetailState.Loaded).proposal
+        assertEquals(4, loaded.up)
+        assertEquals(RelevanceMark.UP, loaded.myMark)
+        assertEquals(4, loaded.relevance)
+        assertFalse(vm.marking.value)
+    }
+
+    @Test
+    fun `down mark lowers relevance without hiding the proposal`() = runTest {
+        // BR-REL-1: «вниз» только опускает — предложение остаётся в карточке
+        // и в списке, меняется лишь значимость.
+        repository.sections = ProposalSections(
+            discussing = listOf(sampleProposal(id = "p1", up = 1, down = 0)),
+        )
+        val vm = viewModel()
+        vm.load("p1")
+
+        vm.mark(RelevanceMark.DOWN)
+
+        val loaded = (vm.state.value as ProposalDetailState.Loaded).proposal
+        assertEquals(0, loaded.relevance)
+        assertEquals(1, loaded.down)
+        assertEquals(RelevanceMark.DOWN, loaded.myMark)
+    }
+
+    @Test
+    fun `failed mark keeps the card and shows the reason`() = runTest {
+        val proposal = sampleProposal(id = "p1")
+        repository.sections = ProposalSections(discussing = listOf(proposal))
+        val vm = viewModel()
+        vm.load("p1")
+        val loaded = vm.state.value
+
+        repository.markError = ApiException(409, "Conflict", "своё предложение оценивать нельзя")
+        vm.mark(RelevanceMark.UP)
+
+        assertEquals(loaded, vm.state.value)
+        assertEquals("своё предложение оценивать нельзя", vm.message.value)
+        assertFalse(vm.marking.value)
+    }
+
+    @Test
+    fun `mark before load does nothing`() = runTest {
+        val vm = viewModel()
+
+        vm.mark(RelevanceMark.UP)
+
+        assertEquals(0, repository.markCalls)
     }
 
     @Test
