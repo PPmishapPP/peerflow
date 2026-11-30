@@ -21,18 +21,18 @@ import org.springframework.validation.annotation.Validated;
  * <p>В будущем значения смогут меняться через предложение сообщества
  * ({@code BR-LIMIT-4}), поэтому они не зашиты в код правил.
  *
- * @param legitimacyRetainRatio доля сохранившейся легитимности лидера, при
- *                              которой мандат ещё действителен;
- *                              {@code 0.70} означает «потерял больше 30% —
- *                              мандат утрачен» ({@code BR-LIMIT-1},
- *                              {@code BR-LEADER-5})
+ * <p>Порога удержания легитимности здесь нет: мандат кончается не по доле от
+ * исходной поддержки, а когда лидера обошли или поддержка кончилась
+ * ({@code BR-LEADER-9}, {@code BR-LEADER-10}).
+ *
  * @param relevanceWindow       сколько объект ждёт оценки, прежде чем уйти в
  *                              общий порядок ({@code BR-LIMIT-7},
  *                              {@code BR-REL-3}); по умолчанию 5 часов
  * @param joinAcceptRatio       минимальная доля голосов «за» от числа членов
  *                              сообщества для приёма нового участника
  *                              ({@code BR-LIMIT-3}, {@code BR-JOIN-5})
- * @param proposalVotingWindow  срок голосования «делаем / не делаем»
+ * @param proposalVotingWindow  срок голосования «делаем / не делаем», а также
+ *                              срок голосования «выполнено / не выполнено»
  *                              ({@code BR-LIMIT-5}, {@code BR-VOTE-9});
  *                              по умолчанию 48 часов
  * @param proposalEarlyCloseRatio доля проголосовавших членов, достаточная для
@@ -45,11 +45,6 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "peerflow.thresholds")
 public record PeerflowThresholds(
-
-        @DefaultValue("0.70")
-        @DecimalMin(value = "0.0", message = "доля удержания легитимности не может быть отрицательной")
-        @DecimalMax(value = "1.0", message = "доля удержания легитимности не может быть больше 1")
-        double legitimacyRetainRatio,
 
         @DefaultValue("PT5H")
         Duration relevanceWindow,

@@ -30,6 +30,7 @@ import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.repo.TaskRepository;
 
 /**
  * Сообщения, ответы и метки «по делу» ({@code BR-DISC-1}–{@code BR-DISC-3},
@@ -57,6 +58,9 @@ class DiscussionServiceTest extends PostgresTestBase {
 
     @Autowired
     private ProposalRepository proposalRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -288,6 +292,35 @@ class DiscussionServiceTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("После решения обсуждение только читается (BR-LIFE-2)")
+    void decidedProposalIsReadOnly() {
+        post(anna, "Аренда");
+        decide();
+
+        assertThatThrownBy(() -> post(anna, "Ещё довод"))
+                .as("новое сообщение в принятом предложении не принимается")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("обсуждение закрыто");
+        assertThat(discussionService.thread(boris.getId(), proposalId).messages())
+                .as("прочитать обсуждение по-прежнему можно")
+                .hasSize(1);
+    }
+
+    @Test
+    @DisplayName("В решённом предложении метки не ставятся (BR-LIFE-2)")
+    void decidedProposalRejectsMarks() {
+        UUID messageId = post(anna, "Аренда").get(0).id();
+        decide();
+
+        assertThatThrownBy(() -> react(boris, messageId, RelevanceMark.UP))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("обсуждение закрыто");
+        assertThat(discussionService.thread(vera.getId(), proposalId).messages().get(0).up())
+                .as("значимость не изменилась")
+                .isZero();
+    }
+
+    @Test
     @DisplayName("Порядок в ветке — по «По делу»: неоценённое сверху")
     void ordersThreadByRelevance() {
         post(anna, "Первое");
@@ -353,6 +386,15 @@ class DiscussionServiceTest extends PostgresTestBase {
         return discussionService.react(member.getId(), messageId, mark).messages();
     }
 
+    /**
+     * Проводит предложение в работу: два голоса «за» из трёх дают досрочное
+     * решение ({@code BR-LIFE-4}). Вместе с решением создаётся задача.
+     */
+    private void decide() {
+        proposalService.vote(anna.getId(), proposalId, true);
+        proposalService.vote(boris.getId(), proposalId, true);
+    }
+
     private User member(String login, String displayName) {
         User user = User.register(login, "hash", displayName);
         user.join(community);
@@ -361,6 +403,7 @@ class DiscussionServiceTest extends PostgresTestBase {
 
     private void cleanDatabase() {
         messageRepository.deleteAll();
+        taskRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();

@@ -1,0 +1,59 @@
+package ru.peerflow.task.web.dto;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import ru.peerflow.task.domain.TaskStage;
+
+/**
+ * Задача в том виде, в каком её видит клиент ({@code BR-TASK-2},
+ * {@code BR-TASK-3}, {@code BR-RANK-4}).
+ *
+ * <p>Карточка задачи и строка списка — одна форма: и там, и там нужны тема,
+ * потолок, цена действующего лидера и стадия. Отдельная «короткая» форма
+ * заставила бы клиент поддерживать два соответствия одному правилу.
+ *
+ * <p>Отчёты, комментарии, легитимность и состояние закрытия приходят своими
+ * запросами. Собирать их здесь значило бы тянуть файлы и голоса на каждую
+ * строку списка — тот самый N+1, от которого уходим.
+ *
+ * <p>Что считает сервер, а что клиент: {@code leader} — это ответ на вопрос
+ * «я ли лидер этой задачи», и клиент по нему показывает кнопки отчёта и
+ * закрытия. Выводить его из {@code leaderId} на клиенте нельзя: там нет
+ * идентификатора текущего человека, и правило «кто вправе» разъехалось бы
+ * между экранами ({@code BR-WEB-5}).
+ *
+ * @param id          задача
+ * @param proposalId  предложение, из которого она создана ({@code BR-TASK-2})
+ * @param title       тема предложения — по ней задачу узнают в списке
+ * @param description описание работы
+ * @param ceiling     утверждённый потолок бюджета ({@code BR-BUDGET-2})
+ * @param taskBudget  цена действующего лидера ({@code BR-BUDGET-3});
+ *                    {@code null}, пока лидера нет
+ * @param stage       стадия задачи ({@code BR-TASK-5})
+ * @param leaderId    действующий лидер; {@code null} — лидера нет
+ *                    ({@code BR-TASK-4})
+ * @param leaderName  имя лидера для человека; {@code null} — лидера нет
+ * @param createdAt   когда сообщество сказало «делаем»
+ * @param decidedAt   когда задачу закрыли; {@code null} — ещё в работе
+ * @param closureOpen идёт ли голосование «выполнено / не выполнено»
+ *                    ({@code BR-LIFE-8})
+ * @param leader      является ли текущий человек действующим лидером —
+ *                    по этому признаку клиент показывает кнопки
+ */
+public record TaskResponse(
+        UUID id,
+        UUID proposalId,
+        String title,
+        String description,
+        long ceiling,
+        Long taskBudget,
+        TaskStage stage,
+        UUID leaderId,
+        String leaderName,
+        Instant createdAt,
+        Instant decidedAt,
+        boolean closureOpen,
+        boolean leader
+) {
+}

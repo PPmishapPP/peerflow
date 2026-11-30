@@ -2,28 +2,31 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
-import { makeLegitimacyBoard, makeProposal } from '../../test/fakes';
+import { makeLegitimacyBoard, makeProposal, makeTask } from '../../test/fakes';
 import { LegitimacySection } from './LegitimacySection';
 
 /**
- * Легитимность задачи (`BR-LEGIT-2`, `BR-LEGIT-5`, `BR-LEADER-3`): шкала
- * рисуется по присланным числам, передача доверия меняет состояние по ответу
- * сервера, цена кандидата не уходит без числа.
+ * Легитимность (`BR-LEGIT-2`, `BR-LEGIT-5`, `BR-LEADER-3`, `BR-LEADER-10`):
+ * шкала рисуется по присланным числам, передача доверия меняет состояние по
+ * ответу сервера, цена кандидата не уходит без числа. Порога удержания больше
+ * нет — мандат кончается обгоном или нулевой поддержкой.
  */
 describe('легитимность', () => {
   const proposal = makeProposal({ id: 'p1', budget: 10_000 });
+  const task = makeTask({ id: 't1', ceiling: 10_000 });
 
-  it('показывает шкалу удержания числами сервера', async () => {
-    renderScreen(<LegitimacySection proposal={proposal} />, {
+  it('показывает шкалу поддержки числами сервера', async () => {
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
       api: {
-        legitimacy: vi.fn().mockResolvedValue(
+        taskLegitimacy: vi.fn().mockResolvedValue(
           makeLegitimacyBoard({
+            proposalId: 'p1',
+            taskId: 't1',
             leader: {
               memberId: 'u2',
               displayName: 'Борис',
               support: 4,
               initialSupport: 6,
-              requiredSupport: 5,
               taskBudget: 9_000,
               startedAt: '2026-11-01T10:00:00Z',
               active: true,
@@ -34,31 +37,42 @@ describe('легитимность', () => {
       },
     });
 
-    expect(
-      await screen.findByLabelText('Поддержка лидера 4 из 6'),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/для удержания мандата нужно не меньше 5/)).toBeInTheDocument();
+    expect(await screen.findByLabelText('Поддержка лидера 4 из 6')).toBeInTheDocument();
+    // Порога удержания нет: подпись говорит про обгон, а не про «не меньше N».
+    expect(screen.getByText(/обошёл более поддержанный кандидат/)).toBeInTheDocument();
+    expect(screen.queryByText(/не меньше 5/)).not.toBeInTheDocument();
   });
 
-  it('передача доверия меняет состояние по ответу сервера', async () => {
-    const delegate = vi
-      .fn()
-      .mockResolvedValue(
-        makeLegitimacyBoard({
-          myDelegation: 'u2',
-          candidates: [
-            {
-              memberId: 'u2',
-              displayName: 'Борис',
-              support: 3,
-              reputation: 2,
-              price: 8_000,
-              me: false,
-            },
-          ],
-        }),
-      );
-    renderScreen(<LegitimacySection proposal={proposal} />, {
+  it('лидера нет — задача ждёт кандидата и остаётся в работе', async () => {
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1', leader: null }),
+        ),
+      },
+    });
+
+    expect(await screen.findByText(/Лидер ещё не выбран/)).toBeInTheDocument();
+    expect(screen.getByText(/остаётся в работе/)).toBeInTheDocument();
+  });
+
+  it('на предложении доверие передаётся по предложению', async () => {
+    const delegate = vi.fn().mockResolvedValue(
+      makeLegitimacyBoard({
+        myDelegation: 'u2',
+        candidates: [
+          {
+            memberId: 'u2',
+            displayName: 'Борис',
+            support: 3,
+            reputation: 2,
+            price: 8_000,
+            me: false,
+          },
+        ],
+      }),
+    );
+    renderScreen(<LegitimacySection subject={{ kind: 'proposal', proposal }} />, {
       api: {
         legitimacy: vi.fn().mockResolvedValue(
           makeLegitimacyBoard({
@@ -84,9 +98,56 @@ describe('легитимность', () => {
     expect(await screen.findByRole('button', { name: 'Вернуть доверие' })).toBeInTheDocument();
   });
 
-  it('возврат доверия доступен только тому, кто его передал', async () => {
-    const revokeLegitimacy = vi.fn().mockResolvedValue(
+  it('на задаче доверие передаётся по задаче', async () => {
+    const delegateToTask = vi.fn().mockResolvedValue(
       makeLegitimacyBoard({
+        proposalId: 'p1',
+        taskId: 't1',
+        myDelegation: 'u2',
+        candidates: [
+          {
+            memberId: 'u2',
+            displayName: 'Борис',
+            support: 3,
+            reputation: 2,
+            price: 8_000,
+            me: false,
+          },
+        ],
+      }),
+    );
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({
+            proposalId: 'p1',
+            taskId: 't1',
+            candidates: [
+              {
+                memberId: 'u2',
+                displayName: 'Борис',
+                support: 2,
+                reputation: 2,
+                price: 8_000,
+                me: false,
+              },
+            ],
+          }),
+        ),
+        delegateToTask,
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Передать доверие' }));
+
+    await waitFor(() => expect(delegateToTask).toHaveBeenCalledWith('t1', 'u2'));
+  });
+
+  it('возврат доверия доступен только тому, кто его передал', async () => {
+    const revokeTaskLegitimacy = vi.fn().mockResolvedValue(
+      makeLegitimacyBoard({
+        proposalId: 'p1',
+        taskId: 't1',
         candidates: [
           {
             memberId: 'u2',
@@ -99,10 +160,12 @@ describe('легитимность', () => {
         ],
       }),
     );
-    renderScreen(<LegitimacySection proposal={proposal} />, {
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
       api: {
-        legitimacy: vi.fn().mockResolvedValue(
+        taskLegitimacy: vi.fn().mockResolvedValue(
           makeLegitimacyBoard({
+            proposalId: 'p1',
+            taskId: 't1',
             myDelegation: 'u2',
             candidates: [
               {
@@ -116,37 +179,49 @@ describe('легитимность', () => {
             ],
           }),
         ),
-        revokeLegitimacy,
+        revokeTaskLegitimacy,
       },
     });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Вернуть доверие' }));
 
-    await waitFor(() => expect(revokeLegitimacy).toHaveBeenCalledWith('p1'));
+    await waitFor(() => expect(revokeTaskLegitimacy).toHaveBeenCalledWith('t1'));
     expect(await screen.findByRole('button', { name: 'Передать доверие' })).toBeEnabled();
   });
 
   it('выдвижение без цены не уходит на сервер', async () => {
-    const nominate = vi.fn();
-    renderScreen(<LegitimacySection proposal={proposal} />, {
-      api: { legitimacy: vi.fn().mockResolvedValue(makeLegitimacyBoard()), nominate },
+    const nominateForTask = vi.fn();
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }),
+        ),
+        nominateForTask,
+      },
     });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Выдвинуться' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Назовите цену');
-    expect(nominate).not.toHaveBeenCalled();
+    expect(nominateForTask).not.toHaveBeenCalled();
   });
 
   it('цена уходит на сервер вместе с задачей', async () => {
-    const nominate = vi.fn().mockResolvedValue(makeLegitimacyBoard());
-    renderScreen(<LegitimacySection proposal={proposal} />, {
-      api: { legitimacy: vi.fn().mockResolvedValue(makeLegitimacyBoard()), nominate },
+    const nominateForTask = vi
+      .fn()
+      .mockResolvedValue(makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }));
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }),
+        ),
+        nominateForTask,
+      },
     });
 
     await userEvent.type(await screen.findByLabelText(/Выдвинуться с ценой/), '7000');
     await userEvent.click(screen.getByRole('button', { name: 'Выдвинуться' }));
 
-    await waitFor(() => expect(nominate).toHaveBeenCalledWith('p1', 7000));
+    await waitFor(() => expect(nominateForTask).toHaveBeenCalledWith('t1', 7000));
   });
 });

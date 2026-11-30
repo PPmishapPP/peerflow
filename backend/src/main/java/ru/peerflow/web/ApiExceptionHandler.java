@@ -21,6 +21,9 @@ import ru.peerflow.legitimacy.service.CandidateNotFoundException;
 import ru.peerflow.legitimacy.service.NotLeaderException;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.report.service.AttachmentNotFoundException;
+import ru.peerflow.report.service.CommentNotFoundException;
+import ru.peerflow.report.service.ReportNotFoundException;
+import ru.peerflow.task.service.TaskNotFoundException;
 
 /**
  * Перевод исключений предметной области в HTTP-ответы.
@@ -156,6 +159,34 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MessageNotFoundException.class)
     public ProblemDetail onMessageNotFound(MessageNotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "Сообщение не найдено", e.getMessage());
+    }
+
+    /**
+     * Задача не найдена: её нет или она в другом сообществе ({@code BR-PRIV-1}).
+     *
+     * <p>Код тот же, что у предложения: адрес задачи — такая же поверхность, и
+     * разные коды выдали бы, какие задачи существуют в чужом сообществе.
+     */
+    @ExceptionHandler(TaskNotFoundException.class)
+    public ProblemDetail onTaskNotFound(TaskNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Задача не найдена", e.getMessage());
+    }
+
+    /**
+     * Отчёт не найден: его нет или он в другом сообществе ({@code BR-PRIV-1}).
+     */
+    @ExceptionHandler(ReportNotFoundException.class)
+    public ProblemDetail onReportNotFound(ReportNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Отчёт не найден", e.getMessage());
+    }
+
+    /**
+     * Комментарий к отчёту не найден: его нет или он в другом сообществе
+     * ({@code BR-PRIV-1}).
+     */
+    @ExceptionHandler(CommentNotFoundException.class)
+    public ProblemDetail onCommentNotFound(CommentNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Комментарий не найден", e.getMessage());
     }
 
     /**

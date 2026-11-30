@@ -107,4 +107,103 @@ class FlywayMigrationTest extends PostgresTestBase {
             assertThat(resultSet.getBoolean("success")).isTrue();
         }
     }
+
+    @Test
+    @DisplayName("Владение работой переехало на задачу, старых колонок нет (BR-TASK-1)")
+    void ownershipMovedToTask() throws Exception {
+        assertThat(columnsOf("task"))
+                .contains("id", "proposal_id", "community_id", "stage", "task_budget",
+                        "created_at", "decided_at", "closure_opened_at");
+
+        assertThat(columnsOf("candidacy"))
+                .as("кандидатура по предложению — отдельная таблица (BR-LEADER-1)")
+                .contains("proposal_id", "member_id", "price")
+                .doesNotContain("task_id");
+
+        for (String table : new String[] {
+                "candidate", "leader_mandate", "closure_vote", "budget_expense",
+                "reputation_ledger" }) {
+            assertThat(columnsOf(table))
+                    .as("%s принадлежит задаче, а не предложению (BR-TASK-1)", table)
+                    .contains("task_id")
+                    .doesNotContain("proposal_id");
+        }
+
+        assertThat(columnsOf("proposal"))
+                .as("потолок остался у предложения, бюджет задачи уехал в task (BR-BUDGET-3)")
+                .contains("budget")
+                .doesNotContain("task_budget", "closure_opened_at");
+    }
+
+    @Test
+    @DisplayName("Схема держит «одно решение — одна задача» и один действующий мандат (BR-TASK-1)")
+    void schemaKeepsOneTaskPerProposal() throws Exception {
+        assertThat(indexDefinition("uk_task_proposal"))
+                .as("уникальность proposal_id — само правило, а не проверка в сервисе")
+                .isNotNull()
+                .contains("UNIQUE");
+
+        assertThat(indexDefinition("uk_leader_mandate_active"))
+                .as("действующий мандат у задачи ровно один (BR-LEGIT-4)")
+                .isNotNull()
+                .contains("WHERE (ended_at IS NULL)");
+
+        assertThat(checkConstraint("leader_mandate", "ck_leader_mandate_reason"))
+                .as("порога удержания больше нет: обгон и конец поддержки (BR-LEADER-9, BR-LEADER-10)")
+                .contains("OVERTAKEN", "UNSUPPORTED", "TASK_CLOSED")
+                .doesNotContain("MANDATE_LOST");
+
+        assertThat(checkConstraint("proposal", "ck_proposal_stage"))
+                .as("у предложения остались только обсуждение и решение (BR-LIFE-2)")
+                .contains("DISCUSSION", "ACCEPTED", "REJECTED")
+                .doesNotContain("IN_WORK");
+
+        assertThat(checkConstraint("task", "ck_task_stage"))
+                .contains("IN_WORK", "CLOSED");
+    }
+
+    private java.util.Set<String> columnsOf(String table) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(
+                        "select column_name from information_schema.columns"
+                                + " where table_schema = 'public' and table_name = ?")) {
+            statement.setString(1, table);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                java.util.Set<String> columns = new java.util.HashSet<>();
+                while (resultSet.next()) {
+                    columns.add(resultSet.getString(1));
+                }
+                assertThat(columns).as("таблица %s должна существовать", table).isNotEmpty();
+                return columns;
+            }
+        }
+    }
+
+    private String indexDefinition(String index) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(
+                        "select indexdef from pg_indexes"
+                                + " where schemaname = 'public' and indexname = ?")) {
+            statement.setString(1, index);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getString(1) : null;
+            }
+        }
+    }
+
+    private String checkConstraint(String table, String constraint) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(
+                        "select pg_get_constraintdef(oid) from pg_constraint"
+                                + " where conrelid = ?::regclass and conname = ?")) {
+            statement.setString(1, table);
+            statement.setString(2, constraint);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertThat(resultSet.next())
+                        .as("ограничение %s.%s должно существовать", table, constraint)
+                        .isTrue();
+                return resultSet.getString(1);
+            }
+        }
+    }
 }

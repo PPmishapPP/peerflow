@@ -11,13 +11,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import ru.peerflow.community.domain.User;
-import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.reputation.domain.ReputationEntry;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
+import ru.peerflow.task.domain.Task;
 
 /**
  * Чтение репутации для витрины и тай-брейкера ({@code BR-REP-2},
- * {@code BR-REP-4}).
+ * {@code BR-REP-4}, {@code BR-OVER-8}).
  *
  * <p>Начисление живёт в закрытии задачи, а здесь — только чтение: репутация
  * обязана быть доступна раньше, чем появится первое закрытие
@@ -74,30 +74,35 @@ public class ReputationService {
      * у него осталось.
      *
      * <p>Повторное начисление за ту же задачу невозможно: уникальный индекс
-     * {@code uk_reputation_ledger_proposal} в базе. Проверка в коде здесь не
-     * нужна — гонка двух одновременных закрытий обошла бы её, а индекс нет.
+     * {@code uk_reputation_ledger_task} в базе. Проверка в коде здесь не нужна —
+     * гонка двух одновременных закрытий обошла бы её, а индекс нет.
      *
-     * @param proposal задача
-     * @param leader   кому начисляют
-     * @param points   сколько очков осталось легитимности; должно быть больше нуля
-     * @param now      момент начисления
+     * <p>Обойдённый лидер репутацию не получает ({@code BR-LEADER-11}): при
+     * обгоне мандат завершается, и действующий лидер на момент закрытия — уже
+     * другой человек. Здесь это не проверяется: сюда передают того, кто
+     * действует сейчас.
+     *
+     * @param task   задача
+     * @param leader кому начисляют
+     * @param points сколько очков осталось легитимности; должно быть больше нуля
+     * @param now    момент начисления
      * @return запись журнала
      */
     @Transactional
-    public ReputationEntry awardForClosedTask(Proposal proposal, User leader,
+    public ReputationEntry awardForClosedTask(Task task, User leader,
                                               long points, Instant now) {
         return repository.save(
-                ReputationEntry.forClosedTask(leader, proposal, points, now));
+                ReputationEntry.forClosedTask(leader, task, points, now));
     }
 
     /**
      * Сколько репутации начислено за задачу ({@code BR-REP-1}).
      *
-     * @param proposal задача
+     * @param task задача
      * @return очки; {@code 0}, если задача ещё не закрыта
      */
     @Transactional(readOnly = true)
-    public long awardedFor(Proposal proposal) {
-        return repository.sumForProposal(proposal);
+    public long awardedFor(Task task) {
+        return repository.sumForTask(task);
     }
 }

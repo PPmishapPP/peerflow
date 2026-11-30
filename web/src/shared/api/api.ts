@@ -11,6 +11,10 @@ import type {
   ProposalList,
   ProposalSort,
   Report,
+  ReportComment,
+  ReportEntry,
+  Task,
+  TaskSort,
   Thread,
 } from './types';
 
@@ -19,6 +23,10 @@ import type {
  *
  * <p>Правила здесь не считаются: клиент только передаёт выбор человека и
  * возвращает ответ сервера как есть (`BR-WEB-5`).
+ *
+ * <p>Адреса задач — от задачи, а не от предложения (`BR-TASK-1`): отчёты,
+ * траты, легитимность и закрытие принадлежат задаче. Обсуждение и голосование
+ * «делаем / не делаем» остаются у предложения (`BR-LIFE-2`).
  */
 export interface Api {
   login(login: string, password: string): Promise<AuthResponse>;
@@ -30,31 +38,47 @@ export interface Api {
   pendingJoinRequests(): Promise<JoinRequest[]>;
   voteJoinRequest(id: string, accept: boolean): Promise<JoinRequest>;
 
-  proposals(sort: ProposalSort): Promise<ProposalList>;
+  proposals(sort: ProposalSort, taskSort: TaskSort): Promise<ProposalList>;
   proposal(id: string): Promise<Proposal>;
   createProposal(input: { title: string; description: string; budget: number }): Promise<Proposal>;
   voteProposal(id: string, inFavor: boolean): Promise<Proposal>;
   markProposal(id: string, kind: 'UP' | 'DOWN'): Promise<Proposal>;
 
+  task(id: string): Promise<Task>;
+
   thread(proposalId: string, sort: MessageSort): Promise<Thread>;
   postMessage(proposalId: string, body: string, parentId?: string | null): Promise<unknown>;
   markMessage(messageId: string, kind: 'UP' | 'DOWN'): Promise<unknown>;
 
+  /** Легитимность во время обсуждения — по предложению (`BR-LEGIT-2`). */
   legitimacy(proposalId: string): Promise<LegitimacyBoard>;
   delegate(proposalId: string, candidateId: string): Promise<LegitimacyBoard>;
   revokeLegitimacy(proposalId: string): Promise<LegitimacyBoard>;
   nominate(proposalId: string, price: number): Promise<LegitimacyBoard>;
   myLegitimacy(): Promise<MyLegitimacy>;
 
-  report(proposalId: string): Promise<Report>;
-  publishReport(proposalId: string, form: FormData): Promise<unknown>;
-  spend(proposalId: string, amount: number, note: string | null): Promise<unknown>;
+  /** Легитимность после решения — по задаче (`BR-LEGIT-2`). */
+  taskLegitimacy(taskId: string): Promise<LegitimacyBoard>;
+  delegateToTask(taskId: string, candidateId: string): Promise<LegitimacyBoard>;
+  revokeTaskLegitimacy(taskId: string): Promise<LegitimacyBoard>;
+  nominateForTask(taskId: string, price: number): Promise<LegitimacyBoard>;
+
+  report(taskId: string): Promise<Report>;
+  publishReport(taskId: string, form: FormData): Promise<unknown>;
+  spend(taskId: string, amount: number, note: string | null): Promise<unknown>;
+  commentReport(reportId: string, body: string, parentId?: string | null): Promise<ReportComment[]>;
+  markReport(reportId: string, kind: 'UP' | 'DOWN'): Promise<ReportEntry>;
+  markReportComment(
+    reportId: string,
+    commentId: string,
+    kind: 'UP' | 'DOWN',
+  ): Promise<ReportComment>;
   /** Файл отчёта: скачивается с токеном, а не открывается ссылкой. */
   attachment(attachmentId: string): Promise<Blob>;
 
-  closure(proposalId: string): Promise<ClosureState>;
-  openClosure(proposalId: string): Promise<ClosureState>;
-  voteClosure(proposalId: string, completed: boolean): Promise<ClosureState>;
+  closure(taskId: string): Promise<ClosureState>;
+  openClosure(taskId: string): Promise<ClosureState>;
+  voteClosure(taskId: string, completed: boolean): Promise<ClosureState>;
 }
 
 export function createApi(client: ApiClient): Api {
@@ -73,13 +97,18 @@ export function createApi(client: ApiClient): Api {
     voteJoinRequest: (id, accept) =>
       client.post<JoinRequest>(`/api/join-requests/${id}/votes`, { accept }),
 
-    proposals: (sort) => client.get<ProposalList>(`/api/proposals?sort=${sort}`),
+    // Две сортировки в одном запросе: у разделов свои шкалы, и сервер должен
+    // посчитать оба списка в один момент времени (`BR-RANK-4`, `BR-WEB-8`).
+    proposals: (sort, taskSort) =>
+      client.get<ProposalList>(`/api/proposals?sort=${sort}&taskSort=${taskSort}`),
     proposal: (id) => client.get<Proposal>(`/api/proposals/${id}`),
     createProposal: (input) => client.post<Proposal>('/api/proposals', input),
     voteProposal: (id, inFavor) =>
       client.post<Proposal>(`/api/proposals/${id}/votes`, { inFavor }),
     markProposal: (id, kind) =>
       client.post<Proposal>(`/api/proposals/${id}/marks`, { kind }),
+
+    task: (id) => client.get<Task>(`/api/tasks/${id}`),
 
     thread: (proposalId, sort) =>
       client.get<Thread>(`/api/proposals/${proposalId}/messages?sort=${sort}`),
@@ -98,19 +127,37 @@ export function createApi(client: ApiClient): Api {
       client.post<LegitimacyBoard>(`/api/proposals/${proposalId}/legitimacy/candidates`, { price }),
     myLegitimacy: () => client.get<MyLegitimacy>('/api/me/legitimacy'),
 
-    report: (proposalId) => client.get<Report>(`/api/proposals/${proposalId}/report`),
-    publishReport: (proposalId, form) =>
-      client.postForm(`/api/proposals/${proposalId}/reports`, form),
-    spend: (proposalId, amount, note) =>
-      client.post(`/api/proposals/${proposalId}/expenses`, { amount, note }),
+    taskLegitimacy: (taskId) => client.get<LegitimacyBoard>(`/api/tasks/${taskId}/legitimacy`),
+    delegateToTask: (taskId, candidateId) =>
+      client.post<LegitimacyBoard>(`/api/tasks/${taskId}/legitimacy/${candidateId}`),
+    revokeTaskLegitimacy: (taskId) =>
+      client.delete<LegitimacyBoard>(`/api/tasks/${taskId}/legitimacy`),
+    nominateForTask: (taskId, price) =>
+      client.post<LegitimacyBoard>(`/api/tasks/${taskId}/legitimacy/candidates`, { price }),
+
+    report: (taskId) => client.get<Report>(`/api/tasks/${taskId}/report`),
+    publishReport: (taskId, form) => client.postForm(`/api/tasks/${taskId}/reports`, form),
+    spend: (taskId, amount, note) =>
+      client.post(`/api/tasks/${taskId}/expenses`, { amount, note }),
+    commentReport: (reportId, body, parentId) =>
+      client.post<ReportComment[]>(`/api/reports/${reportId}/comments`, {
+        body,
+        parentId: parentId ?? null,
+      }),
+    markReport: (reportId, kind) =>
+      client.post<ReportEntry>(`/api/reports/${reportId}/marks`, { kind }),
+    markReportComment: (reportId, commentId, kind) =>
+      client.post<ReportComment>(
+        `/api/reports/${reportId}/comments/${commentId}/marks`,
+        { kind },
+      ),
     // Адрес файла сервер прислал в `url`, но открывать его ссылкой нельзя:
     // браузер не передаст токен. Идём тем же клиентом с `Authorization`.
     attachment: (attachmentId) => client.blob(`/api/attachments/${attachmentId}`),
 
-    closure: (proposalId) => client.get<ClosureState>(`/api/proposals/${proposalId}/closure`),
-    openClosure: (proposalId) =>
-      client.post<ClosureState>(`/api/proposals/${proposalId}/closure`),
-    voteClosure: (proposalId, completed) =>
-      client.post<ClosureState>(`/api/proposals/${proposalId}/closure/votes`, { completed }),
+    closure: (taskId) => client.get<ClosureState>(`/api/tasks/${taskId}/closure`),
+    openClosure: (taskId) => client.post<ClosureState>(`/api/tasks/${taskId}/closure`),
+    voteClosure: (taskId, completed) =>
+      client.post<ClosureState>(`/api/tasks/${taskId}/closure/votes`, { completed }),
   };
 }

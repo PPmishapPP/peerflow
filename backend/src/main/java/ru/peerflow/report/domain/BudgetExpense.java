@@ -20,19 +20,24 @@ import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
-import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.task.domain.Task;
 
 /**
- * Запись о трате бюджета задачи ({@code BR-BUDGET-4}).
+ * Запись о трате бюджета задачи ({@code BR-BUDGET-4}, {@code BR-BUDGET-7}).
  *
  * <p>Бюджет в MVP виртуальный ({@code BR-BUDGET-1}), но учёт обязателен:
  * лидер «тратит» бюджет задачи, и эти траты записываются. Журнал, а не
- * счётчик в предложении: сообществу нужно видеть, на что ушли деньги, иначе
+ * счётчик в задаче: сообществу нужно видеть, на что ушли деньги, иначе
  * остаток перестал бы что-либо объяснять.
  *
  * <p>Отчётного формата у трат нет ({@code BR-BUDGET-5}): запись — это сумма и
- * необязательная заметка, а подробности лидер пишет сообщением под задачей,
- * которое и обсуждает сообщество.
+ * необязательная заметка, а подробности лидер пишет отчётом под задачей,
+ * который и обсуждает сообщество.
+ *
+ * <p>Трата принадлежит задаче и тому мандату, в рамках которого сделана:
+ * новый лидер после смены мандата начинает счёт заново, а траты прошлого
+ * остаются в журнале как история ({@code BR-BUDGET-7}). Записать трату без
+ * действующего мандата невозможно — мандат обязателен.
  *
  * <p>Проверка «не больше остатка» живёт в сервисе: сумма остальных трат — это
  * данные вне агрегата, и сущность не может их знать.
@@ -48,16 +53,12 @@ public class BudgetExpense {
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "proposal_id", nullable = false, updatable = false)
-    private Proposal proposal;
+    @JoinColumn(name = "task_id", nullable = false, updatable = false)
+    private Task task;
 
     /**
-     * Мандат, в рамках которого сделана трата ({@code BR-BUDGET-7}).
-     *
-     * <p>Трата принадлежит попытке выполнить задачу, а не задаче целиком.
-     * Поэтому новый лидер после смены мандата начинает счёт заново, а траты
-     * прошлого остаются в журнале как история: деньги действительно были
-     * потрачены, и скрывать их нельзя.
+     * Мандат, в рамках которого сделана трата ({@code BR-BUDGET-4},
+     * {@code BR-BUDGET-7}).
      */
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -84,9 +85,9 @@ public class BudgetExpense {
     protected BudgetExpense() {
     }
 
-    private BudgetExpense(Proposal proposal, LeaderMandate mandate, User member, long amount,
+    private BudgetExpense(Task task, LeaderMandate mandate, User member, long amount,
                           String note, Instant now) {
-        this.proposal = proposal;
+        this.task = task;
         this.mandate = mandate;
         this.member = member;
         this.amount = amount;
@@ -97,18 +98,18 @@ public class BudgetExpense {
     /**
      * Записывает трату бюджета ({@code BR-BUDGET-4}).
      *
-     * @param proposal задача
-     * @param mandate  мандат, в рамках которого тратят
-     * @param member   кто тратит
-     * @param amount   сколько; должно быть больше нуля
-     * @param note     заметка «на что»; может быть пустой
-     * @param now      момент траты
+     * @param task    задача
+     * @param mandate мандат, в рамках которого тратят
+     * @param member  кто тратит
+     * @param amount  сколько; должно быть больше нуля
+     * @param note    заметка «на что»; может быть пустой
+     * @param now     момент траты
      * @return запись журнала
      * @throws IllegalArgumentException если сумма не положительна
      */
-    public static BudgetExpense of(Proposal proposal, LeaderMandate mandate, User member,
+    public static BudgetExpense of(Task task, LeaderMandate mandate, User member,
                                    long amount, String note, Instant now) {
-        Objects.requireNonNull(proposal, "задача обязательна");
+        Objects.requireNonNull(task, "задача обязательна");
         Objects.requireNonNull(mandate, "мандат обязателен");
         Objects.requireNonNull(member, "кто тратит — обязательно");
         Objects.requireNonNull(now, "момент траты обязателен");
@@ -116,15 +117,15 @@ public class BudgetExpense {
             throw new IllegalArgumentException("трата должна быть положительной");
         }
         String trimmed = note == null || note.isBlank() ? null : note.trim();
-        return new BudgetExpense(proposal, mandate, member, amount, trimmed, now);
+        return new BudgetExpense(task, mandate, member, amount, trimmed, now);
     }
 
     public UUID getId() {
         return id;
     }
 
-    public Proposal getProposal() {
-        return proposal;
+    public Task getTask() {
+        return task;
     }
 
     /**

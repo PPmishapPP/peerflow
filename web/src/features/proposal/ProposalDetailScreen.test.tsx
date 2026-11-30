@@ -6,8 +6,9 @@ import { makeLegitimacyBoard, makeProposal, makeThread } from '../../test/fakes'
 import { ProposalDetailScreen } from './ProposalDetailScreen';
 
 /**
- * Карточка предложения (`BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`): голос и
- * метка меняются по ответу сервера, а не по локальному счётчику.
+ * Карточка предложения (`BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`, `BR-LIFE-2`,
+ * `BR-TASK-2`): голос и метка меняются по ответу сервера, а после решения
+ * предложение открывается только для чтения и ведёт в задачу.
  */
 function renderDetail(overrides: Parameters<typeof makeProposal>[0] = {}, api = {}) {
   return renderScreen(<ProposalDetailScreen />, {
@@ -26,15 +27,21 @@ describe('карточка предложения', () => {
   it('показывает голос и итог числами сервера', async () => {
     renderDetail({ votesFor: 2, votesAgainst: 1 });
 
-    expect(await screen.findByRole('heading', { name: 'Аренда помещения для лекции' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Аренда помещения для лекции' }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/делаем 2 · не делаем 1/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Делаем' })).toBeInTheDocument();
   });
 
   it('голос меняется по ответу сервера', async () => {
-    const voteProposal = vi
-      .fn()
-      .mockResolvedValue(makeProposal({ id: 'p1', votesFor: 3, myVote: { inFavor: true, castAt: '2026-11-01T10:00:00Z' } }));
+    const voteProposal = vi.fn().mockResolvedValue(
+      makeProposal({
+        id: 'p1',
+        votesFor: 3,
+        myVote: { inFavor: true, castAt: '2026-11-01T10:00:00Z' },
+      }),
+    );
     renderDetail({}, { voteProposal });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Делаем' }));
@@ -45,9 +52,7 @@ describe('карточка предложения', () => {
   });
 
   it('смена метки «по делу» приходит с сервера', async () => {
-    const markProposal = vi
-      .fn()
-      .mockResolvedValue(makeProposal({ id: 'p1', up: 4, myMark: 'UP' }));
+    const markProposal = vi.fn().mockResolvedValue(makeProposal({ id: 'p1', up: 4, myMark: 'UP' }));
     renderDetail({}, { markProposal });
 
     await userEvent.click(await screen.findByRole('button', { name: 'По делу: 3' }));
@@ -59,23 +64,61 @@ describe('карточка предложения', () => {
     );
   });
 
-  it('закрытое голосование показывает итог вместо кнопок', async () => {
-    renderDetail({ stage: 'IN_WORK', votingClosed: true, votingStatus: 'Делаем' });
+  it('принятое предложение только читается и ведёт в задачу', async () => {
+    renderDetail({ stage: 'ACCEPTED', votingClosed: true, votingStatus: 'Делаем', taskId: 't1' });
 
     expect(await screen.findByText('Делаем')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Не делаем' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Перейти к задаче' })).toHaveAttribute(
+      'href',
+      '/tasks/t1',
+    );
+    expect(screen.getByText(/Работа ведётся в задаче/)).toBeInTheDocument();
   });
 
-  it('у задачи в работе есть вход в отчёт и закрытие', async () => {
-    renderDetail({ stage: 'IN_WORK' });
+  it('отклонённое предложение читается, но задачи не предлагает', async () => {
+    renderDetail({ stage: 'REJECTED', votingClosed: true, votingStatus: 'Решение: не делаем' });
 
-    expect(await screen.findByRole('link', { name: 'Отчёт лидера' })).toHaveAttribute(
-      'href',
-      '/proposals/p1/report',
+    expect(await screen.findByText('Решение: не делаем')).toBeInTheDocument();
+    expect(screen.getByText('Отклонено')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Перейти к задаче' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Делаем' })).not.toBeInTheDocument();
+  });
+
+  it('на обсуждении легитимность и голосование доступны', async () => {
+    renderDetail({ stage: 'DISCUSSION' });
+
+    expect(await screen.findByRole('heading', { name: 'Легитимность' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Делаем' })).toBeEnabled();
+  });
+
+  it('после решения обсуждение закрыто, но читается', async () => {
+    renderDetail(
+      { stage: 'ACCEPTED', votingClosed: true },
+      {
+        thread: vi.fn().mockResolvedValue(
+          makeThread([
+            {
+              id: 'm1',
+              authorId: 'u2',
+              authorName: 'Борис',
+              body: 'Зал уже искали',
+              createdAt: '2026-11-01T10:00:00Z',
+              up: 1,
+              down: 0,
+              relevance: 1,
+              waitingForReview: false,
+              myMark: null,
+              canMark: false,
+              replies: [],
+            },
+          ]),
+        ),
+      },
     );
-    expect(screen.getByRole('link', { name: 'Закрытие задачи' })).toHaveAttribute(
-      'href',
-      '/proposals/p1/closure',
-    );
+
+    expect(await screen.findByText('Зал уже искали')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Написать' })).not.toBeInTheDocument();
+    expect(screen.getByText(/обсуждение открыто только для чтения/)).toBeInTheDocument();
   });
 });

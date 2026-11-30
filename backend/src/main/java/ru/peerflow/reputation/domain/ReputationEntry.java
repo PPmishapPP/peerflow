@@ -20,7 +20,7 @@ import jakarta.validation.constraints.NotNull;
 import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.User;
-import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.task.domain.Task;
 
 /**
  * Запись о начислении репутации за закрытую задачу ({@code BR-REP-1},
@@ -60,8 +60,8 @@ public class ReputationEntry {
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "proposal_id", nullable = false, updatable = false)
-    private Proposal proposal;
+    @JoinColumn(name = "task_id", nullable = false, updatable = false)
+    private Task task;
 
     @Column(name = "points", nullable = false, updatable = false)
     private long points;
@@ -77,10 +77,10 @@ public class ReputationEntry {
     protected ReputationEntry() {
     }
 
-    private ReputationEntry(User member, Proposal proposal, long points,
+    private ReputationEntry(User member, Task task, long points,
                             Reason reason, Instant now) {
         this.member = member;
-        this.proposal = proposal;
+        this.task = task;
         this.points = points;
         this.reason = reason;
         this.createdAt = now;
@@ -90,24 +90,25 @@ public class ReputationEntry {
      * Начисляет репутацию за закрытую задачу ({@code BR-REP-1}).
      *
      * <p>Начисление только положительное: репутация — достижение, а не штрафная
-     * шкала.
+     * шкала. Нулевую поддержку закрытие сюда не передаёт вовсе: пустая запись
+     * сделала бы «задачу закрыли» и «лидер ничего не достиг» неразличимыми.
      *
-     * @param member   кому начисляют
-     * @param proposal за какую задачу
-     * @param points   сколько очков; должно быть больше нуля
-     * @param now      момент начисления
+     * @param member кому начисляют
+     * @param task   за какую задачу
+     * @param points сколько очков; должно быть больше нуля
+     * @param now    момент начисления
      * @return запись журнала
      * @throws IllegalArgumentException если очков не положительно
      */
-    public static ReputationEntry forClosedTask(User member, Proposal proposal,
+    public static ReputationEntry forClosedTask(User member, Task task,
                                                 long points, Instant now) {
         Objects.requireNonNull(member, "член сообщества обязателен");
-        Objects.requireNonNull(proposal, "задача обязательна");
+        Objects.requireNonNull(task, "задача обязательна");
         Objects.requireNonNull(now, "момент начисления обязателен");
         if (points <= 0) {
             throw new IllegalArgumentException("репутация начисляется только положительная");
         }
-        return new ReputationEntry(member, proposal, points, Reason.TASK_CLOSED, now);
+        return new ReputationEntry(member, task, points, Reason.TASK_CLOSED, now);
     }
 
     public UUID getId() {
@@ -118,8 +119,8 @@ public class ReputationEntry {
         return member;
     }
 
-    public Proposal getProposal() {
-        return proposal;
+    public Task getTask() {
+        return task;
     }
 
     public long getPoints() {

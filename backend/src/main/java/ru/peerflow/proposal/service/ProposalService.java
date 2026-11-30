@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,10 @@ import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.config.PeerflowThresholds;
 import ru.peerflow.discussion.repo.MessageRepository;
 import ru.peerflow.discussion.repo.ProposalParticipant;
+import ru.peerflow.legitimacy.domain.Candidacy;
+import ru.peerflow.legitimacy.domain.Candidate;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
+import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.proposal.domain.DecisionTally;
 import ru.peerflow.proposal.domain.DecisionVote;
@@ -41,17 +46,29 @@ import ru.peerflow.realtime.EventPublisher;
 import ru.peerflow.realtime.EventType;
 import ru.peerflow.relevance.domain.Relevance;
 import ru.peerflow.relevance.domain.RelevanceMark;
+import ru.peerflow.task.domain.Task;
+import ru.peerflow.task.domain.TaskStage;
+import ru.peerflow.task.repo.TaskRepository;
+import ru.peerflow.task.service.ClosureService;
+import ru.peerflow.task.service.TaskService;
+import ru.peerflow.task.service.TaskSort;
+import ru.peerflow.task.web.dto.TaskResponse;
 
 /**
  * Предложения и голосование «делаем / не делаем»
- * ({@code BR-OVER-2}, {@code BR-LIFE-1}–{@code BR-LIFE-5}, {@code BR-VOTE-4},
- * {@code BR-VOTE-9}–{@code BR-VOTE-13}).
+ * ({@code BR-OVER-2}, {@code BR-OVER-4}, {@code BR-LIFE-1}–{@code BR-LIFE-6},
+ * {@code BR-VOTE-4}, {@code BR-VOTE-7}, {@code BR-VOTE-9}–{@code BR-VOTE-13}).
  *
  * <p>Что здесь, а что в домене: сами правила (бюджет обязателен, голос один,
  * когда закрывается голосование) живут в {@link Proposal} и
  * {@link VotingOutcome}. Сервис только загружает данные, подставляет число
  * членов сообщества и применяет вердикт. Поэтому правило закрытия одинаково
  * при чтении списка, при открытии карточки и при голосовании.
+ *
+ * <p>Решение «делаем» — единственный вход в работу: в той же транзакции
+ * создаётся задача ({@code BR-TASK-1}), в неё переносятся кандидатуры, и
+ * только после этого выбирается лидер ({@code BR-LEADER-3}). Порядок важен:
+ * выборы идут уже по задаче, и мандат может ссылаться на неё.
  *
  * <p>Почему голосование закрывается «при чтении», а не по расписанию: в MVP нет
  * фоновых задач и планировщика, а итог голосования — детерминированная функция
@@ -62,32 +79,43 @@ import ru.peerflow.relevance.domain.RelevanceMark;
 @Service
 public class ProposalService {
 
-    /** Стадии, которые показываются в списке ({@code BR-RANK-5}). */
-    private static final Set<ProposalStage> LISTED_STAGES =
-            Set.of(ProposalStage.IN_WORK, ProposalStage.DISCUSSION);
+    /** Стадии предложения, которые показываются в разделе «Предложения». */
+    private static final Set<ProposalStage> LISTED_STAGES = Set.of(ProposalStage.DISCUSSION);
 
     private final ProposalRepository proposalRepository;
+    private final TaskRepository taskRepository;
+    private final CandidacyRepository candidacyRepository;
+    private final CandidateRepository candidateRepository;
     private final UserRepository userRepository;
     private final MessageRepository messageRepository;
     private final LegitimacyService legitimacyService;
     private final ClosureService closureService;
+    private final TaskService taskService;
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
     private final Clock clock;
 
     public ProposalService(ProposalRepository proposalRepository,
+                           TaskRepository taskRepository,
+                           CandidacyRepository candidacyRepository,
+                           CandidateRepository candidateRepository,
                            UserRepository userRepository,
                            MessageRepository messageRepository,
                            LegitimacyService legitimacyService,
                            ClosureService closureService,
+                           TaskService taskService,
                            EventPublisher events,
                            PeerflowThresholds thresholds,
                            Clock clock) {
         this.proposalRepository = proposalRepository;
+        this.taskRepository = taskRepository;
+        this.candidacyRepository = candidacyRepository;
+        this.candidateRepository = candidateRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
         this.legitimacyService = legitimacyService;
         this.closureService = closureService;
+        this.taskService = taskService;
         this.events = events;
         this.thresholds = thresholds;
         this.clock = clock;
@@ -115,25 +143,29 @@ public class ProposalService {
 
         Proposal saved = proposalRepository.save(proposal);
         return response(saved, author, countMembers(author.getCommunity()), Set.of(),
-                clock.instant());
+                clock.instant(), null);
     }
 
     /**
-     * Список предложений двумя секциями: «В работе» и «На обсуждении»
-     * ({@code BR-RANK-5}), отсортированный выбранным способом
-     * ({@code BR-RANK-4}).
+     * Список двумя разделами: «Задачи» и «Предложения» ({@code BR-RANK-5}),
+     * каждый со своей сортировкой ({@code BR-RANK-4}).
      *
      * <p>Истёкшие голосования закрываются здесь же: иначе предложение
      * показывалось бы как «на обсуждении» ещё сутки после дедлайна, пока
-     * кто-нибудь не откроет его карточку.
+     * кто-нибудь не откроет его карточку. Принятое предложение в этом же
+     * запросе создаёт задачу и уходит в первый раздел.
      *
-     * @param memberId аккаунт из токена
-     * @param sort     сортировка внутри секций
-     * @return секции в порядке «В работе», «На обсуждении»
+     * <p>Задачи читаются после закрытия голосований: иначе задача, созданная
+     * только что, не попала бы в список до следующего обновления экрана.
+     *
+     * @param memberId        аккаунт из токена
+     * @param sort            сортировка предложений
+     * @param taskSort        сортировка задач
+     * @return задачи и предложения в порядке, посчитанном сервером
      * @throws MembershipRequiredException если аккаунт не действующий член
      */
     @Transactional
-    public ProposalListResponse list(UUID memberId, ProposalSort sort) {
+    public ProposalListResponse list(UUID memberId, ProposalSort sort, TaskSort taskSort) {
         User member = loadActiveMember(memberId);
         Community community = member.getCommunity();
 
@@ -145,31 +177,44 @@ public class ProposalService {
         // избавлялись в запросе.
         long members = countMembers(community);
         closeExpired(proposals, members);
-        // BR-LEADER-5, BR-LIFE-10: мандат проверяется при чтении — другого
-        // момента в MVP нет. Без этого лидер без поддержки показывался бы
-        // действующим, пока кто-нибудь не откроет карточку.
-        reconcileMandates(proposals);
-        // BR-LIFE-9: голосование «выполнено / нет» тоже закрывается при
-        // чтении, иначе задача, по которой сообщество уже решило, висела бы
-        // в разделе «В работе» до первого визита в карточку.
-        reconcileClosures(proposals);
+
+        // BR-RANK-5: закрытые задачи из раздела уходят, но остаются доступны
+        // по прямому адресу; поэтому читаем только задачи в работе.
+        List<Task> tasks =
+                new ArrayList<>(taskRepository.findAllForCommunity(
+                        community, List.of(TaskStage.IN_WORK)));
+        reconcileWork(tasks);
 
         // Авторы сообщений — тоже участники ({@code BR-RANK-6}), и берём их
         // одним запросом на весь список: обходить сообщения каждого
         // предложения — это тот же N+1, только по другой таблице.
         Map<UUID, Set<UUID>> messageAuthors = messageAuthors(proposals);
+        Map<UUID, UUID> taskByProposal = tasksByProposal(tasks);
 
         // Момент чтения один на весь список: иначе два предложения, чьё окно
         // ожидания истекает в эту секунду, попали бы в разные блоки, и
         // порядок «поехал» бы между запросами (BR-REL-3).
         Instant now = clock.instant();
         Comparator<Proposal> order = comparatorFor(sort, now);
-        List<ProposalResponse> inWork = section(
-                proposals, ProposalStage.IN_WORK, order, member, members, messageAuthors, now);
-        List<ProposalResponse> discussing = section(
-                proposals, ProposalStage.DISCUSSION, order, member, members, messageAuthors, now);
+        Comparator<Task> taskOrder = comparatorFor(taskSort);
 
-        return new ProposalListResponse(inWork, discussing);
+        List<TaskResponse> taskSection = tasks.stream()
+                .sorted(taskOrder)
+                .map(task -> taskService.card(task, member))
+                .toList();
+
+        // Принятое в этом запросе предложение уже не обсуждение: его место —
+        // в разделе задач. Поэтому фильтруем по стадии ещё раз, а не по
+        // списку, прочитанному до закрытия голосований.
+        List<ProposalResponse> proposalSection = proposals.stream()
+                .filter(proposal -> proposal.getStage() == ProposalStage.DISCUSSION)
+                .sorted(order)
+                .map(proposal -> response(
+                        proposal, member, members, authorsOf(proposal, messageAuthors),
+                        now, taskByProposal.get(proposal.getId())))
+                .toList();
+
+        return new ProposalListResponse(taskSection, proposalSection);
     }
 
     /**
@@ -187,16 +232,11 @@ public class ProposalService {
         Proposal proposal = loadProposal(member, proposalId);
         long members = countMembers(member.getCommunity());
         closeIfExpired(proposal, members);
-        // Лидер выбирается в тот момент, когда сообщество сказало «делаем»
-        // (BR-LEADER-3), а мандат может быть утрачен позже (BR-LEADER-5).
-        // Обе проверки — здесь, потому что других моментов в MVP нет.
-        legitimacyService.reconcile(proposal);
-        // BR-LIFE-9: голосование «выполнено / нет» закрывается по тем же
-        // правилам «при чтении».
-        if (proposal.isClosureOpen()) {
-            closureService.reconcile(proposal);
-        }
-        return response(proposal, member, members, messageAuthors(proposal), clock.instant());
+        UUID taskId = taskRepository.findByProposalId(proposal.getId())
+                .map(Task::getId)
+                .orElse(null);
+        return response(proposal, member, members, messageAuthors(proposal),
+                clock.instant(), taskId);
     }
 
     /**
@@ -228,13 +268,16 @@ public class ProposalService {
 
         proposal.castVote(member, inFavor);
         closeIfExpired(proposal, members);
-        legitimacyService.reconcile(proposal);
         // BR-VOTE-4: счётчики голосов — «горячая» поверхность. Событие уходит
         // после коммита: голос, ещё не зафиксированный, клиенту не виден.
         events.publishAfterCommit(
                 member.getCommunity(), EventType.VOTE_CHANGED, proposal.getId());
 
-        return response(proposal, member, members, messageAuthors(proposal), clock.instant());
+        UUID taskId = taskRepository.findByProposalId(proposal.getId())
+                .map(Task::getId)
+                .orElse(null);
+        return response(proposal, member, members, messageAuthors(proposal),
+                clock.instant(), taskId);
     }
 
     /**
@@ -251,7 +294,8 @@ public class ProposalService {
      * @return предложение после метки
      * @throws MembershipRequiredException если аккаунт не действующий член
      * @throws ProposalNotFoundException   если предложения нет в этом сообществе
-     * @throws IllegalStateException       если это своё предложение
+     * @throws IllegalStateException       если это своё предложение или решение
+     *                                     уже принято
      */
     @Transactional
     public ProposalResponse react(UUID memberId, UUID proposalId, RelevanceMark mark) {
@@ -264,11 +308,15 @@ public class ProposalService {
         events.publishAfterCommit(
                 member.getCommunity(), EventType.VOTE_CHANGED, proposal.getId());
 
-        return response(proposal, member, members, messageAuthors(proposal), clock.instant());
+        UUID taskId = taskRepository.findByProposalId(proposal.getId())
+                .map(Task::getId)
+                .orElse(null);
+        return response(proposal, member, members, messageAuthors(proposal),
+                clock.instant(), taskId);
     }
 
     /**
-     * Порядок сортировки внутри секций ({@code BR-RANK-4}).
+     * Порядок сортировки предложений ({@code BR-RANK-4}).
      *
      * <p>Формула порядка «по делу» живёт в правиле значимости
      * ({@link Relevance#ORDER}) и одна для сообщений и предложений. Сортировки
@@ -295,17 +343,49 @@ public class ProposalService {
         };
     }
 
-    private List<ProposalResponse> section(List<Proposal> proposals, ProposalStage stage,
-                                           Comparator<Proposal> order, User viewer,
-                                           long members,
-                                           Map<UUID, Set<UUID>> messageAuthors,
-                                           Instant now) {
-        return proposals.stream()
-                .filter(proposal -> proposal.getStage() == stage)
-                .sorted(order)
-                .map(proposal -> response(
-                        proposal, viewer, members, authorsOf(proposal, messageAuthors), now))
-                .toList();
+    /**
+     * Порядок сортировки задач ({@code BR-RANK-4}).
+     *
+     * <p>Метки предложения сюда не приходят вовсе ({@code BR-RANK-6}): у задачи
+     * своя метрика — цена действующего лидера. Задачи без лидера при
+     * сортировке по цене идут последними: у них цены нет, и ставить их выше
+     * дешёвых значило бы выдавать отсутствие лидера за преимущество.
+     */
+    private Comparator<Task> comparatorFor(TaskSort sort) {
+        Comparator<Task> byNewest =
+                Comparator.comparing(Task::getCreatedAt).reversed();
+        return switch (sort) {
+            case PRICE -> Comparator
+                    .comparing(Task::getTaskBudget,
+                            Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(byNewest);
+            case NEW -> byNewest;
+        };
+    }
+
+    /**
+     * Применяет правила задачи при чтении списка ({@code BR-LEADER-9},
+     * {@code BR-LEADER-10}, {@code BR-LIFE-9}).
+     *
+     * <p>Та же причина, что у закрытия голосования «делаем / не делаем»: итог —
+     * детерминированная функция от поддержки и голосов, и держать для неё
+     * отдельный процесс в MVP незачем.
+     */
+    private void reconcileWork(List<Task> tasks) {
+        for (Task task : tasks) {
+            legitimacyService.reconcile(task);
+            if (task.isClosureOpen()) {
+                closureService.reconcile(task);
+            }
+        }
+    }
+
+    private Map<UUID, UUID> tasksByProposal(List<Task> tasks) {
+        Map<UUID, UUID> byProposal = new HashMap<>();
+        for (Task task : tasks) {
+            byProposal.put(task.getProposal().getId(), task.getId());
+        }
+        return byProposal;
     }
 
     /**
@@ -363,33 +443,15 @@ public class ProposalService {
     }
 
     /**
-     * Проверяет мандаты всех предложений списка
-     * ({@code BR-LEADER-5}, {@code BR-LIFE-10}).
+     * Применяет решение сообщества ({@code BR-LIFE-4}, {@code BR-TASK-1}).
      *
-     * <p>Ровно та же причина, что и у закрытия голосования «при чтении»: итог —
-     * детерминированная функция от поддержки и порога, и держать для неё
-     * отдельный процесс не нужно.
+     * <p>«Делаем» — это и есть создание задачи: одно действие, одна
+     * транзакция. Кандидатуры переезжают из предложения в задачу до выборов,
+     * иначе {@code reconcile} искал бы лидера среди пустой доски. Повторное
+     * применение невозможно: стадия уже не {@code DISCUSSION}, и метод
+     * выходит раньше — а вторую строку задачи не даст создать уникальный
+     * индекс ({@code UNIQUE (proposal_id)}).
      */
-    private void reconcileMandates(List<Proposal> proposals) {
-        for (Proposal proposal : proposals) {
-            legitimacyService.reconcile(proposal);
-        }
-    }
-
-    /**
-     * Применяет итоги голосований по выполнению ({@code BR-LIFE-9}).
-     *
-     * <p>Та же причина, что у закрытия «делаем / не делаем»: итог — функция от
-     * голосов и времени, и держать для неё отдельный процесс в MVP незачем.
-     */
-    private void reconcileClosures(List<Proposal> proposals) {
-        for (Proposal proposal : proposals) {
-            if (proposal.isClosureOpen()) {
-                closureService.reconcile(proposal);
-            }
-        }
-    }
-
     private void apply(Proposal proposal, VotingOutcome outcome, Instant now) {
         if (!outcome.isFinal()) {
             return;
@@ -397,15 +459,33 @@ public class ProposalService {
         switch (outcome.decision()) {
             case ACCEPT -> {
                 proposal.accept(now);
-                // BR-LIFE-5, BR-LEADER-3: как только принято «делаем»,
-                // лидером становится кандидат с наибольшей легитимностью.
-                legitimacyService.reconcile(proposal);
+                Task task = taskRepository.findByProposalId(proposal.getId())
+                        .orElseGet(() -> createTask(proposal, now));
+                legitimacyService.reconcile(task);
             }
             case REJECT -> proposal.reject(now);
             case KEEP_OPEN -> {
                 // Ничего не делаем: голосование продолжается.
             }
         }
+    }
+
+    /**
+     * Создаёт задачу и переносит в неё кандидатуры ({@code BR-TASK-1},
+     * {@code BR-LEADER-1}).
+     *
+     * <p>Кандидатуры копируются, а не перепривязываются: {@code candidacy}
+     * принадлежит предложению и после решения становится архивом. Кандидаты
+     * по предложению и по задаче — разные таблицы, потому что у строки не
+     * может быть двух владельцев.
+     */
+    private Task createTask(Proposal proposal, Instant now) {
+        Task task = taskRepository.save(Task.create(proposal, now));
+        for (Candidacy candidacy : candidacyRepository.findAllForProposal(proposal)) {
+            candidateRepository.save(Candidate.nominate(
+                    task, candidacy.getMember(), candidacy.getPrice(), now));
+        }
+        return task;
     }
 
     private long countMembers(Community community) {
@@ -420,7 +500,8 @@ public class ProposalService {
     }
 
     private ProposalResponse response(Proposal proposal, User viewer, long members,
-                                      Collection<UUID> messageAuthors, Instant now) {
+                                      Collection<UUID> messageAuthors, Instant now,
+                                      UUID taskId) {
         DecisionTally tally = proposal.tally();
         boolean open = proposal.getStage() == ProposalStage.DISCUSSION;
         var relevance = proposal.relevance(now, thresholds.relevanceWindow());
@@ -443,7 +524,6 @@ public class ProposalService {
                 proposal.getAuthor().getId(),
                 proposal.getAuthor().getDisplayName(),
                 proposal.getBudget(),
-                proposal.getTaskBudget(),
                 proposal.getStage(),
                 tally.votesFor(),
                 tally.votesAgainst(),
@@ -461,6 +541,7 @@ public class ProposalService {
                 rules().deadlineFor(proposal.getCreatedAt()),
                 !open,
                 votingStatus,
+                taskId,
                 mine == null ? null : new MyVote(mine.isInFavor(), mine.getUpdatedAt()));
     }
 
@@ -472,9 +553,8 @@ public class ProposalService {
      */
     private String closedReason(ProposalStage stage) {
         return switch (stage) {
-            case IN_WORK -> "сообщество решило: делаем";
+            case ACCEPTED -> "сообщество решило: делаем";
             case REJECTED -> "сообщество решило: не делаем";
-            case CLOSED -> "задача закрыта";
             case DISCUSSION -> throw new IllegalStateException(
                     "обсуждение ещё идёт: " + stage);
         };

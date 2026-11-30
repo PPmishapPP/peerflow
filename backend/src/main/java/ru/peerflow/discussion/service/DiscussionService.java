@@ -91,6 +91,10 @@ public class DiscussionService {
                                PostMessageRequest request) {
         User member = loadActiveMember(memberId);
         Proposal proposal = loadProposal(member, proposalId);
+        // BR-DISC-3: обсуждение живёт, пока идёт разбор предложения. Принятое
+        // или отклонённое предложение — архив, и новые сообщения в нём не
+        // появляются, иначе ветка росла бы под уже решённым вопросом.
+        proposal.requireDiscussionOpen("писать в обсуждении нельзя");
         Message parent = loadParent(proposal, request.parentId());
 
         Message message = Message.create(
@@ -123,6 +127,10 @@ public class DiscussionService {
     public ThreadResponse react(UUID memberId, UUID messageId, RelevanceMark kind) {
         User member = loadActiveMember(memberId);
         Message message = loadMessage(member, messageId);
+        // BR-LIFE-2: после решения предложение — архив. Чтение остаётся, но
+        // новая метка изменила бы порядок в уже закрытом обсуждении, поэтому
+        // запрещена так же, как новое сообщение.
+        message.getProposal().requireDiscussionOpen("оценивать сообщение нельзя");
         message.react(member, kind);
         // BR-REL-1: метки меняют порядок и счётчики — это тоже «горячая»
         // поверхность, и лента должна перерисоваться без ручного обновления.

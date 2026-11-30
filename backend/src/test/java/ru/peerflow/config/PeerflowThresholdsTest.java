@@ -15,9 +15,14 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
  * Тесты порогов MVP: значения по умолчанию, загрузка из конфигурации и
  * проверка допустимых границ.
  *
- * <p>Пороги относятся к {@code BR-LIMIT-1}, {@code BR-LIMIT-3},
- * {@code BR-LIMIT-7}: они обязаны совпадать с бизнес-описанием и не должны
- * быть «магическими числами» внутри логики.
+ * <p>Пороги относятся к {@code BR-LIMIT-3}, {@code BR-LIMIT-5}–{@code
+ * BR-LIMIT-7}: они обязаны совпадать с бизнес-описанием и не должны быть
+ * «магическими числами» внутри логики.
+ *
+ * <p>Порога удержания легитимности здесь нет: мандат кончается не по доле от
+ * исходной поддержки, а когда лидера обошли или поддержка кончилась
+ * ({@code BR-LEADER-9}, {@code BR-LEADER-10}), поэтому и настройки
+ * {@code legitimacy-retain-ratio} больше не существует.
  */
 class PeerflowThresholdsTest {
 
@@ -33,12 +38,15 @@ class PeerflowThresholdsTest {
 
             PeerflowThresholds thresholds = context.getBean(PeerflowThresholds.class);
 
-            // BR-LIMIT-1: остаток ниже 70% — мандат утрачен.
-            assertThat(thresholds.legitimacyRetainRatio()).isEqualTo(0.70);
             // BR-LIMIT-7: неоценённое ждёт внимания 5 часов.
             assertThat(thresholds.relevanceWindow()).isEqualTo(Duration.ofHours(5));
             // BR-LIMIT-3: приём — минимум 30% голосов «за».
             assertThat(thresholds.joinAcceptRatio()).isEqualTo(0.30);
+            // BR-LIMIT-5: голосование идёт 48 часов.
+            assertThat(thresholds.proposalVotingWindow()).isEqualTo(Duration.ofHours(48));
+            // BR-LIMIT-6: досрочное закрытие — от 30% членов и перевеса 2:1.
+            assertThat(thresholds.proposalEarlyCloseRatio()).isEqualTo(0.30);
+            assertThat(thresholds.proposalEarlyCloseLead()).isEqualTo(2);
         });
     }
 
@@ -46,17 +54,20 @@ class PeerflowThresholdsTest {
     @DisplayName("Значения из конфигурации переопределяют значения по умолчанию")
     void bindsValuesFromConfiguration() {
         runner.withPropertyValues(
-                        "peerflow.thresholds.legitimacy-retain-ratio=0.55",
                         "peerflow.thresholds.relevance-window=PT90M",
-                        "peerflow.thresholds.join-accept-ratio=0.5")
+                        "peerflow.thresholds.join-accept-ratio=0.5",
+                        "peerflow.thresholds.proposal-voting-window=PT12H",
+                        "peerflow.thresholds.proposal-early-close-ratio=0.6",
+                        "peerflow.thresholds.proposal-early-close-lead=3")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
 
                     PeerflowThresholds thresholds = context.getBean(PeerflowThresholds.class);
-
-                    assertThat(thresholds.legitimacyRetainRatio()).isEqualTo(0.55);
                     assertThat(thresholds.relevanceWindow()).isEqualTo(Duration.ofMinutes(90));
                     assertThat(thresholds.joinAcceptRatio()).isEqualTo(0.5);
+                    assertThat(thresholds.proposalVotingWindow()).isEqualTo(Duration.ofHours(12));
+                    assertThat(thresholds.proposalEarlyCloseRatio()).isEqualTo(0.6);
+                    assertThat(thresholds.proposalEarlyCloseLead()).isEqualTo(3);
                 });
     }
 
@@ -70,7 +81,16 @@ class PeerflowThresholdsTest {
     @Test
     @DisplayName("Отрицательная доля отклоняется при старте")
     void rejectsNegativeRatio() {
-        runner.withPropertyValues("peerflow.thresholds.legitimacy-retain-ratio=-0.1")
+        runner.withPropertyValues("peerflow.thresholds.join-accept-ratio=-0.1")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("peerflow.thresholds.proposal-early-close-ratio=-0.1")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    @DisplayName("Перевес досрочного закрытия меньше 2:1 отклоняется")
+    void rejectsWeakEarlyCloseLead() {
+        runner.withPropertyValues("peerflow.thresholds.proposal-early-close-lead=1")
                 .run(context -> assertThat(context).hasFailed());
     }
 

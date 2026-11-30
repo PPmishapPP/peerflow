@@ -75,17 +75,24 @@ export function ProfileScreen() {
 
         {legitimacy.data && legitimacy.data.delegations.length > 0 && (
           <ul className="list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {legitimacy.data.delegations.map((delegation) => (
-              <li className="row" key={delegation.proposalId}>
-                <Link to={`/proposals/${delegation.proposalId}`}>{delegation.proposalTitle}</Link>
-                <span className="spacer" />
-                <span className="small muted">
-                  {delegation.candidateName
-                    ? `передано: ${delegation.candidateName}`
-                    : 'доверие у себя'}
-                </span>
-              </li>
-            ))}
+            {legitimacy.data.delegations.map((delegation) => {
+              // Строка ведёт туда, где живёт доверие: работа — задача,
+              // обсуждение — предложение (`BR-LEGIT-2`, `BR-TASK-2`).
+              const to = delegation.taskId
+                ? `/tasks/${delegation.taskId}`
+                : `/proposals/${delegation.proposalId}`;
+              return (
+                <li className="row" key={delegation.taskId ?? delegation.proposalId}>
+                  <Link to={to}>{delegation.title}</Link>
+                  <span className="spacer" />
+                  <span className="small muted">
+                    {delegation.recipientName
+                      ? `передано: ${delegation.recipientName}`
+                      : 'доверие у себя'}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

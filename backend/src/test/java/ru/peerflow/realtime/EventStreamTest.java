@@ -28,17 +28,24 @@ import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.discussion.repo.MessageRepository;
 import ru.peerflow.discussion.service.DiscussionService;
 import ru.peerflow.discussion.web.dto.PostMessageRequest;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
 import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
-import ru.peerflow.proposal.repo.ClosureVoteRepository;
+import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.report.repo.AttachmentRepository;
 import ru.peerflow.report.repo.BudgetExpenseRepository;
+import ru.peerflow.report.repo.ReportCommentRepository;
+import ru.peerflow.report.repo.ReportRepository;
+import ru.peerflow.report.service.ReportService;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.repo.ClosureVoteRepository;
+import ru.peerflow.task.repo.TaskRepository;
+import ru.peerflow.task.service.ClosureService;
 
 /**
  * Поток событий {@code /api/events} ({@code BR-DISC-1}, {@code BR-VOTE-4},
@@ -70,6 +77,15 @@ class EventStreamTest extends PostgresTestBase {
     private DiscussionService discussionService;
 
     @Autowired
+    private ReportService reportService;
+
+    @Autowired
+    private LegitimacyService legitimacyService;
+
+    @Autowired
+    private ClosureService closureService;
+
+    @Autowired
     private UserRepository userRepository;
 
     @Autowired
@@ -77,6 +93,9 @@ class EventStreamTest extends PostgresTestBase {
 
     @Autowired
     private ProposalRepository proposalRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
 
     @Autowired
     private MessageRepository messageRepository;
@@ -88,6 +107,9 @@ class EventStreamTest extends PostgresTestBase {
     private LegitimacyEventRepository eventRepository;
 
     @Autowired
+    private CandidacyRepository candidacyRepository;
+
+    @Autowired
     private CandidateRepository candidateRepository;
 
     @Autowired
@@ -95,6 +117,12 @@ class EventStreamTest extends PostgresTestBase {
 
     @Autowired
     private ReputationEntryRepository reputationRepository;
+
+    @Autowired
+    private ReportRepository reportRepository;
+
+    @Autowired
+    private ReportCommentRepository reportCommentRepository;
 
     @Autowired
     private AttachmentRepository attachmentRepository;
@@ -153,7 +181,7 @@ class EventStreamTest extends PostgresTestBase {
         String body = result.getResponse().getContentAsString();
         assertThat(body).contains("event:MESSAGE_POSTED");
         assertThat(body)
-                .as("клиенту нужен идентификатор задачи, чтобы знать, что перезапросить")
+                .as("обсуждение принадлежит предложению, и событие несёт его id")
                 .contains(proposalId.toString());
     }
 
@@ -216,6 +244,47 @@ class EventStreamTest extends PostgresTestBase {
         streams.clear();
 
         assertThat(publisher.subscriberCount(community)).isZero();
+    }
+
+    @Test
+    @DisplayName("Отчёт и закрытие приходят событием с id задачи (BR-LIFE-7, BR-LIFE-9)")
+    void taskEventsCarryTaskId() throws Exception {
+        User leader = electLeader();
+        UUID taskId = taskId();
+        MvcResult result = subscribe(members.get(1));
+
+        reportService.post(leader.getId(), taskId, "Купили материалы", null);
+
+        assertThat(result.getResponse().getContentAsString())
+                .as("отчёт — событие задачи: клиент перезапрашивает задачу, а не предложение")
+                .contains("event:REPORT_POSTED")
+                .contains(taskId.toString());
+
+        closureService.open(leader.getId(), taskId);
+        closureService.vote(members.get(0).getId(), taskId, true);
+        closureService.vote(members.get(1).getId(), taskId, true);
+
+        assertThat(result.getResponse().getContentAsString())
+                .contains("event:TASK_CLOSED")
+                .contains(taskId.toString());
+    }
+
+    /**
+     * Выбирает лидера: третий член выдвигается, двое передают ему доверие, и
+     * решение «делаем» создаёт задачу с мандатом.
+     */
+    private User electLeader() {
+        User leader = member("leader", "Лидер");
+        legitimacyService.nominate(leader.getId(), proposalId, 10000L);
+        legitimacyService.delegate(members.get(0).getId(), proposalId, leader.getId());
+        legitimacyService.delegate(members.get(1).getId(), proposalId, leader.getId());
+        proposalService.vote(members.get(0).getId(), proposalId, true);
+        proposalService.vote(members.get(1).getId(), proposalId, true);
+        return leader;
+    }
+
+    private UUID taskId() {
+        return taskRepository.findByProposalId(proposalId).orElseThrow().getId();
     }
 
     private MvcResult subscribe(User user) throws Exception {

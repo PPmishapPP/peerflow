@@ -3,6 +3,8 @@ package ru.peerflow.proposal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.UUID;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +26,8 @@ import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.ProposalListResponse;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.service.TaskSort;
+import ru.peerflow.task.web.dto.TaskResponse;
 
 /**
  * Внесение предложения и доступ к нему ({@code BR-LIFE-1},
@@ -49,6 +53,9 @@ class ProposalServiceTest extends PostgresTestBase {
 
     @Autowired
     private CommunityRepository communityRepository;
+
+    @Autowired
+    private ru.peerflow.task.repo.TaskRepository taskRepository;
 
     private Community community;
     private User anna;
@@ -142,23 +149,50 @@ class ProposalServiceTest extends PostgresTestBase {
         vote(anna, inWork.id(), true);
         vote(boris, inWork.id(), true);
 
-        ProposalListResponse sections = proposalService.list(anna.getId(), ProposalSort.NEW);
+        ProposalListResponse sections = proposalService.list(
+                anna.getId(), ProposalSort.NEW, TaskSort.PRICE);
 
-        assertThat(sections.inWork())
-                .extracting(ProposalResponse::id)
+        assertThat(sections.tasks())
+                .extracting(TaskResponse::proposalId)
                 .containsExactly(inWork.id());
-        assertThat(sections.discussing())
+        assertThat(sections.proposals())
                 .extracting(ProposalResponse::id)
                 .containsExactly(discussing.id());
     }
 
     @Test
+    @DisplayName("Решение «делаем» создаёт ровно одну задачу, чтение её не дублирует (BR-TASK-1)")
+    void acceptCreatesExactlyOneTask() {
+        ProposalResponse accepted = create(anna, "Дверь", 4500);
+        vote(anna, accepted.id(), true);
+        vote(boris, accepted.id(), true);
+
+        UUID taskId = taskRepository.findByProposalId(accepted.id())
+                .orElseThrow()
+                .getId();
+
+        // Решение применяется при каждом чтении: список и карточка не должны
+        // создавать вторую задачу по тому же предложению.
+        proposalService.list(anna.getId(), ProposalSort.NEW, TaskSort.PRICE);
+        proposalService.get(anna.getId(), accepted.id());
+
+        assertThat(taskRepository.count())
+                .as("одно решение — одна задача")
+                .isEqualTo(1);
+        assertThat(taskRepository.findByProposalId(accepted.id()))
+                .get()
+                .extracting(ru.peerflow.task.domain.Task::getId)
+                .isEqualTo(taskId);
+    }
+
+    @Test
     @DisplayName("Список: пустые секции приходят пустыми списками, а не null")
     void emptySectionsAreEmptyLists() {
-        ProposalListResponse sections = proposalService.list(anna.getId(), ProposalSort.RELEVANT);
+        ProposalListResponse sections = proposalService.list(
+                anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE);
 
-        assertThat(sections.inWork()).isNotNull().isEmpty();
-        assertThat(sections.discussing()).isNotNull().isEmpty();
+        assertThat(sections.tasks()).isNotNull().isEmpty();
+        assertThat(sections.proposals()).isNotNull().isEmpty();
     }
 
     @Test
@@ -196,7 +230,8 @@ class ProposalServiceTest extends PostgresTestBase {
     void listRequiresMembership() {
         User outsider = userRepository.save(User.register("petr", "hash", "Пётр"));
 
-        assertThatThrownBy(() -> proposalService.list(outsider.getId(), ProposalSort.RELEVANT))
+        assertThatThrownBy(() -> proposalService.list(
+                outsider.getId(), ProposalSort.RELEVANT, TaskSort.PRICE))
                 .isInstanceOf(MembershipRequiredException.class);
     }
 

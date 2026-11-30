@@ -19,22 +19,22 @@
 |---|---|
 | Веб-клиент | Каталог `web/` — **единственный поддерживаемый клиент** (`BR-CLIENT-1`): те же экраны, адаптивная раскладка для телефона и ПК, сессия в браузере, живые обновления. Раздаётся тем же сервером (`BR-WEB-1`) |
 | Мобильное приложение | Заморожено (`BR-CLIENT-1`): код `android/` остаётся в репозитории, но не развивается, не собирается как обязательный шаг и не служит источником требований. Раздел 3 описывает фактическое состояние кода на момент заморозки |
-| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список с секциями и сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
-| База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`) |
+| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список двумя разделами («Задачи» / «Предложения») с раздельными сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `task`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
+| База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`), `V15` (`task`), `V16` (`report`, `report_comment`, метки отчётов), `V17` (владение работой переехало на `task_id`, `candidacy`), `V18` (стадии предложения `DISCUSSION`/`ACCEPTED`/`REJECTED`) |
 | Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`. Подписывается веб-клиент; Android-код содержал своего потребителя SSE и не развивается |
 | Тесты | Бэкенд — JUnit 5 на реальном PostgreSQL в контейнере, включая раздачу оболочки и закрытость API; веб — Vitest + Testing Library на фейковом `fetch`. Тесты Android оставлены вместе с кодом и при заморозке не запускаются |
 | Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт); файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/` |
 
 > MVP собран целиком: человек вносит предложение с обязательным бюджетом,
-> видит список двумя секциями с сортировками и голосует «делаем / не делаем».
-> Голосование закрывается по сроку или досрочно — но не первым голосом и без
-> требования кворума. Дальше сообщество передаёт легитимность и выбирает
-> лидера задачи; лидер отчитывается файлами и сообщениями, распоряжается
-> бюджетом и запускает закрытие, а сообщество решает, выполнена ли работа.
-> Остаток легитимности лидера при закрытии становится репутацией. Дискуссия и
-> счётчики обновляются по SSE без перезагрузки экрана. Порядок аргументов и
-> предложений задают только явные метки «по делу»: «вниз» опускает, но ничего
-> не скрывает.
+> видит список двумя разделами («Задачи» и «Предложения») с раздельными
+> сортировками и голосует «делаем / не делаем». Голосование закрывается по сроку
+> или досрочно — но не первым голосом и без требования кворума. Решение «делаем»
+> создаёт задачу: дальше сообщество передаёт легитимность и выбирает лидера
+> задачи, лидер публикует отчёты файлами и текстом, распоряжается бюджетом и
+> запускает закрытие, а сообщество решает, выполнена ли работа. Остаток
+> легитимности лидера при закрытии становится репутацией. Дискуссия и счётчики
+> обновляются по SSE без перезагрузки экрана. Порядок аргументов и предложений
+> задают только явные метки «по делу»: «вниз» опускает, но ничего не скрывает.
 
 ---
 
@@ -47,12 +47,13 @@
   же origin, что у API, поэтому CORS нет.
 - **Сервер** (`backend/`) — Java 21 + Spring Boot 3.5. Хранит состояние,
   считает правила. Реализованы домены `auth` (вход, токены), `community`
-  (члены, заявки на вступление, голоса), `proposal` (предложения, бюджет,
-  сортировки, голосование «делаем / не делаем», закрытие), `discussion`
-  (сообщения, метки «по делу»), `relevance` (общая шкала значимости и блок
-  ожидания), `legitimacy` (доверие, кандидаты, мандат),
-  `reputation` (журнал репутации), `report` (отчёты, вложения, траты бюджета) и
-  `realtime` (SSE-поток событий).
+  (члены, заявки на вступление, голоса), `proposal` (предложения, потолок
+  бюджета, сортировки, голосование «делаем / не делаем»), `task` (работа по
+  принятому предложению, лидер, закрытие), `discussion` (сообщения, метки «по
+  делу»), `relevance` (общая шкала значимости и блок ожидания), `legitimacy`
+  (доверие, кандидаты, мандат), `reputation` (журнал репутации), `report`
+  (отчёты, комментарии, вложения, траты бюджета) и `realtime` (SSE-поток
+  событий).
 - **Android-приложение** (`android/`) — заморожено (`BR-CLIENT-1`). Код
   Kotlin + Jetpack Compose сохранён, но не развивается; общий с веб-клиентом у
   него только HTTP-контракт. Подробности его устройства — раздел 3.
@@ -79,6 +80,12 @@
 не служит. Раздел описывает фактическое состояние кода на момент заморозки —
 чтобы при разморозке было видно, что там устроено. Новые правила поведения в
 Android не переносятся.
+
+ID требований ниже — те, что действовали на момент заморозки. Часть из них
+с тех пор удалена (`BR-LEADER-5`, `BR-LEADER-7`, `BR-LIMIT-1`, `BR-LIFE-5`,
+`BR-LIFE-10`): порога удержания мандата и возврата задачи на переголосование
+больше нет. Ссылки оставлены как исторические — искать по ним в
+[`openspec/specs/`](../openspec/specs/) нечего.
 
 ### Рабочий слой (подключён к серверу)
 
@@ -156,7 +163,7 @@ push-уведомления, офлайн-режим, защита от сгов
 
 Единственный поддерживаемый клиент (`BR-CLIENT-1`). Отдельный каталог `web/`,
 тот же API, тот же сервер в качестве хоста. Правила сообщества не дублируются:
-клиент показывает присланные секции, порядок, счётчики, шкалы и остатки
+клиент показывает присланные разделы, порядок, счётчики, шкалы и остатки
 (`BR-WEB-5`).
 
 | Место в коде | Что делает | Отношение к требованиям |
@@ -171,12 +178,12 @@ push-уведомления, офлайн-режим, защита от сгов
 | [`web/src/shared/realtime/useLiveRefresh.ts`](../web/src/shared/realtime/useLiveRefresh.ts) | Подписка экрана: событие инвалидирует его запросы, выбор сортировки сохраняется | `BR-DISC-1`, `BR-VOTE-4`, `BR-LIFE-7` |
 | [`web/src/features/auth/`](../web/src/features/auth/) | Вход и регистрация, клиентские подсказки тех же правил, фото одной multipart-формой | `BR-JOIN-1`, `BR-WEB-7` |
 | [`web/src/features/membership/`](../web/src/features/membership/) | Своя заявка и её состояния, очередь заявок с прогрессом до порога и голосом | `BR-JOIN-4`, `BR-JOIN-5`, `BR-WEB-3` |
-| [`web/src/features/proposal/`](../web/src/features/proposal/) | Список двумя секциями, сортировки, «Ждёт оценки», внесение предложения, карточка с голосом и метками | `BR-RANK-4`–`BR-RANK-6`, `BR-OVER-2`, `BR-BUDGET-2`, `BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1` |
-| [`web/src/features/discussion/`](../web/src/features/discussion/) | Дерево сообщений в присланном порядке, ответы, метки «по делу» | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`, `BR-REL-1` |
-| [`web/src/features/legitimacy/`](../web/src/features/legitimacy/) | Кандидаты с ценой и поддержкой, лидер со шкалой удержания, выдвижение, передача и отзыв доверия | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-3`, `BR-BUDGET-8` |
-| [`web/src/features/report/`](../web/src/features/report/) | Отчёт: файлы со скачиванием через API, журнал трат, готовые `budget`/`spent`/`remaining`, публикация | `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5` |
-| [`web/src/features/closure/`](../web/src/features/closure/) | Запуск закрытия лидером, голос «выполнено / нет», переход легитимности в репутацию | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1` |
-| [`web/src/features/profile/`](../web/src/features/profile/) | Профиль, репутация, кому передано доверие по задачам | `BR-REP-2`, `BR-LEGIT-3` |
+| [`web/src/features/proposal/`](../web/src/features/proposal/) | Список двумя разделами («Задачи» и «Предложения») со своими сортировками, «Ждёт оценки», внесение предложения, карточка с голосом и метками, архив решения после голосования | `BR-RANK-4`–`BR-RANK-6`, `BR-WEB-8`, `BR-OVER-2`, `BR-BUDGET-2`, `BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`, `BR-LIFE-2` |
+| [`web/src/features/discussion/`](../web/src/features/discussion/) | Дерево сообщений в присланном порядке, ответы, метки «по делу»; решённое предложение — только для чтения | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`, `BR-REL-1`, `BR-LIFE-2` |
+| [`web/src/features/legitimacy/`](../web/src/features/legitimacy/) | Кандидаты с ценой и поддержкой, лидер со шкалой поддержки, выдвижение, передача и отзыв доверия — отдельно по предложению и по задаче | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-3`, `BR-LEADER-10`, `BR-BUDGET-8` |
+| [`web/src/features/task/`](../web/src/features/task/) | Страница задачи: отчёты в их порядке, файлы со скачиванием через API, комментарии с ответом лидера, готовые `budget`/`spent`/`remaining`, публикация отчёта и траты | `BR-TASK-2`, `BR-TASK-3`, `BR-TASK-5`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5` |
+| [`web/src/features/closure/`](../web/src/features/closure/) | `TaskClosureSection` внутри страницы задачи: запуск закрытия лидером, голос «выполнено / нет», переход легитимности в репутацию | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1` |
+| [`web/src/features/profile/`](../web/src/features/profile/) | Профиль, репутация, кому передано доверие по задачам и обсуждениям | `BR-REP-2`, `BR-LEGIT-3` |
 
 ### Соглашения веб-клиента
 
@@ -195,7 +202,7 @@ push-уведомления, офлайн-режим, защита от сгов
 ### Дальше на веб-клиенте
 
 Push-уведомления, офлайн-режим и PWA осознанно вне MVP. Поведение веб-клиента
-записано отдельной спекой — `BR-WEB-1`…`BR-WEB-7`. Мобильные приложения
+записано отдельной спекой — `BR-WEB-1`…`BR-WEB-8`. Мобильные приложения
 отложены отдельно (`BR-CLIENT-1`): они вернутся, когда веб-клиент
 стабилизируется и им начнут пользоваться люди.
 
@@ -209,7 +216,7 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 |---|---|---|
 | [`backend/build.gradle.kts`](../backend/build.gradle.kts) | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper) | Инфраструктура |
 | [`backend/…/PeerflowApplication.java`](../backend/src/main/java/ru/peerflow/PeerflowApplication.java) | Точка входа, `@ConfigurationPropertiesScan` | — |
-| [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ, включая окно ожидания оценки `relevanceWindow` | `BR-LIMIT-1`, `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7` |
+| [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ, включая окно ожидания оценки `relevanceWindow` | `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7` |
 | [`backend/…/config/ClockConfig.java`](../backend/src/main/java/ru/peerflow/config/ClockConfig.java) | Бин `Clock`: единственный источник «сейчас» | `BR-VOTE-9` |
 | [`backend/…/config/SecurityConfig.java`](../backend/src/main/java/ru/peerflow/config/SecurityConfig.java) | Безопасность: health, `/api/auth/register|login` и оболочка клиента (`GET /**`) открыты; `/api/**` требует JWT; сессий нет | `BR-PRIV-1`, `BR-WEB-1` |
 | [`backend/…/config/WebClientConfig.java`](../backend/src/main/java/ru/peerflow/config/WebClientConfig.java) | Раздача собранного клиента из `static/` и SPA-фолбэк на `index.html` для путей роутера; `/api/**` и файлы с расширением не подменяются | `BR-WEB-1` |
@@ -245,14 +252,37 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/proposal/domain/Proposal.java`](../backend/src/main/java/ru/peerflow/proposal/domain/Proposal.java), [`ProposalStage.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalStage.java) | Агрегат предложения: бюджет, стадия, голоса, метки «по делу»; фабрика `create` требует действующего члена и положительный бюджет; `react` запрещает метку своего предложения | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-VOTE-1`, `BR-REL-1` |
+| [`…/proposal/domain/Proposal.java`](../backend/src/main/java/ru/peerflow/proposal/domain/Proposal.java), [`ProposalStage.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalStage.java) | Агрегат предложения: бюджет, стадия `DISCUSSION`/`ACCEPTED`/`REJECTED`, голоса, метки «по делу»; фабрика `create` требует действующего члена и положительный бюджет; `react` запрещает метку своего предложения и запись после решения | `BR-LIFE-1`, `BR-LIFE-2`, `BR-BUDGET-2`, `BR-VOTE-1`, `BR-REL-1`, `BR-TASK-1` |
 | [`…/proposal/domain/ProposalReaction.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalReaction.java) | Метка «по делу» на предложении: одна на человека, вид `UP` / `DOWN` | `BR-REL-1`, `BR-RANK-6` |
 | [`…/proposal/domain/DecisionVote.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionVote.java), [`DecisionTally.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionTally.java) | Голос «делаем / не делаем» и сводка голосов | `BR-VOTE-4`, `BR-VOTE-13` |
 | [`…/proposal/domain/VotingRules.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingRules.java), [`VotingOutcome.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingOutcome.java) | Правило закрытия голосования: срок, досрочное закрытие при активности и перевесе, отказ без голосов | `BR-VOTE-9`–`BR-VOTE-12`, `BR-LIMIT-5`, `BR-LIMIT-6` |
-| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список с секциями и сортировками, карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1`–`BR-REL-3` |
+| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список двумя разделами с двумя сортировками, карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований; при `ACCEPT` — создание задачи и перенос кандидатур (ровно одной) | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1`–`BR-REL-3`, `BR-TASK-1` |
 | [`…/proposal/service/ProposalSort.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalSort.java) | Разбор параметра `sort`: `relevant`, `budget`, `new`; неизвестное значение — ошибка клиента | `BR-RANK-4` |
-| [`…/proposal/web/ProposalController.java`](../backend/src/main/java/ru/peerflow/proposal/web/ProposalController.java) | `GET /api/proposals?sort=`, `GET /api/proposals/{id}`, `POST /api/proposals`, `POST /api/proposals/{id}/votes`, `POST /api/proposals/{id}/marks` | `BR-OVER-2`, `BR-RANK-5`, `BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1` |
+| [`…/proposal/web/ProposalController.java`](../backend/src/main/java/ru/peerflow/proposal/web/ProposalController.java) | `GET /api/proposals?sort=&taskSort=`, `GET /api/proposals/{id}`, `POST /api/proposals`, `POST /api/proposals/{id}/votes`, `POST /api/proposals/{id}/marks` | `BR-OVER-2`, `BR-RANK-5`, `BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1` |
 | [`…/proposal/repo/ProposalRepository.java`](../backend/src/main/java/ru/peerflow/proposal/repo/ProposalRepository.java) | Запросы с `fetch join` голосов: список по сообществу и стадиям, карточка | `BR-RANK-5` |
+
+### Домен `task` (работа по принятому предложению)
+
+| Место в коде | Что делает | Отношение к требованиям |
+|---|---|---|
+| [`…/task/domain/Task.java`](../backend/src/main/java/ru/peerflow/task/domain/Task.java), [`TaskStage.java`](../backend/src/main/java/ru/peerflow/task/domain/TaskStage.java) | Отдельный агрегат работы: ссылка на предложение, потолок, цена лидера, стадия `IN_WORK`/`CLOSED`; `openClosure`, `abortClosure`, `assignTaskBudget`, `close`; закрытие не в работе запрещено | `BR-TASK-1`, `BR-TASK-2`, `BR-TASK-4`, `BR-TASK-5`, `BR-LIFE-8` |
+| [`…/task/domain/ClosureVote.java`](../backend/src/main/java/ru/peerflow/task/domain/ClosureVote.java), [`ClosureTally.java`](../backend/src/main/java/ru/peerflow/task/domain/ClosureTally.java) | Голос «выполнено / нет» и его сводка по задаче | `BR-LIFE-9`, `BR-VOTE-5` |
+| [`…/task/service/TaskService.java`](../backend/src/main/java/ru/peerflow/task/service/TaskService.java) | Карточка задачи, приведение легитимности и закрытия при чтении; флаг `leader` для текущего человека | `BR-TASK-2`, `BR-TASK-3`, `BR-TASK-4` |
+| [`…/task/service/ClosureService.java`](../backend/src/main/java/ru/peerflow/task/service/ClosureService.java) | Запуск закрытия лидером, голосование, итог, начисление репутации, сброс голосов при смене лидера | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1` |
+| [`…/task/service/TaskSort.java`](../backend/src/main/java/ru/peerflow/task/service/TaskSort.java) | Разбор параметра `taskSort`: `price`, `new`; неизвестное значение — ошибка клиента | `BR-RANK-4` |
+| [`…/task/web/TaskController.java`](../backend/src/main/java/ru/peerflow/task/web/TaskController.java), [`ClosureController.java`](../backend/src/main/java/ru/peerflow/task/web/ClosureController.java) | `GET /api/tasks/{id}`, `GET/POST /api/tasks/{id}/closure`, `POST /api/tasks/{id}/closure/votes` | `BR-TASK-3`, `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5` |
+
+**Правило задачи.** Предложение отвечает на вопрос «делать ли», задача — «как
+идёт работа» (`BR-TASK-1`). Задача создаётся тем же действием, что и решение
+«делаем», и ровно одна на предложение: это держит `UNIQUE (proposal_id)`, а не
+проверка в сервисе, поэтому повторное применение решения при чтении списка не
+плодит дубли (`BR-TASK-1`). Отклонённое предложение задачи не создаёт.
+
+Задача остаётся в работе, пока сообщество её не закроет (`BR-TASK-4`): конец
+мандата лидера не возвращает задачу на переголосование и не требует нового
+решения «делаем». Закрытая задача только читается — отчёты, комментарии и итог
+видны, новые отчёты, комментарии, метки, траты и голоса не принимаются
+(`BR-TASK-5`).
 
 ### Домен `relevance` (значимость и очередь внимания)
 
@@ -299,13 +329,13 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`…/legitimacy/domain/LegitimacyEvent.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LegitimacyEvent.java), [`LegitimacyEventKind.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LegitimacyEventKind.java) | Событие журнала «передал / отозвал»; `seq` (identity) задаёт порядок, а не время | `BR-LEGIT-2`, `BR-LEGIT-5` |
 | [`…/legitimacy/domain/LegitimacyStanding.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LegitimacyStanding.java) | Свёртка журнала в текущее состояние: кому передано, кто поддерживает кандидата, сколько всего передано | `BR-LEGIT-3`, `BR-LEGIT-6` |
 | [`…/legitimacy/domain/Candidate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/Candidate.java) | Кандидат в лидеры конкретной задачи и его цена | `BR-LEADER-1`, `BR-LEADER-8`, `BR-BUDGET-8` |
+| [`…/legitimacy/domain/Candidacy.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/Candidacy.java) | Кандидатура по предложению, пока задачи ещё нет; при решении «делаем» переезжает в `candidate` | `BR-LEADER-1`, `BR-LEADER-2`, `BR-TASK-1` |
 | [`…/legitimacy/domain/LeaderElection.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderElection.java) | Выбор лидера: поддержка → репутация → дата вступления → id | `BR-LEGIT-4`, `BR-REP-4` |
-| [`…/legitimacy/domain/LeaderMandate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderMandate.java), [`MandateEndReason.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/MandateEndReason.java) | Мандат лидера: изначальная поддержка, завершение по `MANDATE_LOST` / `TASK_CLOSED` | `BR-LEADER-3`, `BR-LEADER-5`, `BR-LIFE-9` |
-| [`…/legitimacy/domain/MandateThreshold.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/MandateThreshold.java) | Порог удержания на `BigDecimal` с округлением вверх: «ровно 70%» держит мандат | `BR-LIMIT-1`, `BR-LEADER-5` |
-| [`…/legitimacy/service/LegitimacyService.java`](../backend/src/main/java/ru/peerflow/legitimacy/service/LegitimacyService.java) | Передача и отзыв доверия, выдвижение, доска задачи, выбор лидера, пересчёт мандата при чтении, личная легитимность | `BR-LEGIT-1`–`BR-LEGIT-6`, `BR-LEADER-1`–`BR-LEADER-7` |
-| [`…/legitimacy/web/LegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/LegitimacyController.java), [`MyLegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/MyLegitimacyController.java) | `GET/POST /api/proposals/{id}/legitimacy`, `POST …/candidates`, `DELETE …/legitimacy`, `POST /api/proposals/{id}/legitimacy/candidates`, `GET /api/me/legitimacy` | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-REP-2` |
-| [`…/legitimacy/repo/`](../backend/src/main/java/ru/peerflow/legitimacy/repo) | Журнал по задаче и сразу по нескольким задачам, кандидаты, мандаты | `BR-LEGIT-3` |
-| [`…/reputation/domain/ReputationEntry.java`](../backend/src/main/java/ru/peerflow/reputation/domain/ReputationEntry.java), [`ReputationService.java`](../backend/src/main/java/ru/peerflow/reputation/service/ReputationService.java) | Журнал репутации и её сумма; причина `TASK_CLOSED` | `BR-REP-1`, `BR-REP-2`, `BR-REP-4` |
+| [`…/legitimacy/domain/LeaderMandate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderMandate.java), [`MandateEndReason.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/MandateEndReason.java) | Мандат лидера: изначальная поддержка, завершение по `OVERTAKEN` / `UNSUPPORTED` / `TASK_CLOSED` | `BR-LEADER-3`, `BR-LEADER-9`, `BR-LEADER-10`, `BR-LIFE-9` |
+| [`…/legitimacy/service/LegitimacyService.java`](../backend/src/main/java/ru/peerflow/legitimacy/service/LegitimacyService.java) | Передача и отзыв доверия, выдвижение по предложению и по задаче, доска (`proposalId`/`taskId`), выбор лидера и обгон при чтении, личная легитимность | `BR-LEGIT-1`–`BR-LEGIT-6`, `BR-LEADER-1`–`BR-LEADER-11` |
+| [`…/legitimacy/web/LegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/LegitimacyController.java), [`TaskLegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/TaskLegitimacyController.java), [`MyLegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/MyLegitimacyController.java) | `GET/POST/DELETE /api/proposals/{id}/legitimacy`, `POST …/candidates`, то же для `/api/tasks/{id}/legitimacy`, `GET /api/me/legitimacy` | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-REP-2` |
+| [`…/legitimacy/repo/`](../backend/src/main/java/ru/peerflow/legitimacy/repo) | Журнал по задаче и сразу по нескольким задачам, кандидатуры предложения, кандидаты задачи, мандаты | `BR-LEGIT-3` |
+| [`…/reputation/domain/ReputationEntry.java`](../backend/src/main/java/ru/peerflow/reputation/domain/ReputationEntry.java), [`ReputationService.java`](../backend/src/main/java/ru/peerflow/reputation/service/ReputationService.java) | Журнал репутации и её сумма; причина `TASK_CLOSED`, начисление на `task_id` | `BR-REP-1`, `BR-REP-2`, `BR-REP-4` |
 
 **Правило легитимности.** Легитимность — не «голос», а право распоряжаться
 своей долей решения по одной задаче (`BR-LEGIT-1`): передал — значит твой голос
@@ -318,42 +348,68 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 состояние, отдельного события не нужно. Повторная передача тому же кандидату и
 отзыв без передачи в журнал не пишутся — двойное нажатие не создаёт истории.
 
+**Кандидатура до задачи.** Выдвинуться можно ещё на обсуждении, когда задачи
+нет (`BR-LEADER-1`, `BR-LEADER-2`). Такая кандидатура живёт в `candidacy` с
+`proposal_id`, а `candidate` закреплён за `task_id`: у строки один владелец, а
+не два необязательных. При решении «делаем» строки копируются в `candidate`
+задачи, и переданное доверие продолжает действовать уже по задаче
+(`BR-LEGIT-2`).
+
 **Правило лидера.** Лидер — кандидат, за которым больше всего переданной
 легитимности; при равенстве — больше репутации, затем раньше вступивший, затем
-меньший id (`LeaderElection`, `BR-LEGIT-4`, `BR-REP-4`). Мандат держится, пока
-поддержка не упала ниже 70% от изначальной (`BR-LEADER-5`), порог считается на
-`BigDecimal`: `0.7 * 10` на `double` даёт `6.999999999999999` и «ровно 70%»
-теряло бы мандат. Утрата мандата возвращает задачу в `DISCUSSION`, очищает
-голоса прошлого круга и переоткрывает голосование (`BR-LEADER-7`); для этого у
-предложения появилось `voting_opened_at` — срок считается от текущего круга, а
-не от создания. Тогда же сбрасывается `task_budget`: цена прежнего лидера
-больше ни к чему не относится, и новый лидер приносит свою (`BR-BUDGET-7`,
-`BR-LIFE-10`).
+меньший id (`LeaderElection`, `BR-LEGIT-4`, `BR-REP-4`). Порога удержания
+больше нет (`BR-LIMIT-1` удалено): мандат кончается обгоном или концом
+поддержки. Обгон — только при **строго большей** поддержке (`BR-LEADER-9`):
+равная поддержка оставляет действующего лидера, иначе двое с одинаковой
+поддержкой выбивали бы друг друга при каждом чтении. При обгоне прежний мандат
+завершается с `OVERTAKEN`, цена нового лидера становится бюджетом задачи, а
+голоса закрытия сбрасываются — прошлый круг относился к другому исполнителю
+(`BR-OVER-9`).
+
+Нулевая поддержка завершает мандат с `UNSUPPORTED` (`BR-LEADER-10`), а задача
+остаётся в работе без лидера: голосование «делаем / не делаем» заново не
+открывается (`BR-TASK-4`), и сообщество не решает повторно, нужна ли задача.
 
 Выбор лидера и проверка мандата происходят **при чтении** карточки, списка и
-голосования (`ProposalService` зовёт `LegitimacyService.reconcile`): планировщика
-в MVP нет, а итог — детерминированная функция от данных. Действующий мандат у
-задачи ровно один — это держит частичный уникальный индекс
-`uk_leader_mandate_active`.
+голосования (`TaskService`, `ProposalService` зовут
+`LegitimacyService.reconcile`): планировщика в MVP нет, а итог —
+детерминированная функция от данных. Действующий мандат у задачи ровно один —
+это держит частичный уникальный индекс `uk_leader_mandate_active`; обгон
+поэтому завершает старый мандат и сбрасывает его на диск до вставки нового,
+иначе индекс отклонил бы вторую действующую строку.
 
 ### Домен `report` (отчёт, вложения, траты бюджета)
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/report/domain/Attachment.java`](../backend/src/main/java/ru/peerflow/report/domain/Attachment.java) | Файл отчёта: задача, автор, путь на диске, имя, тип, размер | `BR-LIFE-7` |
+| [`…/report/domain/Report.java`](../backend/src/main/java/ru/peerflow/report/domain/Report.java) | Отчёт лидера под задачей: текст, файлы или то и другое; автор и время создания | `BR-LIFE-7`, `BR-REPORT-1` |
+| [`…/report/domain/ReportComment.java`](../backend/src/main/java/ru/peerflow/report/domain/ReportComment.java) | Комментарий под отчётом; ответ лидера — ровно один уровень (`parent_id`) | `BR-REPORT-2`, `BR-DISC-8` |
+| [`…/report/domain/ReportReaction.java`](../backend/src/main/java/ru/peerflow/report/domain/ReportReaction.java), [`ReportCommentReaction.java`](../backend/src/main/java/ru/peerflow/report/domain/ReportCommentReaction.java) | Метки «по делу» на отчёте и комментарии: только счётчики, порядок отчётов не меняют | `BR-REL-1`, `BR-REL-4` |
+| [`…/report/domain/Attachment.java`](../backend/src/main/java/ru/peerflow/report/domain/Attachment.java) | Файл отчёта: отчёт, автор, путь на диске, имя, тип, размер | `BR-LIFE-7` |
 | [`…/report/domain/BudgetExpense.java`](../backend/src/main/java/ru/peerflow/report/domain/BudgetExpense.java) | Одна трата бюджета задачи: кто, сколько, на что и в рамках какого мандата | `BR-BUDGET-4`, `BR-BUDGET-7` |
 | [`…/report/service/ReportStorage.java`](../backend/src/main/java/ru/peerflow/report/service/ReportStorage.java) | Запись файла на диск, белый список расширений, лимит 10 МБ | `BR-LIFE-7`, `BR-BUDGET-5` |
-| [`…/report/service/ReportService.java`](../backend/src/main/java/ru/peerflow/report/service/ReportService.java) | Публикация отчёта (текст и/или файл), чтение отчёта с остатком бюджета, запись траты, выдача файла на скачивание; право даёт мандат | `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-LEGIT-4` |
-| [`…/report/web/ReportController.java`](../backend/src/main/java/ru/peerflow/report/web/ReportController.java) | `GET /api/proposals/{id}/report`, `POST /api/proposals/{id}/reports` (multipart), `POST /api/proposals/{id}/expenses`, `GET /api/attachments/{id}` | `BR-LIFE-7`, `BR-BUDGET-4`, `BR-PRIV-1` |
+| [`…/report/service/ReportService.java`](../backend/src/main/java/ru/peerflow/report/service/ReportService.java) | Публикация отчёта (текст и/или файл в одной транзакции), чтение отчётов без участия значимости, остаток бюджета, запись траты, комментарии и метки, выдача файла; право на отчёт даёт действующий мандат | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-BUDGET-4`, `BR-BUDGET-5` |
+| [`…/report/web/ReportController.java`](../backend/src/main/java/ru/peerflow/report/web/ReportController.java) | `GET /api/tasks/{id}/report`, `POST /api/tasks/{id}/reports` (multipart), `POST /api/tasks/{id}/expenses`, `POST /api/reports/{id}/comments`, `POST /api/reports/{id}/marks`, `POST /api/reports/{id}/comments/{commentId}/marks`, `GET /api/attachments/{id}` | `BR-LIFE-7`, `BR-REPORT-2`, `BR-BUDGET-4`, `BR-PRIV-1` |
 
-**Правило отчёта.** Отдельной сущности «отчёт» нет (`BR-LIFE-7`): отчётом
-считается любое сообщение под задачей или приложенный файл. Поэтому текст
-отчёта — обычное `Message` (и он виден в дискуссии), а файл — строка в
-`attachment` с прямой ссылкой на задачу и автора, без привязки к сообщению:
-файл самостоятелен, текст может отсутствовать. Текст и файл уходят одной
-multipart-формой, чтобы «отчёт с чеком» не распадался на два запроса, второй из
-которых может не дойти. Файл пишется на диск **до** записи в БД: при
+**Правило отчёта.** Отчёт — отдельная запись под задачей, а не «что угодно под
+ней» (`BR-LIFE-7`): текст больше не смешивается с обсуждением предложения, и
+сообщество отличает исполнителя от комментатора. Отчёт без текста и без файла не
+создаётся, публиковать его может только действующий лидер, а текст и файл уходят
+одной multipart-формой, чтобы «отчёт с чеком» не распадался на два запроса,
+второй из которых может не дойти. Файл пишется на диск **до** записи в БД: при
 недоступном диске в базе не остаётся битого вложения.
+
+Порядок отчётов фиксирован датой создания (`BR-REPORT-1`): метки «по делу» —
+только счётчики и место отчёта не меняют (`BR-REL-4`). Поэтому у отчётов свои
+таблицы меток, а не общая шкала значимости: иначе внутри правила значимости
+пришлось бы делать исключение «этот вид не сортировать».
+
+**Правило комментария.** Комментарий принадлежит конкретному отчёту и имеет
+непустой текст (`BR-REPORT-2`). Ответ даёт только лидер и ровно одним уровнем
+(`BR-DISC-8`): вложенность — два уровня, а не произвольное дерево; порядок
+комментариев внутри уровня задан значимостью. Комментировать и ставить метки
+может любой член, пока задача в работе; в закрытой задаче всё только читается
+(`BR-TASK-5`).
 
 **Правило бюджета.** Бюджет в MVP виртуальный — это учёт, а не касса
 (`BR-BUDGET-1`): траты пишутся журналом `budget_expense`, остаток считается
@@ -363,13 +419,13 @@ multipart-формой, чтобы «отчёт с чеком» не распа�
 превысить остаток.
 
 **Две суммы вместо одной.** У задачи две разные величины, и путать их нельзя:
-`proposal.budget` — **потолок**, утверждённый сообществом (`BR-BUDGET-2`,
-`BR-BUDGET-3`), он не меняется никогда; `proposal.task_budget` — **цена
+`task.ceiling` — **потолок**, утверждённый сообществом (`BR-BUDGET-2`,
+`BR-BUDGET-3`), он не меняется никогда; `task.task_budget` — **цена
 действующего лидера** (`BR-LIFE-6`), которую тот назвал при выдвижении
 (`BR-BUDGET-8`). Кандидат задаёт цену в `candidate.price`, и она не может
 превышать потолок; при выдаче мандата цена победителя становится
-`task_budget`. Пока лидера нет, `task_budget` пуст, а отчёт показывает потолок
-как ожидаемый бюджет (`BR-BUDGET-10`) — тратить всё равно некому.
+`task.task_budget`. Пока лидера нет, бюджет задачи пуст, а отчёт показывает
+потолок как ожидаемый бюджет (`BR-BUDGET-10`) — тратить всё равно некому.
 
 **Траты принадлежат мандату.** `budget_expense.mandate_id` привязывает трату к
 попытке выполнить задачу, а не к задаче целиком. Поэтому после смены лидера
@@ -392,8 +448,10 @@ multipart-формой, чтобы «отчёт с чеком» не распа�
 форматом ответов. Событие публикуется **после коммита**: отправленное раньше
 приглашало бы клиента прочитать то, чего в базе ещё нет. Подписка привязана к
 сообществу, поэтому события чужого сообщества не утекают даже как «что-то
-произошло» (`BR-PRIV-1`). In-memory достаточно, пока сервер один; при переходе
-к нескольким узлам меняется только `EventPublisher`.
+произошло» (`BR-PRIV-1`). `REPORT_POSTED` и `TASK_CLOSED` несут `taskId`, а не
+`proposalId`: после разделения клиент перезапрашивает задачу, а не предложение
+(`BR-TASK-1`, `BR-REPORT-1`). In-memory достаточно, пока сервер один; при
+переходе к нескольким узлам меняется только `EventPublisher`.
 
 ### Где живёт правило голосования
 
@@ -414,10 +472,13 @@ multipart-формой, чтобы «отчёт с чеком» не распа�
 голосов «делаем / не делаем»: вопрос другой. Правила голосования общие
 (`VotingOutcome`/`VotingRules`). Лидер лишь открывает процедуру
 (`ClosureService`), решает сообщество. Ответ «не выполнено» возвращает задачу в
-работу с очищенными голосами. При закрытии остаток легитимности лидера
-становится репутацией; защита от повторного начисления — уникальный индекс
-`uk_reputation_ledger_proposal`, а не проверка в коде. Само правило — в спеке
-[`task-closure`](../openspec/specs/task-closure/spec.md).
+работу с очищенными голосами; обгон лидера тоже сбрасывает голоса прошлого
+круга (`BR-OVER-9`). Закрытая задача только читается (`BR-TASK-5`), и
+голосование «делаем / не делаем» по ней заново не открывается (`BR-TASK-4`).
+При закрытии остаток легитимности лидера становится репутацией; защита от
+повторного начисления — уникальный индекс `uk_reputation_ledger_task`, а не
+проверка в коде. Обойдённый лидер репутацию не получает (`BR-LEADER-11`). Само
+правило — в спеке [`task-closure`](../openspec/specs/task-closure/spec.md).
 
 ### Где живёт правило порога вступления
 
@@ -447,12 +508,13 @@ Hibernate её сверяет (`ddl-auto=validate`). Если PostgreSQL нед�
 Структура пакетов — по доменам, слои внутри домена:
 
 - **Существующие домены:** `auth` (вход и токены), `community` (члены,
-  заявки, голоса), `proposal` (предложения, бюджет, голосование по решению,
-  закрытие задачи), `discussion` (сообщения, метки «по делу»), `relevance`
-  (общая шкала значимости и очередь внимания), `legitimacy` (доверие,
-  кандидаты, мандат), `reputation` (журнал репутации), `report` (отчёты,
-  вложения, траты бюджета), `realtime` (SSE-поток событий); общая
-  конфигурация — `config`, сквозные HTTP-ошибки — `web`.
+  заявки, голоса), `proposal` (предложения, потолок бюджета, голосование по
+  решению), `task` (работа по принятому предложению: лидер, бюджет, закрытие),
+  `discussion` (сообщения, метки «по делу»), `relevance` (общая шкала
+  значимости и очередь внимания), `legitimacy` (доверие, кандидаты, мандат),
+  `reputation` (журнал репутации), `report` (отчёты, комментарии, вложения,
+  траты бюджета), `realtime` (SSE-поток событий); общая конфигурация —
+  `config`, сквозные HTTP-ошибки — `web`.
 - **Слои внутри домена:** `web` (HTTP + DTO), `service` (правила), `domain`
   (сущности и перечисления), `repo` (доступ к данным).
 - **Миграции БД:** Flyway, по одной на домен.
@@ -476,13 +538,17 @@ Flyway накатывает неприменённое до старта кон�
 | `V5__decision_vote.sql` | `proposal_decision_vote` (предложение, голосующий, «за/против», время голоса и изменения), уникальность пары «предложение + голосующий» | `BR-VOTE-4`, `BR-VOTE-13` |
 | `V6__discussion.sql` | `message` (предложение, автор, родитель, текст, время) и `message_reaction` (сообщение, член, вид, время создания и изменения), уникальность пары «сообщение + член», проверка «текст не пустой» | `BR-DISC-1`–`BR-DISC-3` |
 | `V7__legitimacy.sql` | `legitimacy_event` (задача, член, кандидат, вид, время) с колонкой `seq` для порядка, индекс по `(proposal_id, seq)`; триггер запрещает `UPDATE` | `BR-LEGIT-2`, `BR-LEGIT-3`, `BR-LEGIT-5` |
-| `V8__leader.sql` | `candidate` (задача + член, уникальность пары), `leader_mandate` (изначальная поддержка, начало, конец и причина), частичный уникальный индекс действующего мандата, `proposal.voting_opened_at` | `BR-LEADER-1`, `BR-LEADER-3`, `BR-LEADER-5`, `BR-LIFE-10` |
+| `V8__leader.sql` | `candidate` (задача + член, уникальность пары), `leader_mandate` (изначальная поддержка, начало, конец и причина), частичный уникальный индекс действующего мандата, `proposal.voting_opened_at` | `BR-LEADER-1`, `BR-LEADER-3` |
 | `V9__reputation.sql` | `reputation_ledger` (член, задача, очки, причина), уникальность начисления на задачу, триггер запрещает `UPDATE` | `BR-REP-1`, `BR-REP-4` |
 | `V10__report.sql` | `attachment` (задача, автор, путь, имя, тип, размер, время; проверки непустых размера/пути/имени) и `budget_expense` (задача, член, сумма, пояснение, время; проверка «сумма > 0») | `BR-LIFE-7`, `BR-BUDGET-4` |
 | `V11__closure.sql` | `closure_vote` (задача, голосующий, «выполнено/нет», время создания и изменения), уникальность пары «задача + голосующий»; `proposal.closure_opened_at` | `BR-LIFE-9`, `BR-VOTE-5` |
-| `V12__candidate_price.sql` | `candidate.price` (цена кандидата, «> 0»), `proposal.task_budget` (бюджет текущего мандата, «> 0 или пусто»); существующим строкам цена проставляется из потолка | `BR-BUDGET-2`, `BR-BUDGET-3`, `BR-BUDGET-8`, `BR-LIFE-6`, `BR-LIFE-10`, `BR-LEADER-1` |
+| `V12__candidate_price.sql` | `candidate.price` (цена кандидата, «> 0»), `proposal.task_budget` (бюджет текущего мандата, «> 0 или пусто»); существующим строкам цена проставляется из потолка | `BR-BUDGET-2`, `BR-BUDGET-3`, `BR-BUDGET-8`, `BR-LEADER-1` |
 | `V13__expense_mandate.sql` | `budget_expense.mandate_id` (мандат, в рамках которого сделана трата) с внешним ключом и индексом; существующие траты привязываются к действовавшему мандату | `BR-BUDGET-4`, `BR-BUDGET-7` |
 | `V14__relevance_marks.sql` | Метки переведены на две стрелки: строки `message_reaction` удалены (старые `MINUS`/`SPAM` не отображаются в новую шкалу), ограничение `ck_message_reaction_kind` заменено на `('UP', 'DOWN')`; создана `proposal_reaction` (предложение, член, вид, время) с уникальностью пары «предложение + член» и индексом по предложению | `BR-REL-1`, `BR-REL-2`, `BR-RANK-6` |
+| `V15__task.sql` | `task` (предложение `UNIQUE`, сообщество, стадия, цена лидера, время создания, решения и начала закрытия), проверки стадии и бюджета, индекс по `(community_id, stage, created_at)`; задачи переносятся из принятых предложений | `BR-TASK-1`, `BR-TASK-2`, `BR-TASK-4`, `BR-TASK-5`, `BR-BUDGET-3` |
+| `V16__reports.sql` | `report` (задача, автор, текст, время) с индексом по `(task_id, created_at)`, `report_comment` (отчёт, автор, родитель, непустой текст), `report_reaction` и `report_comment_reaction`, `attachment.report_id`; текст и файлы прежних отчётов становятся строками `report` через `legacy_attachment_id` | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-DISC-8`, `BR-REL-1`, `BR-REL-4` |
+| `V17__move_ownership.sql` | `candidacy` для выдвижения по предложению; `candidate`, `leader_mandate`, `closure_vote`, `budget_expense` и `reputation_ledger` переведены с `proposal_id` на `task_id`; строки перенесены, `NOT NULL` выставлен после | `BR-LEADER-1`, `BR-LEADER-9`, `BR-BUDGET-3`, `BR-BUDGET-4`, `BR-LIFE-9`, `BR-REP-1` |
+| `V18__proposal_stages.sql` | `IN_WORK`/`CLOSED` предложения переведены в `ACCEPTED`, `CHECK` стадий сужен до `DISCUSSION`/`ACCEPTED`/`REJECTED`, удалены `proposal.task_budget` и `proposal.closure_opened_at` | `BR-LIFE-2`, `BR-LIFE-4`, `BR-TASK-1`, `BR-BUDGET-3` |
 
 Соглашения для последующих миграций:
 
@@ -504,18 +570,22 @@ Flyway накатывает неприменённое до старта кон�
 | `app_user` | Аккаунт, профиль, статус | `BR-JOIN-*`, `BR-PRIV-2` |
 | `community` | Сообщество (в MVP одно) | `BR-JOIN-2` |
 | `join_request`, `join_vote` | Заявки на вступление и голоса | `BR-JOIN-4`, `BR-JOIN-5`, `BR-VOTE-8` |
-| `proposal` | Предложение, стадия, потолок бюджета (`budget`), цена действующего лидера (`task_budget`) | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-LIFE-6` |
+| `proposal` | Предложение: стадия `DISCUSSION`/`ACCEPTED`/`REJECTED`, потолок бюджета (`budget`) | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-LIFE-4` |
+| `task` | Работа по принятому предложению: стадия, цена лидера, время решения и начала закрытия | `BR-TASK-1`, `BR-TASK-2`, `BR-TASK-5` |
 | `proposal_decision_vote` | Голос «делаем / не делаем» | `BR-LIFE-4`, `BR-VOTE-4`, `BR-VOTE-13` |
 | `message` | Сообщения дискуссии и ответы | `BR-DISC-1`, `BR-DISC-3` |
 | `message_reaction` | Метки «по делу» на сообщения: «вверх» / «вниз» | `BR-REL-1` |
 | `proposal_reaction` | Метки «по делу» на предложениях: «вверх» / «вниз» | `BR-REL-1`, `BR-RANK-6` |
-| `candidate` | Кандидаты в лидеры и их цена | `BR-LEADER-1`, `BR-BUDGET-8` |
-| `leader_mandate` | Мандаты лидера: поддержка, начало и конец | `BR-LEADER-3`, `BR-LEADER-5`, `BR-LEADER-6` |
-| `legitimacy_event` | Журнал передачи и отзыва легитимности | `BR-LEGIT-2`, `BR-LEGIT-5` |
-| `attachment` | Файлы отчётов лидера | `BR-LIFE-7` |
+| `candidacy` | Кандидатуры по предложению, пока задачи нет | `BR-LEADER-1`, `BR-LEADER-2` |
+| `candidate` | Кандидаты в лидеры задачи и их цена | `BR-LEADER-1`, `BR-BUDGET-8` |
+| `leader_mandate` | Мандаты лидера задачи: поддержка, начало, конец и причина | `BR-LEADER-3`, `BR-LEADER-9`, `BR-LEADER-10` |
+| `legitimacy_event` | Журнал передачи и отзыва легитимности (по предложению; задача одна на предложение) | `BR-LEGIT-2`, `BR-LEGIT-5` |
+| `report`, `report_comment` | Отчёты лидера под задачей и комментарии к ним | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2` |
+| `report_reaction`, `report_comment_reaction` | Метки «по делу» на отчётах и комментариях: только счётчики | `BR-REL-1`, `BR-REL-4` |
+| `attachment` | Файлы отчётов лидера (`report_id`) | `BR-LIFE-7` |
 | `budget_expense` | Журнал трат бюджета задачи, с привязкой к мандату | `BR-BUDGET-4`, `BR-BUDGET-7` |
-| `closure_vote` | Голос «выполнено / нет» | `BR-LIFE-9`, `BR-VOTE-5` |
-| `reputation_ledger` | Начисления репутации | `BR-REP-1` |
+| `closure_vote` | Голос «выполнено / нет» по задаче | `BR-LIFE-9`, `BR-VOTE-5` |
+| `reputation_ledger` | Начисления репутации по задаче | `BR-REP-1` |
 
 ### Принятые технические решения
 
@@ -523,8 +593,8 @@ Flyway накатывает неприменённое до старта кон�
   создавать дубли. Касается меток «по делу», голосов по решению и по закрытию.
 - **Легитимность — журнал только на добавление:** пишем события «передал /
   отозвал», текущее состояние считаем из них. Даёт аудит и воспроизводимость.
-- **Пороги — константы конфигурации**, не «зашиты» в логику: `BR-LIMIT-1`,
-  `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7`.
+- **Пороги — константы конфигурации**, не «зашиты» в логику: `BR-LIMIT-3`,
+  `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7`.
 - **Файлы отчётов** хранятся на диске сервера, в БД — только описание файла.
 - **Realtime** — только для «горячих» поверхностей: лента дискуссии, счётчики
   голосов, уведомления.
@@ -549,7 +619,7 @@ javadoc/KDoc (`{@code BR-DISC-5}`), поэтому трассировка пол
 
 ```powershell
 # все места, где упомянуто требование (код, тесты, клиент)
-Get-ChildItem backend\src,android\app\src -Recurse -Include *.java,*.kt |
+Get-ChildItem backend\src,web\src,android\app\src -Recurse -Include *.java,*.ts,*.tsx,*.kt |
     Select-String -Pattern "BR-DISC-5" |
     ForEach-Object { "{0}:{1}" -f $_.Filename, $_.LineNumber }
 ```
@@ -560,20 +630,26 @@ Get-ChildItem backend\src,android\app\src -Recurse -Include *.java,*.kt |
 Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageOrder.java -Pattern "BR-"
 ```
 
-Правило работает, потому что 80 из 87 требований уже проставлены в коде, а ссылок
-на требования — 1432. Ссылка на требование — часть определения «сделано»: код без
-неё не считается реализацией правила.
+Правило работает, потому что 103 из 104 требований упомянуты хотя бы одной
+ссылкой — в коде, тестах или конфигурации развёртывания (`BR-ENV-1` живёт в
+[`backend/compose.prod.yaml`](../backend/compose.prod.yaml)), а ссылок на
+требования — около 1900. Единственное исключение — `BR-SPAM-2`: это правило о
+том, чего в системе намеренно нет, и ссылаться в коде ему не на что. Ссылка на
+требование — часть определения «сделано»: код без неё не считается реализацией
+правила.
 
 ### Правила без кода
 
 Единственное, что запросом не получить, — правила, которых в системе намеренно
 нет. Их немного, и они перечислены здесь, чтобы отсутствие кода не выглядело
-забывчивостью:
+забывчивостью. У трёх из них есть javadoc-упоминание — но именно как «намеренно
+не делаем», а не как реализация; `BR-SPAM-2` не упомянут нигде, кроме этой
+таблицы:
 
-| Требование | Почему кода нет |
+| Требование | Что именно отсутствует и почему |
 |---|---|
-| `BR-BUDGET-6` | Реальных денег, платёжной интеграции и эскроу нет — бюджет только учётный |
 | `BR-SPAM-2` | Защиты от сговора массовыми метками «вниз» нет — ждём реального кейса |
+| `BR-BUDGET-6` | Реальных денег, платёжной интеграции и эскроу нет — бюджет только учётный |
 | `BR-RISK-1` | Кворум не требуется — решение проходит большинством проголосовавших |
 | `BR-LIMIT-4` | Пороги не меняются через предложение — они конфигурация сервера |
 

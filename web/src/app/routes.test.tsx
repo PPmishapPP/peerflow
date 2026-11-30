@@ -15,7 +15,7 @@ describe('маршруты по состоянию сессии', () => {
     renderScreen(<Root />, { api: {}, token: null, route: '/proposals/42' });
 
     expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Предложения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Предложения/ })).not.toBeInTheDocument();
   });
 
   it('с действующим токеном показывает список предложений', async () => {
@@ -26,7 +26,7 @@ describe('маршруты по состоянию сессии', () => {
       },
     });
 
-    expect(await screen.findByRole('heading', { name: 'Предложения' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Предложения/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Логин')).not.toBeInTheDocument();
   });
 
@@ -38,7 +38,7 @@ describe('маршруты по состоянию сессии', () => {
       },
     });
 
-    await screen.findByRole('heading', { name: 'Предложения' });
+    await screen.findByRole('heading', { name: /Предложения/ });
     await userEvent.click(screen.getByRole('button', { name: 'Выйти' }));
 
     expect(tokenStore.read()).toBeNull();
@@ -62,7 +62,7 @@ describe('маршруты по состоянию сессии', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Заявка в сообщество' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Предложения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Предложения/ })).not.toBeInTheDocument();
   });
 
   it('истёкший токен (профиль не читается) уводит на вход', async () => {

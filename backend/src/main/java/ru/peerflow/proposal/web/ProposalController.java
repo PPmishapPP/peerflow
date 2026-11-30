@@ -23,6 +23,7 @@ import ru.peerflow.proposal.web.dto.DecisionVoteRequest;
 import ru.peerflow.proposal.web.dto.ProposalListResponse;
 import ru.peerflow.proposal.web.dto.ProposalMarkRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
+import ru.peerflow.task.service.TaskSort;
 
 /**
  * Предложения сообщества ({@code BR-OVER-2}, {@code BR-LIFE-1},
@@ -43,24 +44,28 @@ public class ProposalController {
     }
 
     /**
-     * Список предложений двумя секциями: «В работе» и «На обсуждении»
-     * ({@code BR-RANK-5}).
+     * Список двумя разделами: «Задачи» и «Предложения» ({@code BR-RANK-5}).
      *
-     * <p>Секции отдаём явно: их состав и порядок — правило сообщества, а не
+     * <p>Разделы отдаём явно: их состав и порядок — правило сообщества, а не
      * оформление экрана. Клиент не должен восстанавливать разбиение сам, иначе
      * оно разъедется между платформами.
      *
-     * @param sort           сортировка: {@code RELEVANT}, {@code BUDGET}, {@code NEW};
-     *                       по умолчанию «По делу» ({@code BR-RANK-4})
+     * @param sort           сортировка предложений: {@code RELEVANT},
+     *                       {@code BUDGET}, {@code NEW}; по умолчанию «По делу»
+     *                       ({@code BR-RANK-4})
+     * @param taskSort       сортировка задач: {@code PRICE} или {@code NEW};
+     *                       по умолчанию «по цене» ({@code BR-RANK-4})
      * @param authentication текущая аутентификация из JWT-фильтра
-     * @return предложения двумя секциями
+     * @return задачи и предложения двумя разделами
      */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public ProposalListResponse list(
             @RequestParam(name = "sort", required = false) String sort,
+            @RequestParam(name = "taskSort", required = false) String taskSort,
             Authentication authentication) {
         UUID memberId = UUID.fromString(authentication.getName());
-        return proposalService.list(memberId, ProposalSort.parse(sort));
+        return proposalService.list(
+                memberId, ProposalSort.parse(sort), TaskSort.parse(taskSort));
     }
 
     /**

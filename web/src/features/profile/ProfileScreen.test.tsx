@@ -37,10 +37,36 @@ describe('профиль', () => {
           makeMyLegitimacy({
             delegations: [
               {
+                taskId: 't7',
+                proposalId: null,
+                title: 'Аренда зала',
+                recipientId: 'u2',
+                recipientName: 'Борис',
+              },
+            ],
+          }),
+        ),
+      },
+    });
+
+    const link = await screen.findByRole('link', { name: 'Аренда зала' });
+    expect(link).toHaveAttribute('href', '/tasks/t7');
+    expect(screen.getByText('передано: Борис')).toBeInTheDocument();
+    expect(screen.queryByText(/доверие осталось у вас/)).not.toBeInTheDocument();
+  });
+
+  it('передача доверия по предложению на обсуждении ведёт в предложение', async () => {
+    renderScreen(<ProfileScreen />, {
+      api: {
+        myLegitimacy: vi.fn().mockResolvedValue(
+          makeMyLegitimacy({
+            delegations: [
+              {
+                taskId: null,
                 proposalId: 'p7',
-                proposalTitle: 'Аренда зала',
-                candidateId: 'u2',
-                candidateName: 'Борис',
+                title: 'Аренда зала',
+                recipientId: null,
+                recipientName: null,
               },
             ],
           }),
@@ -50,8 +76,7 @@ describe('профиль', () => {
 
     const link = await screen.findByRole('link', { name: 'Аренда зала' });
     expect(link).toHaveAttribute('href', '/proposals/p7');
-    expect(screen.getByText('передано: Борис')).toBeInTheDocument();
-    expect(screen.queryByText(/доверие осталось у вас/)).not.toBeInTheDocument();
+    expect(screen.getByText('доверие у себя')).toBeInTheDocument();
   });
 
   it('ошибка загрузки не стирает карточку профиля', async () => {

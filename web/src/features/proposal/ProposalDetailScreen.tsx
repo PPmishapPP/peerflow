@@ -10,15 +10,20 @@ import { LegitimacySection } from '../legitimacy/LegitimacySection';
 import { ProposalMarks, voteIsClosed } from './ProposalParts';
 
 /**
- * Карточка предложения (`BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`).
+ * Карточка предложения (`BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`, `BR-LIFE-2`).
  *
  * <p>Голос один на человека и меняет сторону при повторном нажатии — это
  * держит сервер, клиент только показывает `myVote` из ответа. Под карточкой —
  * обсуждение и легитимность; на широком экране они идут второй колонкой, на
  * телефоне — друг под другом (`BR-WEB-2`).
+ *
+ * <p>После решения предложение становится архивом (`BR-LIFE-2`): голосование,
+ * метки и форма сообщения скрываются, обсуждение и голоса остаются для
+ * чтения. Работа переезжает в задачу, и отсюда есть переход к ней
+ * (`BR-TASK-2`): дальше всё, что касается исполнения, живёт там.
  */
 export function ProposalDetailScreen() {
-  const { api, realtime, state } = useSession();
+  const { api, realtime } = useSession();
   const { proposalId = '' } = useParams();
   const queryClient = useQueryClient();
 
@@ -59,8 +64,6 @@ export function ProposalDetailScreen() {
 
   const closed = voteIsClosed(item);
   const myVote = item.myVote?.inFavor ?? null;
-  const author = state.status === 'authenticated' ? state.profile : null;
-  const isLeaderView = item.stage === 'IN_WORK';
 
   return (
     <div className="screen">
@@ -88,13 +91,14 @@ export function ProposalDetailScreen() {
 
             <div className="row">
               <span className="badge">{formatMoney(item.budget)} потолок</span>
-              {item.taskBudget != null && (
-                <span className="badge badge-accent">
-                  {formatMoney(item.taskBudget)} цена действующего лидера
+              <span className="spacer" />
+              {!closed ? (
+                <ProposalMarks proposal={item} />
+              ) : (
+                <span className="small muted">
+                  метки {item.up} вверх · {item.down} вниз
                 </span>
               )}
-              <span className="spacer" />
-              <ProposalMarks proposal={item} />
             </div>
 
             {closed ? (
@@ -159,26 +163,25 @@ export function ProposalDetailScreen() {
             )}
 
             <div className="row">
-              {isLeaderView && (
-                <>
-                  <Link to={`/proposals/${item.id}/report`} className="btn btn-ghost">
-                    Отчёт лидера
-                  </Link>
-                  <Link to={`/proposals/${item.id}/closure`} className="btn btn-ghost">
-                    Закрытие задачи
-                  </Link>
-                </>
-              )}
-              {author && author.displayName === item.authorName && (
-                <span className="badge">Ваше предложение — метки недоступны</span>
+              {item.taskId && (
+                <Link to={`/tasks/${item.taskId}`} className="btn btn-primary">
+                  Перейти к задаче
+                </Link>
               )}
             </div>
+
+            {closed && (
+              <p className="small muted">
+                Предложение решено и открыто только для чтения: обсуждение и голоса видны, но
+                новые сообщения и метки не принимаются. Работа ведётся в задаче.
+              </p>
+            )}
           </article>
 
-          <LegitimacySection proposal={item} />
+          {item.stage === 'DISCUSSION' && <LegitimacySection subject={{ kind: 'proposal', proposal: item }} />}
         </div>
 
-        <DiscussionSection proposalId={item.id} />
+        <DiscussionSection proposalId={item.id} readOnly={closed} />
       </div>
     </div>
   );
@@ -186,9 +189,8 @@ export function ProposalDetailScreen() {
 
 const stageLabel = {
   DISCUSSION: 'На обсуждении',
-  IN_WORK: 'В работе',
-  CLOSED: 'Закрыто',
-  REJECTED: 'Не делаем',
+  ACCEPTED: 'Принято — есть задача',
+  REJECTED: 'Отклонено',
 } as const;
 
 function share(votesFor: number, votesAgainst: number, positive: boolean): number {

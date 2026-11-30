@@ -22,12 +22,14 @@ import ru.peerflow.community.domain.User;
 import ru.peerflow.community.domain.UserStatus;
 import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.community.service.MembershipRequiredException;
+import ru.peerflow.legitimacy.domain.Candidacy;
 import ru.peerflow.legitimacy.domain.Candidate;
 import ru.peerflow.legitimacy.domain.LeaderElection;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.domain.LegitimacyEvent;
 import ru.peerflow.legitimacy.domain.LegitimacyStanding;
 import ru.peerflow.legitimacy.domain.MandateEndReason;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
 import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
@@ -36,213 +38,262 @@ import ru.peerflow.legitimacy.web.dto.DelegationResponse;
 import ru.peerflow.legitimacy.web.dto.LeaderResponse;
 import ru.peerflow.legitimacy.web.dto.LegitimacyBoardResponse;
 import ru.peerflow.legitimacy.web.dto.MyLegitimacyResponse;
-import ru.peerflow.config.PeerflowThresholds;
 import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.proposal.domain.ProposalStage;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.reputation.service.ReputationService;
+import ru.peerflow.task.domain.Task;
+import ru.peerflow.task.domain.TaskStage;
+import ru.peerflow.task.repo.TaskRepository;
+import ru.peerflow.task.service.TaskNotFoundException;
 
 /**
  * Легитимность, кандидаты и мандат лидера ({@code BR-LEGIT-1}–
- * {@code BR-LEGIT-6}, {@code BR-LEADER-1}–{@code BR-LEADER-8}).
+ * {@code BR-LEGIT-6}, {@code BR-LEADER-1}–{@code BR-LEADER-11}).
  *
  * <p>Сервис ничего не «пересчитывает назад»: он только дописывает событие в
  * журнал и сворачивает журнал в текущее состояние
  * ({@link LegitimacyStanding}). Поэтому отзыв никогда не стирает историю, а
  * вопрос «почему у лидера больше нет мандата» всегда имеет ответ.
  *
- * <p>Единица состояния — пара «задача + член» ({@code BR-LEGIT-3}). Один член
- * распоряжается одной единицей доверия ({@code BR-LEGIT-1}): повторная
- * передача не накапливается, а заменяет получателя.
+ * <p>Единица состояния — пара «член + предложение» ({@code BR-LEGIT-3}). Задача
+ * ровно одна на предложение ({@code UNIQUE (proposal_id)} в {@code task}),
+ * поэтому журнал предложения и есть журнал задачи: перепривязывать события при
+ * создании задачи не нужно, и независимость по задачам сохраняется
+ * ({@code BR-LEADER-8}).
  *
  * <p>Повторение того же действия событий не плодит: если доверие уже у этого
- * кандидата, журнал не растёт. Это важно для мобильного клиента, где двойное
- * нажатие — обычное дело.
+ * кандидата, журнал не растёт. Это важно для клиента, где двойное нажатие —
+ * обычное дело.
  *
  * <p><strong>Когда выбирается лидер и когда кончается мандат.</strong> Ни
- * планировщика, ни фоновых задач в MVP нет, поэтому выбор лидера и проверка
- * порога удержания происходят при чтении карточки задачи
- * ({@link #board(UUID, UUID)}). Это то же решение, что и у закрытия
- * голосования: итог — детерминированная функция от данных, и пересчитать его
- * в момент, когда кто-то смотрит, достаточно. Пока карточку никто не открыл,
- * мандат формально ещё числится действующим — но и повлиять на это некому:
- * бюджет расходуется через те же экраны.
+ * планировщика, ни фоновых задач в MVP нет, поэтому выбор лидера, обгон и конец
+ * поддержки происходят при чтении карточки задачи ({@link #reconcile(Task)}).
+ * Это то же решение, что и у закрытия голосования: итог — детерминированная
+ * функция от журнала доверия, и пересчитать его в момент, когда кто-то смотрит,
+ * достаточно.
  */
 @Service
 public class LegitimacyService {
 
     private final LegitimacyEventRepository eventRepository;
+    private final CandidacyRepository candidacyRepository;
     private final CandidateRepository candidateRepository;
     private final LeaderMandateRepository mandateRepository;
     private final ProposalRepository proposalRepository;
+    private final TaskRepository taskRepository;
     private final UserRepository userRepository;
     private final ReputationService reputationService;
-    private final PeerflowThresholds thresholds;
     private final java.time.Clock clock;
 
     public LegitimacyService(LegitimacyEventRepository eventRepository,
+                             CandidacyRepository candidacyRepository,
                              CandidateRepository candidateRepository,
                              LeaderMandateRepository mandateRepository,
                              ProposalRepository proposalRepository,
+                             TaskRepository taskRepository,
                              UserRepository userRepository,
                              ReputationService reputationService,
-                             PeerflowThresholds thresholds,
                              java.time.Clock clock) {
         this.eventRepository = eventRepository;
+        this.candidacyRepository = candidacyRepository;
         this.candidateRepository = candidateRepository;
         this.mandateRepository = mandateRepository;
         this.proposalRepository = proposalRepository;
+        this.taskRepository = taskRepository;
         this.userRepository = userRepository;
         this.reputationService = reputationService;
-        this.thresholds = thresholds;
         this.clock = clock;
     }
 
+    // ---------------------------------------------------------------
+    // Доверие: одинаково работает по предложению и по задаче
+    // ---------------------------------------------------------------
+
     /**
-     * Передаёт легитимность кандидату ({@code BR-LEGIT-2}).
-     *
-     * <p>Передать можно только свою легитимность: {@code memberId} приходит из
-     * токена, а не из тела запроса, поэтому распорядиться чужим доверием
-     * нельзя.
+     * Передаёт легитимность кандидату по предложению ({@code BR-LEGIT-2}).
      *
      * @param memberId    аккаунт из токена
-     * @param proposalId  задача
+     * @param proposalId  предложение
      * @param candidateId кандидат
-     * @return состояние легитимности задачи после передачи
-     * @throws MembershipRequiredException если аккаунт не действующий член
-     * @throws ProposalNotFoundException   если задачи нет в этом сообществе
+     * @return доска предложения после передачи
      */
     @Transactional
     public LegitimacyBoardResponse delegate(UUID memberId, UUID proposalId, UUID candidateId) {
         User member = loadActiveMember(memberId);
         Proposal proposal = loadProposal(member, proposalId);
-        User candidate = loadCandidate(member, candidateId);
-
-        LegitimacyStanding standing = standing(proposal);
-        if (!Objects.equals(standing.recipientOf(member.getId()), candidate.getId())) {
-            eventRepository.save(
-                    LegitimacyEvent.delegate(proposal, member, candidate, clock.instant()));
-        }
-        return refresh(proposal, member);
+        return delegateTo(member, proposal, candidateId, null);
     }
 
     /**
-     * Возвращает свою легитимность себе ({@code BR-LEGIT-5}).
+     * Передаёт легитимность кандидату по задаче ({@code BR-LEGIT-2}).
      *
-     * <p>Доступно в любой момент и без согласия кандидата: доверие — не
-     * договор на срок. Если доверие и так у себя, ничего не происходит —
-     * повторное нажатие не должно писать в журнал.
+     * @param memberId    аккаунт из токена
+     * @param taskId      задача
+     * @param candidateId кандидат
+     * @return доска задачи после передачи
+     */
+    @Transactional
+    public LegitimacyBoardResponse delegateToTask(UUID memberId, UUID taskId, UUID candidateId) {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+        return delegateTo(member, task.getProposal(), candidateId, task);
+    }
+
+    /**
+     * Возвращает свою легитимность себе по предложению ({@code BR-LEGIT-5}).
      *
      * @param memberId   аккаунт из токена
-     * @param proposalId задача
-     * @return состояние легитимности задачи после отзыва
-     * @throws MembershipRequiredException если аккаунт не действующий член
-     * @throws ProposalNotFoundException   если задачи нет в этом сообществе
+     * @param proposalId предложение
+     * @return доска предложения после отзыва
      */
     @Transactional
     public LegitimacyBoardResponse revoke(UUID memberId, UUID proposalId) {
         User member = loadActiveMember(memberId);
         Proposal proposal = loadProposal(member, proposalId);
-
-        LegitimacyStanding standing = standing(proposal);
-        if (standing.isDelegated(member.getId())) {
-            eventRepository.save(LegitimacyEvent.revoke(proposal, member, clock.instant()));
-        }
-        return refresh(proposal, member);
+        return revokeFrom(member, proposal, null);
     }
 
     /**
-     * Выдвигает себя кандидатом в лидеры с ценой ({@code BR-LEADER-1},
-     * {@code BR-BUDGET-8}).
+     * Возвращает свою легитимность себе по задаче ({@code BR-LEGIT-5}).
+     *
+     * @param memberId аккаунт из токена
+     * @param taskId   задача
+     * @return доска задачи после отзыва
+     */
+    @Transactional
+    public LegitimacyBoardResponse revokeFromTask(UUID memberId, UUID taskId) {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+        return revokeFrom(member, task.getProposal(), task);
+    }
+
+    // ---------------------------------------------------------------
+    // Выдвижение
+    // ---------------------------------------------------------------
+
+    /**
+     * Выдвигает себя кандидатом по предложению с ценой ({@code BR-LEADER-1}).
      *
      * <p>Повторное выдвижение безопасно: кандидатура одна, второй строки не
-     * появляется. Так двойное нажатие на клиенте не превращается в «двух
-     * кандидатов» с тем же именем. Но если человек выдвигается повторно с
-     * другой ценой, цена меняется: он вправе передумать, пока идёт
-     * обсуждение, — это то же действие «сколько я за это возьму», а не второй
-     * голос.
+     * появляется. Если человек выдвигается повторно с другой ценой, цена
+     * меняется — это то же действие «сколько я за это возьму».
      *
      * @param memberId   аккаунт из токена
-     * @param proposalId задача
-     * @param price      цена: за сколько человек выполнит задачу; больше нуля
-     * @return состояние легитимности задачи после выдвижения
-     * @throws MembershipRequiredException если аккаунт не действующий член
-     * @throws ProposalNotFoundException   если задачи нет в этом сообществе
-     * @throws IllegalArgumentException    если цена не положительна
-     * @throws IllegalStateException       если выдвигаться уже поздно
+     * @param proposalId предложение
+     * @param price      цена; больше нуля
+     * @return доска предложения после выдвижения
      */
     @Transactional
     public LegitimacyBoardResponse nominate(UUID memberId, UUID proposalId, long price) {
         User member = loadActiveMember(memberId);
         Proposal proposal = loadProposal(member, proposalId);
 
-        Optional<Candidate> existing = candidateRepository.findForProposalAndMember(
+        Optional<Candidacy> existing = candidacyRepository.findForProposalAndMember(
                 proposal, member.getId());
         if (existing.isPresent()) {
             existing.get().reprice(price);
         } else {
-            candidateRepository.save(
-                    Candidate.nominate(proposal, member, price, clock.instant()));
+            candidacyRepository.save(
+                    Candidacy.nominate(proposal, member, price, clock.instant()));
         }
-        return refresh(proposal, member);
+        return refresh(proposal, null, member);
     }
 
     /**
-     * Легитимность и лидер по задаче глазами клиента ({@code BR-LEGIT-3},
-     * {@code BR-LEADER-3}, {@code BR-LEADER-5}).
+     * Выдвигает себя кандидатом по задаче с ценой ({@code BR-LEADER-1}).
+     *
+     * @param memberId аккаунт из токена
+     * @param taskId   задача
+     * @param price    цена; больше нуля и не выше потолка
+     * @return доска задачи после выдвижения
+     */
+    @Transactional
+    public LegitimacyBoardResponse nominateForTask(UUID memberId, UUID taskId, long price) {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+
+        Optional<Candidate> existing = candidateRepository.findForTaskAndMember(
+                task, member.getId());
+        if (existing.isPresent()) {
+            existing.get().reprice(price);
+        } else {
+            candidateRepository.save(
+                    Candidate.nominate(task, member, price, clock.instant()));
+        }
+        return refresh(task.getProposal(), task, member);
+    }
+
+    // ---------------------------------------------------------------
+    // Доска
+    // ---------------------------------------------------------------
+
+    /**
+     * Кандидаты и доверие по предложению ({@code BR-LEGIT-2},
+     * {@code BR-LEADER-1}).
      *
      * @param memberId   аккаунт из токена
-     * @param proposalId задача
-     * @return кандидаты, лидер и текущая передача доверия
-     * @throws MembershipRequiredException если аккаунт не действующий член
-     * @throws ProposalNotFoundException   если задачи нет в этом сообществе
+     * @param proposalId предложение
+     * @return доска предложения
      */
     @Transactional
     public LegitimacyBoardResponse board(UUID memberId, UUID proposalId) {
         User member = loadActiveMember(memberId);
         Proposal proposal = loadProposal(member, proposalId);
-        return refresh(proposal, member);
+        return refresh(proposal, null, member);
     }
 
     /**
-     * Кому текущий человек передал легитимность и какой у него репутация
-     * ({@code BR-LEGIT-3}, {@code BR-REP-2}).
-     *
-     * <p>Показываем только задачи, по которым сообщество ещё не сказало «не
-     * делаем» и которые не закрыты: передача доверия по отклонённой задаче
-     * ничего не значит, и строка о ней в профиле только путала бы.
-     *
-     * <p>Задачи без переданной легитимности тоже попадают в список: «доверие у
-     * себя» — это состояние, а не отсутствие данных ({@code BR-LEGIT-5}).
+     * Кандидаты, лидер и доверие по задаче ({@code BR-LEGIT-2},
+     * {@code BR-LEADER-3}, {@code BR-LEADER-9}).
      *
      * @param memberId аккаунт из токена
-     * @return репутация и передачи по активным задачам
-     * @throws MembershipRequiredException если аккаунт не действующий член
+     * @param taskId   задача
+     * @return доска задачи
+     */
+    @Transactional
+    public LegitimacyBoardResponse boardForTask(UUID memberId, UUID taskId) {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+        return refresh(task.getProposal(), task, member);
+    }
+
+    /**
+     * Кому текущий человек передал легитимность и какая у него репутация
+     * ({@code BR-LEGIT-3}, {@code BR-REP-2}).
+     *
+     * <p>Показываем задачи в работе и предложения на обсуждении: передача
+     * доверия по отклонённому предложению или закрытой задаче ничего не значит
+     * и только путала бы профиль. Задачи без переданного доверия тоже попадают в
+     * список: «доверие у себя» — состояние, а не отсутствие данных
+     * ({@code BR-LEGIT-5}).
+     *
+     * @param memberId аккаунт из токена
+     * @return репутация и передачи по активным задачам и обсуждениям
      */
     @Transactional(readOnly = true)
     public MyLegitimacyResponse myLegitimacy(UUID memberId) {
         User member = loadActiveMember(memberId);
         List<Proposal> proposals = proposalRepository.findAllForCommunity(
-                member.getCommunity(),
-                List.of(ProposalStage.DISCUSSION, ProposalStage.IN_WORK));
+                member.getCommunity(), List.of(ProposalStage.DISCUSSION));
+        List<Task> tasks = taskRepository.findAllForCommunity(
+                member.getCommunity(), List.of(TaskStage.IN_WORK));
 
-        // Один запрос на журнал всех задач вместо одного на каждую: профиль
-        // открывается часто, и N+1 здесь заметен.
+        // Один запрос на журнал всех предложений вместо одного на каждое:
+        // профиль открывается часто, и N+1 здесь заметен.
+        List<Proposal> subjects = new ArrayList<>(tasks.stream().map(Task::getProposal).toList());
+        subjects.addAll(proposals);
         Map<UUID, List<LegitimacyEvent>> eventsByProposal = new HashMap<>();
-        for (LegitimacyEvent event : eventRepository.findAllForProposals(proposals)) {
+        for (LegitimacyEvent event : eventRepository.findAllForProposals(subjects)) {
             eventsByProposal
                     .computeIfAbsent(event.getProposal().getId(), id -> new ArrayList<>())
                     .add(event);
         }
 
-        // Имена получателей — одним запросом: иначе профиль с десятком задач
-        // дёргал бы базу на каждую строку ради одного слова.
         Set<UUID> recipientIds = new HashSet<>();
-
-        List<DelegationResponse> delegations = new ArrayList<>();
         Map<UUID, UUID> recipients = new LinkedHashMap<>();
-        for (Proposal proposal : proposals) {
+        for (Proposal proposal : subjects) {
             LegitimacyStanding standing = LegitimacyStanding.of(
                     eventsByProposal.getOrDefault(proposal.getId(), List.of()));
             UUID recipientId = standing.recipientOf(member.getId());
@@ -253,13 +304,15 @@ public class LegitimacyService {
         }
 
         Map<UUID, String> names = namesOf(recipientIds);
+
+        List<DelegationResponse> delegations = new ArrayList<>();
+        for (Task task : tasks) {
+            delegations.add(delegation(task.getId(), null, task.getProposal(),
+                    recipients, names));
+        }
         for (Proposal proposal : proposals) {
-            UUID recipientId = recipients.get(proposal.getId());
-            delegations.add(new DelegationResponse(
-                    proposal.getId(),
-                    proposal.getTitle(),
-                    recipientId,
-                    recipientId == null ? null : names.get(recipientId)));
+            delegations.add(delegation(null, proposal.getId(), proposal,
+                    recipients, names));
         }
 
         return new MyLegitimacyResponse(
@@ -267,36 +320,25 @@ public class LegitimacyService {
                 delegations);
     }
 
+    // ---------------------------------------------------------------
+    // Мандат
+    // ---------------------------------------------------------------
+
     /**
-     * Текущее распределение легитимности по задаче
-     * ({@code BR-LEGIT-3}).
+     * Текущее распределение легитимности по предложению ({@code BR-LEGIT-3}).
      *
-     * @param proposal задача
+     * @param proposal предложение (оно же — владелец журнала задачи)
      * @return свёртка журнала
      */
     @Transactional(readOnly = true)
     public LegitimacyStanding standing(Proposal proposal) {
-        List<LegitimacyEvent> events = eventRepository.findAllForProposal(proposal);
-        return LegitimacyStanding.of(events);
-    }
-
-    /**
-     * Текущее распределение легитимности глазами клиента.
-     *
-     * @param memberId   аккаунт из токена
-     * @param proposalId задача
-     * @return свёртка журнала
-     */
-    @Transactional(readOnly = true)
-    public LegitimacyStanding standing(UUID memberId, UUID proposalId) {
-        User member = loadActiveMember(memberId);
-        return standing(loadProposal(member, proposalId));
+        return LegitimacyStanding.of(eventRepository.findAllForProposal(proposal));
     }
 
     /**
      * Сколько членов поддерживают кандидата сейчас.
      *
-     * @param proposal    задача
+     * @param proposal    предложение
      * @param candidateId кандидат
      * @return число переданных единиц доверия
      */
@@ -306,117 +348,223 @@ public class LegitimacyService {
     }
 
     /**
-     * Проверяет мандат и, если лидер потерял поддержку, возвращает задачу на
-     * переголосование ({@code BR-LEADER-5}, {@code BR-LEADER-7},
-     * {@code BR-LIFE-10}).
-     * <p>Возвращает задачу на переголосование именно здесь, а не при отзыве:
-     * отозвать доверие может любой член и в любой момент, а решение «мандат
-     * утрачен» — вопрос соотношения поддержки и порога. Считать его в момент
-     * отзыва значило бы, что итог зависит от того, кто первым нажал кнопку.
+     * Применяет правила мандата к задаче ({@code BR-LEADER-3},
+     * {@code BR-LEADER-9}, {@code BR-LEADER-10}).
      *
-     * @param proposal задача
-     * @return состояние задачи после проверки
+     * <p>Три исхода, все — чистые функции от журнала доверия:
+     * <ol>
+     *   <li>лидера обошли — прежний мандат завершается с {@code OVERTAKEN},
+     *       выдаётся новый, бюджет задачи пересчитывается, начатое закрытие
+     *       снимается;</li>
+     *   <li>у лидера не осталось поддержки — мандат завершается с
+     *       {@code UNSUPPORTED}, задача остаётся в работе без лидера;</li>
+     *   <li>лидера нет, но кто-то поддержан — он получает мандат.</li>
+     * </ol>
+     *
+     * @param task задача
+     * @return та же задача после применения правил
      */
     @Transactional
-    public Proposal reconcile(Proposal proposal) {
-        Instant now = clock.instant();
-        Optional<LeaderMandate> active = mandateRepository.findActive(proposal);
-
-        if (proposal.getStage() != ProposalStage.IN_WORK) {
-            // В обсуждении действующего мандата быть не может: лидер выбран
-            // только решением сообщества ({@code BR-LEADER-3}).
-            active.ifPresent(mandate ->
-                    mandate.end(MandateEndReason.MANDATE_LOST, now));
-            return proposal;
+    public Task reconcile(Task task) {
+        if (task.getStage() != TaskStage.IN_WORK) {
+            // У закрытой задачи мандат завершает закрытие (BR-LIFE-9): выборы
+            // и обгон здесь не применяются, иначе закрытая задача «ожила» бы.
+            return task;
         }
+        Instant now = clock.instant();
+        LegitimacyStanding standing = standing(task.getProposal());
+        List<Candidate> candidates = candidateRepository.findAllForTask(task);
+        Optional<LeaderMandate> active = mandateRepository.findActive(task);
 
         if (active.isPresent()) {
             LeaderMandate mandate = active.get();
-            long support = standing(proposal).supportersOf(mandate.getLeader().getId());
-            if (!mandate.isRetainedBy(support, thresholds.legitimacyRetainRatio())) {
-                mandate.end(MandateEndReason.MANDATE_LOST, now);
-                // BR-LEADER-7, BR-LIFE-10: сообщество заново решает,
-                // продолжать ли задачу, и при «да» назначает нового лидера.
-                proposal.reopenForRevote(now);
+            long leaderSupport = standing.supportersOf(mandate.getLeader().getId());
+            Optional<Candidate> overtaker = overtakerOf(
+                    candidates, standing, mandate.getLeader().getId(), leaderSupport);
+            if (overtaker.isPresent()) {
+                Candidate winner = overtaker.get();
+                mandate.end(MandateEndReason.OVERTAKEN, now);
+                // Сначала фиксируем конец прежнего мандата: частичный уникальный
+                // индекс «один действующий мандат на задачу» иначе увидит две
+                // активные строки в одной транзакции и отклонит вставку.
+                mandateRepository.saveAndFlush(mandate);
+                // BR-LEADER-9: голосование закрытия вёл прежний лидер, и оно
+                // не должно закрыть задачу за него.
+                task.abortClosure();
+                grantMandate(task, winner, now);
+                return task;
             }
-            return proposal;
+            if (leaderSupport == 0) {
+                // BR-LEADER-10: отчитываться и тратить некому, но задача
+                // остаётся в работе и ждёт поддержанного кандидата (BR-TASK-4).
+                mandate.end(MandateEndReason.UNSUPPORTED, now);
+                task.clearTaskBudget();
+            }
+            return task;
         }
 
-        electLeader(proposal, now);
-        return proposal;
+        electLeader(task, candidates, standing, now);
+        return task;
     }
 
     /**
-     * Назначает лидера по действующим кандидатам ({@code BR-LEGIT-4},
-     * {@code BR-LEADER-3}).
+     * Переназначает бюджет задачи после смены лидера ({@code BR-BUDGET-7}).
      *
-     * <p>Если никто не собрал поддержки, лидера нет: мандат без доверия
-     * сообщества — это назначение, а не выборы.
+     * @param task задача
+     * @return бюджет; {@code null}, если лидера нет
      */
-    private void electLeader(Proposal proposal, Instant now) {
-        LegitimacyStanding standing = standing(proposal);
-        List<Candidate> candidates = candidateRepository.findAllForProposal(proposal);
-        if (candidates.isEmpty()) {
-            return;
-        }
+    public Long taskBudgetOf(Task task) {
+        return mandateRepository.findActive(task).isPresent()
+                ? task.getTaskBudget()
+                : null;
+    }
 
+    /**
+     * Завершает мандат при закрытии задачи ({@code BR-LIFE-9}).
+     *
+     * @param task задача
+     * @return действующий мандат, если он был
+     */
+    @Transactional
+    public Optional<LeaderMandate> endMandateOnClose(Task task) {
+        Optional<LeaderMandate> active = mandateRepository.findActive(task);
+        active.ifPresent(mandate ->
+                mandate.end(MandateEndReason.TASK_CLOSED, clock.instant()));
+        return active;
+    }
+
+    private LegitimacyBoardResponse delegateTo(User member, Proposal proposal,
+                                             UUID candidateId, Task task) {
+        User candidate = loadCandidate(member, candidateId);
+        LegitimacyStanding standing = standing(proposal);
+        if (!Objects.equals(standing.recipientOf(member.getId()), candidate.getId())) {
+            eventRepository.save(
+                    LegitimacyEvent.delegate(proposal, member, candidate, clock.instant()));
+        }
+        return refresh(proposal, task, member);
+    }
+
+    private LegitimacyBoardResponse revokeFrom(User member, Proposal proposal, Task task) {
+        LegitimacyStanding standing = standing(proposal);
+        if (standing.isDelegated(member.getId())) {
+            eventRepository.save(LegitimacyEvent.revoke(proposal, member, clock.instant()));
+        }
+        return refresh(proposal, task, member);
+    }
+
+    private Optional<Candidate> overtakerOf(List<Candidate> candidates,
+                                            LegitimacyStanding standing,
+                                            UUID leaderId, long leaderSupport) {
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
         List<UUID> ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
         Map<UUID, Long> reputation = reputationService.reputationOf(ids);
         List<LeaderElection.CandidateScore> scores = candidates.stream()
-                .map(candidate -> new LeaderElection.CandidateScore(
-                        candidate.getMember().getId(),
-                        candidate.getMember().getDisplayName(),
-                        standing.supportersOf(candidate.getMember().getId()),
-                        reputation.getOrDefault(candidate.getMember().getId(), 0L),
-                        candidate.getMember().getJoinedAt()))
+                .map(candidate -> score(candidate, standing, reputation))
                 .toList();
-
-        LeaderElection.elect(scores).ifPresent(winner -> {
-            // BR-BUDGET-3: сообщество утвердило потолок, голосуя «делаем»,
-            // а лидер работает за свою цену внутри него. Проверяем именно
-            // здесь: до голосования потолок не утверждён, а после — уже поздно
-            // выдавать мандат с суммой, которую сообщество не одобряло.
-            Candidate elected = candidateOf(candidates, winner.candidateId());
-            elected.requirePriceWithin(proposal.getBudget());
-            // BR-LIFE-6: бюджет задачи — цена победителя. Другого источника
-            // у него нет, поэтому меняется он вместе с мандатом.
-            proposal.assignTaskBudget(elected.getPrice());
-            mandateRepository.save(LeaderMandate.grant(
-                    proposal, elected.getMember(), winner.support(), now));
-        });
+        return LeaderElection.overtaker(scores, leaderId, leaderSupport)
+                .flatMap(winner -> candidates.stream()
+                        .filter(candidate -> candidate.isOf(winner.candidateId()))
+                        .findFirst());
     }
 
-    private Candidate candidateOf(List<Candidate> candidates, UUID memberId) {
-        return candidates.stream()
-                .filter(candidate -> Objects.equals(candidate.getMember().getId(), memberId))
+    private void electLeader(Task task, List<Candidate> candidates,
+                             LegitimacyStanding standing, Instant now) {
+        if (candidates.isEmpty()) {
+            return;
+        }
+        List<UUID> ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
+        Map<UUID, Long> reputation = reputationService.reputationOf(ids);
+        List<LeaderElection.CandidateScore> scores = candidates.stream()
+                .map(candidate -> score(candidate, standing, reputation))
+                .toList();
+
+        LeaderElection.elect(scores).ifPresent(winner -> candidates.stream()
+                .filter(candidate -> candidate.isOf(winner.candidateId()))
                 .findFirst()
-                .orElseThrow(() -> new CandidateNotFoundException(memberId));
+                .ifPresent(elected -> grantMandate(task, elected, now)));
+    }
+
+    private void grantMandate(Task task, Candidate elected, Instant now) {
+        // BR-BUDGET-3: потолок утверждён решением «делаем», а лидер работает
+        // за свою цену внутри него. Проверяем здесь, потому что менять цену
+        // можно было до выборов, а потолок — нет.
+        elected.requirePriceWithin(task.getCeiling());
+        // BR-BUDGET-3, BR-BUDGET-7: бюджет задачи — цена действующего лидера;
+        // другого источника у него нет, поэтому меняется он вместе с мандатом.
+        task.assignTaskBudget(elected.getPrice());
+        mandateRepository.save(LeaderMandate.grant(
+                task, elected.getMember(), supportOf(elected), now));
+    }
+
+    /**
+     * Сколько поддержки у кандидата сейчас — снимок на момент выдачи мандата.
+     *
+     * <p>Считается из журнала, а не берётся из {@link Candidate}: кандидатура
+     * хранит цену, а поддержка — свойство журнала доверия.
+     */
+    private long supportOf(Candidate candidate) {
+        return standing(candidate.getTask().getProposal())
+                .supportersOf(candidate.getMember().getId());
+    }
+
+    private LeaderElection.CandidateScore score(Candidate candidate,
+                                                LegitimacyStanding standing,
+                                                Map<UUID, Long> reputation) {
+        UUID memberId = candidate.getMember().getId();
+        return new LeaderElection.CandidateScore(
+                memberId,
+                candidate.getMember().getDisplayName(),
+                standing.supportersOf(memberId),
+                reputation.getOrDefault(memberId, 0L),
+                candidate.getMember().getJoinedAt());
     }
 
     /**
      * Пересобирает ответ и заодно применяет правила мандата.
      */
-    private LegitimacyBoardResponse refresh(Proposal proposal, User viewer) {
-        reconcile(proposal);
-        return boardResponse(proposal, viewer);
+    private LegitimacyBoardResponse refresh(Proposal proposal, Task task, User viewer) {
+        if (task != null) {
+            reconcile(task);
+        }
+        return boardResponse(proposal, task, viewer);
     }
 
-    private LegitimacyBoardResponse boardResponse(Proposal proposal, User viewer) {
+    private LegitimacyBoardResponse boardResponse(Proposal proposal, Task task, User viewer) {
         LegitimacyStanding standing = standing(proposal);
-        List<Candidate> candidates = candidateRepository.findAllForProposal(proposal);
+        List<UUID> ids;
+        long total;
+        List<CandidateResponse> responses;
 
-        List<UUID> ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
-        Map<UUID, Long> reputation = reputationService.reputationOf(ids);
-
-        List<CandidateResponse> responses = new ArrayList<>(candidates.stream()
-                .map(candidate -> new CandidateResponse(
-                        candidate.getMember().getId(),
-                        candidate.getMember().getDisplayName(),
-                        standing.supportersOf(candidate.getMember().getId()),
-                        reputation.getOrDefault(candidate.getMember().getId(), 0L),
-                        candidate.getPrice(),
-                        Objects.equals(candidate.getMember().getId(), viewer.getId())))
-                .toList());
+        if (task == null) {
+            // Обсуждение: кандидатов ещё нет среди задач, они в candidacy.
+            List<Candidacy> candidacies = candidacyRepository.findAllForProposal(proposal);
+            ids = candidacies.stream().map(candidacy -> candidacy.getMember().getId()).toList();
+            Map<UUID, Long> reputation = reputationService.reputationOf(ids);
+            responses = new ArrayList<>(candidacies.stream()
+                    .map(candidacy -> new CandidateResponse(
+                            candidacy.getMember().getId(),
+                            candidacy.getMember().getDisplayName(),
+                            standing.supportersOf(candidacy.getMember().getId()),
+                            reputation.getOrDefault(candidacy.getMember().getId(), 0L),
+                            candidacy.getPrice(),
+                            Objects.equals(candidacy.getMember().getId(), viewer.getId())))
+                    .toList());
+        } else {
+            List<Candidate> candidates = candidateRepository.findAllForTask(task);
+            ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
+            Map<UUID, Long> reputation = reputationService.reputationOf(ids);
+            responses = new ArrayList<>(candidates.stream()
+                    .map(candidate -> new CandidateResponse(
+                            candidate.getMember().getId(),
+                            candidate.getMember().getDisplayName(),
+                            standing.supportersOf(candidate.getMember().getId()),
+                            reputation.getOrDefault(candidate.getMember().getId(), 0L),
+                            candidate.getPrice(),
+                            Objects.equals(candidate.getMember().getId(), viewer.getId())))
+                    .toList());
+        }
 
         // Порядок задаёт домен, а не SQL: тай-брейкеры — правило сообщества
         // ({@code BR-LEADER-4}), и клиент показывает список как есть.
@@ -425,12 +573,15 @@ public class LegitimacyService {
                 .thenComparing(Comparator.comparingLong(CandidateResponse::reputation).reversed())
                 .thenComparing(CandidateResponse::displayName));
 
-        LeaderResponse leader = mandateRepository.findActive(proposal)
-                .map(mandate -> leaderResponse(mandate, standing))
-                .orElseGet(() -> lastEndedMandate(proposal));
+        LeaderResponse leader = task == null
+                ? null
+                : mandateRepository.findActive(task)
+                        .map(mandate -> leaderResponse(mandate, standing, task))
+                        .orElseGet(() -> lastEndedMandate(task, standing));
 
         return new LegitimacyBoardResponse(
                 proposal.getId(),
+                task == null ? null : task.getId(),
                 responses,
                 leader,
                 standing.recipientOf(viewer.getId()),
@@ -442,32 +593,40 @@ public class LegitimacyService {
      * Завершённый мандат — чтобы клиент мог объяснить, что лидер был и почему
      * его больше нет ({@code BR-LEADER-6}).
      */
-    private LeaderResponse lastEndedMandate(Proposal proposal) {
-        List<LeaderMandate> history = mandateRepository.findAllForProposal(proposal);
+    private LeaderResponse lastEndedMandate(Task task, LegitimacyStanding standing) {
+        List<LeaderMandate> history = mandateRepository.findAllForTask(task);
         if (history.isEmpty()) {
             return null;
         }
         LeaderMandate last = history.get(history.size() - 1);
-        return leaderResponse(last, standing(proposal));
+        return leaderResponse(last, standing, task);
     }
 
-    private LeaderResponse leaderResponse(LeaderMandate mandate, LegitimacyStanding standing) {
+    private LeaderResponse leaderResponse(LeaderMandate mandate, LegitimacyStanding standing,
+                                          Task task) {
         long support = standing.supportersOf(mandate.getLeader().getId());
-        // BR-LIFE-6: бюджет задачи — цена действующего лидера. У завершённого
-        // мандата его уже нет (при переголосовании бюджет сброшен), поэтому
-        // показываем ноль: «за сколько он работал» — вопрос истории мандата,
-        // а не текущего счёта задачи.
-        Long budget = mandate.getProposal().getTaskBudget();
+        Long budget = mandate.isActive() ? task.getTaskBudget() : null;
         return new LeaderResponse(
                 mandate.getLeader().getId(),
                 mandate.getLeader().getDisplayName(),
                 support,
                 mandate.getInitialSupport(),
-                mandate.requiredSupport(thresholds.legitimacyRetainRatio()),
                 budget == null ? 0 : budget,
                 mandate.getStartedAt(),
                 mandate.isActive(),
                 mandate.getEndReason());
+    }
+
+    private DelegationResponse delegation(UUID taskId, UUID proposalId, Proposal proposal,
+                                          Map<UUID, UUID> recipients,
+                                          Map<UUID, String> names) {
+        UUID recipientId = recipients.get(proposal.getId());
+        return new DelegationResponse(
+                taskId,
+                proposalId,
+                proposal.getTitle(),
+                recipientId,
+                recipientId == null ? null : names.get(recipientId));
     }
 
     private Map<UUID, String> namesOf(Set<UUID> memberIds) {
@@ -501,10 +660,17 @@ public class LegitimacyService {
     }
 
     private Proposal loadProposal(User member, UUID proposalId) {
-        Objects.requireNonNull(proposalId, "задача обязательна");
+        Objects.requireNonNull(proposalId, "предложение обязательно");
         return proposalRepository.findById(proposalId)
                 .filter(proposal -> Objects.equals(proposal.getCommunity(), member.getCommunity()))
                 .orElseThrow(() -> new ProposalNotFoundException(proposalId));
+    }
+
+    private Task loadTask(User member, UUID taskId) {
+        Objects.requireNonNull(taskId, "задача обязательна");
+        return taskRepository.findById(taskId)
+                .filter(task -> Objects.equals(task.getCommunity(), member.getCommunity()))
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
     }
 
     private User loadActiveMember(UUID userId) {

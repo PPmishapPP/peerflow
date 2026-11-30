@@ -87,35 +87,32 @@ public class EventPublisher {
     }
 
     /**
-     * Публикует событие задачи.
+     * Публикует событие предложения: обсуждение и голосование «делаем / не
+     * делаем» ({@code BR-DISC-1}, {@code BR-VOTE-4}).
      *
      * @param community  чьё сообщество
      * @param type       что произошло
-     * @param proposalId задача
+     * @param proposalId предложение
      */
-    public void publish(Community community, EventType type, UUID proposalId) {
-        List<SseEmitter> list = subscriptions.get(community.getId());
-        if (list == null || list.isEmpty()) {
-            // Никто не слушает — событие и не нужно: остальные получат данные
-            // обычным запросом при открытии экрана.
-            return;
-        }
-        ProposalEvent event = new ProposalEvent(type, proposalId, clock.instant().toString());
-        for (SseEmitter emitter : list) {
-            try {
-                emitter.send(SseEmitter.event()
-                        .name(type.name())
-                        .data(event));
-            } catch (IOException | IllegalStateException e) {
-                // Подписчик ушёл: убираем его и продолжаем рассылку остальным.
-                log.debug("подписчик отключился: {}", e.getMessage());
-                remove(community.getId(), emitter);
-            }
-        }
+    public void publishForProposal(Community community, EventType type, UUID proposalId) {
+        send(community, type, null, proposalId);
     }
 
     /**
-     * Публикует событие после фиксации транзакции.
+     * Публикует событие задачи: новый отчёт и закрытие ({@code BR-LIFE-7},
+     * {@code BR-LIFE-9}).
+     *
+     * @param community чьё сообщество
+     * @param type      что произошло
+     * @param taskId    задача
+     */
+    public void publishForTask(Community community, EventType type, UUID taskId) {
+        send(community, type, taskId, null);
+    }
+
+    /**
+     * Публикует событие предложения после фиксации транзакции
+     * ({@code BR-DISC-1}, {@code BR-VOTE-4}).
      *
      * <p>Событие — это приглашение перезапросить экран. Отправив его до
      * коммита, мы бы предложили клиенту прочитать данные, которых ещё нет:
@@ -127,21 +124,59 @@ public class EventPublisher {
      *
      * @param community  чьё сообщество
      * @param type       что произошло
-     * @param proposalId задача
+     * @param proposalId предложение
      */
     public void publishAfterCommit(Community community, EventType type, UUID proposalId) {
+        afterCommit(() -> publishForProposal(community, type, proposalId));
+    }
+
+    /**
+     * Публикует событие задачи после фиксации транзакции
+     * ({@code BR-LIFE-7}, {@code BR-LIFE-9}).
+     *
+     * @param community чьё сообщество
+     * @param type      что произошло
+     * @param taskId    задача
+     */
+    public void publishTaskAfterCommit(Community community, EventType type, UUID taskId) {
+        afterCommit(() -> publishForTask(community, type, taskId));
+    }
+
+    private void afterCommit(Runnable publication) {
         if (TransactionSynchronizationManager.isSynchronizationActive()
                 && TransactionSynchronizationManager.isActualTransactionActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                     new TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            publish(community, type, proposalId);
+                            publication.run();
                         }
                     });
             return;
         }
-        publish(community, type, proposalId);
+        publication.run();
+    }
+
+    private void send(Community community, EventType type, UUID taskId, UUID proposalId) {
+        List<SseEmitter> list = subscriptions.get(community.getId());
+        if (list == null || list.isEmpty()) {
+            // Никто не слушает — событие и не нужно: остальные получат данные
+            // обычным запросом при открытии экрана.
+            return;
+        }
+        ProposalEvent event =
+                new ProposalEvent(type, taskId, proposalId, clock.instant().toString());
+        for (SseEmitter emitter : list) {
+            try {
+                emitter.send(SseEmitter.event()
+                        .name(type.name())
+                        .data(event));
+            } catch (IOException | IllegalStateException e) {
+                // Подписчик ушёл: убираем его и продолжаем рассылку остальным.
+                log.debug("подписчик отключился: {}", e.getMessage());
+                remove(community.getId(), emitter);
+            }
+        }
     }
 
     /**

@@ -7,30 +7,28 @@ import ru.peerflow.legitimacy.domain.MandateEndReason;
 
 /**
  * Лидер задачи и состояние его мандата ({@code BR-LEGIT-4},
- * {@code BR-LEADER-5}, {@code BR-LEADER-6}).
+ * {@code BR-LEADER-6}, {@code BR-LEADER-10}).
  *
- * <p>Порог удержания отдаётся числом, а не только флагом «под угрозой»:
- * человеку нужна шкала («осталось 8 из 10»), а не бинарный цвет. Считать её на
- * клиенте из процентов значило бы повторить правило в другом месте.
+ * <p>Порога удержания больше нет: мандат кончается, когда поддержка падает до
+ * нуля ({@code BR-LEADER-10}), а не когда она опускается ниже доли от исходной.
+ * Поэтому {@code initialSupport} остаётся только как история выборов — по нему
+ * клиент показывает, с чего лидер начинал.
  *
- * @param memberId        аккаунт лидера
- * @param displayName     имя для человека
- * @param support         сколько легитимности у него сейчас
- * @param initialSupport  сколько было при выборах
- * @param requiredSupport сколько нужно, чтобы удержать мандат
- *                          ({@code BR-LEADER-5})
- * @param taskBudget      бюджет, за который он работает
- *                          ({@code BR-LIFE-6})
- * @param startedAt       когда мандат выдан
- * @param active          действует ли мандат
- * @param endReason       почему завершён; {@code null} — действует
+ * @param memberId       аккаунт лидера
+ * @param displayName    имя для человека
+ * @param support        сколько легитимности у него сейчас
+ * @param initialSupport сколько было при выборах
+ * @param taskBudget     бюджет, за который он работает ({@code BR-BUDGET-7});
+ *                       {@code 0}, если мандат уже не действует
+ * @param startedAt      когда мандат выдан
+ * @param active         действует ли мандат
+ * @param endReason      почему завершён; {@code null} — действует
  */
 public record LeaderResponse(
         UUID memberId,
         String displayName,
         long support,
         long initialSupport,
-        long requiredSupport,
         long taskBudget,
         Instant startedAt,
         boolean active,

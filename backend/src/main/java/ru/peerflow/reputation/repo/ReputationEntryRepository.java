@@ -8,8 +8,8 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
-import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.reputation.domain.ReputationEntry;
+import ru.peerflow.task.domain.Task;
 
 /**
  * Доступ к журналу репутации ({@code BR-REP-1}, {@code BR-REP-4}).
@@ -51,10 +51,10 @@ public interface ReputationEntryRepository extends JpaRepository<ReputationEntry
     /**
      * Начисление за конкретную задачу.
      *
-     * @param proposal задача
+     * @param task задача
      * @return запись, если задачу уже закрывали
      */
-    Optional<ReputationEntry> findByProposal(Proposal proposal);
+    Optional<ReputationEntry> findByTask(Task task);
 
     /**
      * Сколько начислено за задачу ({@code BR-REP-1}).
@@ -63,13 +63,13 @@ public interface ReputationEntryRepository extends JpaRepository<ReputationEntry
      * обеспечивает уникальный индекс, но чтение не должно зависеть от того,
      * что индекс не нарушен.
      *
-     * @param proposal задача
+     * @param task задача
      * @return очки; {@code 0}, если задача не закрыта
      */
     @Query("""
             select coalesce(sum(entry.points), 0)
             from ReputationEntry entry
-            where entry.proposal = :proposal
+            where entry.task = :task
             """)
-    long sumForProposal(Proposal proposal);
+    long sumForTask(Task task);
 }

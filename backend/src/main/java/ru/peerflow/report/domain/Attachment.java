@@ -15,26 +15,22 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.User;
-import ru.peerflow.proposal.domain.Proposal;
 
 /**
- * Файл отчёта лидера ({@code BR-LIFE-7}, {@code BR-BUDGET-5}).
+ * Файл, приложенный к отчёту ({@code BR-LIFE-7}).
  *
- * <p>Отчёт — это файл или написанное сообщение, отдельного формата нет. Текст
- * живёт в обычном сообщении под задачей ({@code BR-DISC-1}), поэтому файл —
- * самостоятельная запись о том, что лидер приложил, а не часть агрегата
- * сообщения. Так «отчёт с текстом» и «отчёт с файлом» устроены одинаково.
+ * <p>Файл принадлежит отчёту, а не задаче: файл без отчёта — это файл
+ * «непонятно к чему», и текст отчёта не смог бы его описать. Поэтому
+ * {@code report_id} обязателен, а отдельного «файла задачи» нет.
  *
- * <p>В базе хранится только описание файла; сам файл лежит на диске сервера
- * под {@code peerflow.storage.root}. Путь относительный, поэтому каталог можно
- * перенести, не меняя строки в базе.
- *
- * <p>Размер и тип фиксируются здесь, а не вычисляются при каждом запросе:
- * файл на диске могли заменить, а сообществу важно то, что лидер отправил.
+ * <p>В БД хранится только путь внутри каталога вложений: каталог можно
+ * перенести, не меняя схему. Имя файла — то, что дал человек; оно нужно для
+ * скачивания и не является путём.
  */
 @Entity
 @Table(name = "attachment")
@@ -47,29 +43,32 @@ public class Attachment {
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "proposal_id", nullable = false, updatable = false)
-    private Proposal proposal;
+    @JoinColumn(name = "report_id", nullable = false, updatable = false)
+    private Report report;
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "author_id", nullable = false, updatable = false)
     private User author;
 
-    /** Путь относительно корня вложений, например {@code reports/<uuid>.pdf}. */
+    /** Относительный путь внутри каталога вложений. */
     @NotBlank
-    @Column(name = "path", nullable = false, updatable = false, length = 255)
+    @Size(max = 255)
+    @Column(name = "path", nullable = false, length = 255)
     private String path;
 
-    /** Имя, которое файлу дал человек: его и видно в списке отчётов. */
+    /** Имя, которое файлу дал человек. */
     @NotBlank
-    @Column(name = "file_name", nullable = false, updatable = false, length = 255)
+    @Size(max = 255)
+    @Column(name = "file_name", nullable = false, length = 255)
     private String fileName;
 
     @NotBlank
-    @Column(name = "content_type", nullable = false, updatable = false, length = 128)
+    @Size(max = 100)
+    @Column(name = "content_type", nullable = false, length = 100)
     private String contentType;
 
-    @Column(name = "size_bytes", nullable = false, updatable = false)
+    @Column(name = "size_bytes", nullable = false)
     private long sizeBytes;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -78,9 +77,9 @@ public class Attachment {
     protected Attachment() {
     }
 
-    private Attachment(Proposal proposal, User author, String path, String fileName,
+    private Attachment(Report report, User author, String path, String fileName,
                        String contentType, long sizeBytes, Instant now) {
-        this.proposal = proposal;
+        this.report = report;
         this.author = author;
         this.path = path;
         this.fileName = fileName;
@@ -90,22 +89,22 @@ public class Attachment {
     }
 
     /**
-     * Прикрепляет сохранённый файл к задаче ({@code BR-LIFE-7}).
+     * Прикладывает файл к отчёту ({@code BR-LIFE-7}).
      *
-     * @param proposal    задача
-     * @param author      кто приложил
-     * @param path        путь относительно корня вложений
-     * @param fileName    исходное имя файла
+     * @param report      отчёт
+     * @param author      автор файла
+     * @param path        путь, возвращённый хранилищем
+     * @param fileName    имя, которое дал человек
      * @param contentType тип содержимого
      * @param sizeBytes   размер в байтах; должен быть больше нуля
      * @param now         момент загрузки
      * @return описание вложения
      * @throws IllegalArgumentException если файл пуст или путь пустой
      */
-    public static Attachment attach(Proposal proposal, User author, String path,
+    public static Attachment attach(Report report, User author, String path,
                                     String fileName, String contentType,
                                     long sizeBytes, Instant now) {
-        Objects.requireNonNull(proposal, "задача обязательна");
+        Objects.requireNonNull(report, "отчёт обязателен");
         Objects.requireNonNull(author, "автор обязателен");
         Objects.requireNonNull(now, "момент загрузки обязателен");
         if (path == null || path.isBlank()) {
@@ -118,7 +117,7 @@ public class Attachment {
             throw new IllegalArgumentException("пустой файл приложить нельзя");
         }
         return new Attachment(
-                proposal,
+                report,
                 author,
                 path,
                 fileName.length() > 255 ? fileName.substring(fileName.length() - 255) : fileName,
@@ -133,8 +132,8 @@ public class Attachment {
         return id;
     }
 
-    public Proposal getProposal() {
-        return proposal;
+    public Report getReport() {
+        return report;
     }
 
     public User getAuthor() {

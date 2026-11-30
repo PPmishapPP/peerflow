@@ -30,6 +30,8 @@ import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.service.TaskSort;
+import ru.peerflow.task.web.dto.TaskResponse;
 
 /**
  * Голосование «делаем / не делаем» ({@code BR-VOTE-2}, {@code BR-VOTE-4},
@@ -171,7 +173,7 @@ class DecisionVoteTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Досрочное закрытие: 30% членов и перевес 2:1 переводит в работу (BR-LIFE-4, BR-VOTE-11)")
+    @DisplayName("Досрочное закрытие: 30% членов и перевес 2:1 принимает предложение (BR-LIFE-4, BR-VOTE-11)")
     void acceptingProposalMovesToWork() {
         ProposalResponse proposal = create(anna, "Закупить воду", 2000);
 
@@ -183,7 +185,7 @@ class DecisionVoteTest extends PostgresTestBase {
         assertThat(after.votesFor()).isEqualTo(3);
         assertThat(after.stage())
                 .as("30% участия и явный перевес — решение принимается досрочно")
-                .isEqualTo(ProposalStage.IN_WORK);
+                .isEqualTo(ProposalStage.ACCEPTED);
         assertThat(after.decidedAt()).isNotNull();
         assertThat(after.votingClosed()).isTrue();
     }
@@ -226,7 +228,7 @@ class DecisionVoteTest extends PostgresTestBase {
 
         assertThat(after.stage())
                 .as("один голос «за» при десяти членах — решение принято по сроку")
-                .isEqualTo(ProposalStage.IN_WORK);
+                .isEqualTo(ProposalStage.ACCEPTED);
         assertThat(after.votesFor()).isEqualTo(1);
     }
 
@@ -273,11 +275,11 @@ class DecisionVoteTest extends PostgresTestBase {
         MOVABLE.advance(Duration.ofHours(49));
 
         assertThat(proposalService.list(anna.getId(),
-                ru.peerflow.proposal.service.ProposalSort.NEW).inWork())
-                .extracting(ProposalResponse::id)
+                ru.peerflow.proposal.service.ProposalSort.NEW, TaskSort.PRICE).tasks())
+                .extracting(TaskResponse::proposalId)
                 .contains(proposal.id());
         assertThat(proposalService.list(anna.getId(),
-                ru.peerflow.proposal.service.ProposalSort.NEW).discussing())
+                ru.peerflow.proposal.service.ProposalSort.NEW, TaskSort.PRICE).proposals())
                 .isEmpty();
     }
 

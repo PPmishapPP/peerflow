@@ -30,20 +30,28 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
 import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
 import ru.peerflow.proposal.repo.ProposalRepository;
+import ru.peerflow.report.repo.AttachmentRepository;
+import ru.peerflow.report.repo.BudgetExpenseRepository;
+import ru.peerflow.report.repo.ReportCommentRepository;
+import ru.peerflow.report.repo.ReportRepository;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.repo.ClosureVoteRepository;
+import ru.peerflow.task.repo.TaskRepository;
 
 /**
  * Сквозные тесты легитимности через HTTP ({@code BR-LEGIT-2}–{@code BR-LEGIT-5},
- * {@code BR-LEADER-1}, {@code BR-PRIV-1}).
+ * {@code BR-LEADER-1}, {@code BR-LEADER-9}, {@code BR-PRIV-1}).
  *
  * <p>Проверяется то, что видит клиент: коды ответа, форма тела и закрытость
- * точек. Выбор лидера и порог удержания здесь не дублируются — они проверены в
- * {@link LeaderElectionTest} на домене, где это дешевле и точнее.
+ * точек. До решения «делаем» доверие живёт у предложения, после — у задачи
+ * ({@code BR-LEGIT-2}); поэтому проверяются оба адреса. Выбор лидера и обгон
+ * здесь не дублируются — они проверены в {@link LeaderElectionTest} на домене.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -68,7 +76,13 @@ class LegitimacyControllerTest extends PostgresTestBase {
     private ProposalRepository proposalRepository;
 
     @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired
     private LegitimacyEventRepository eventRepository;
+
+    @Autowired
+    private CandidacyRepository candidacyRepository;
 
     @Autowired
     private CandidateRepository candidateRepository;
@@ -78,6 +92,21 @@ class LegitimacyControllerTest extends PostgresTestBase {
 
     @Autowired
     private ReputationEntryRepository reputationRepository;
+
+    @Autowired
+    private ClosureVoteRepository closureVoteRepository;
+
+    @Autowired
+    private ReportRepository reportRepository;
+
+    @Autowired
+    private ReportCommentRepository reportCommentRepository;
+
+    @Autowired
+    private AttachmentRepository attachmentRepository;
+
+    @Autowired
+    private BudgetExpenseRepository expenseRepository;
 
     private Community community;
     private User anna;
@@ -99,8 +128,8 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Доска легитимности: пустые кандидаты и нулевая передача (BR-LEGIT-2)")
-    void emptyBoard() throws Exception {
+    @DisplayName("Доска предложения: пустые кандидаты и нулевая передача (BR-LEGIT-2)")
+    void emptyProposalBoard() throws Exception {
         JsonNode board = json(mockMvc.perform(get("/api/proposals/{id}/legitimacy", proposalId)
                         .header("Authorization", bearer(anna)))
                 .andExpect(status().isOk())
@@ -112,11 +141,14 @@ class LegitimacyControllerTest extends PostgresTestBase {
         assertThat(board.path("members").asLong()).isEqualTo(2);
         assertThat(board.path("leader").isNull()).isTrue();
         assertThat(board.path("myDelegation").isNull()).isTrue();
+        assertThat(board.path("taskId").isNull())
+                .as("до решения задачи нет")
+                .isTrue();
     }
 
     @Test
-    @DisplayName("Выдвижение: 201 и кандидат в ответе (BR-LEADER-1)")
-    void nominateAddsCandidate() throws Exception {
+    @DisplayName("Выдвижение по предложению: 201 и кандидат в ответе (BR-LEADER-1)")
+    void nominateByProposalAddsCandidacy() throws Exception {
         JsonNode board = json(mockMvc.perform(
                         post("/api/proposals/{id}/legitimacy/candidates", proposalId)
                                 .header("Authorization", bearer(boris))
@@ -156,8 +188,8 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Передача легитимности: 200 и myDelegation в ответе (BR-LEGIT-2)")
-    void delegateSetsMyDelegation() throws Exception {
+    @DisplayName("Передача легитимности по предложению: 200 и myDelegation (BR-LEGIT-2)")
+    void delegateByProposalSetsMyDelegation() throws Exception {
         nominate(boris);
 
         JsonNode board = json(mockMvc.perform(
@@ -174,8 +206,8 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Отзыв легитимности: 200 и пустая передача (BR-LEGIT-5)")
-    void revokeClearsDelegation() throws Exception {
+    @DisplayName("Отзыв легитимности по предложению: 200 и пустая передача (BR-LEGIT-5)")
+    void revokeByProposalClearsDelegation() throws Exception {
         nominate(boris);
         delegate(anna, boris);
 
@@ -201,8 +233,74 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("После решения доверие идёт по задаче (BR-LEGIT-2, BR-LEADER-9)")
+    void afterDecisionLegitimacyMovesToTask() throws Exception {
+        nominate(boris);
+        acceptProposal();
+
+        UUID taskId = taskId();
+        JsonNode board = json(mockMvc.perform(get("/api/tasks/{id}/legitimacy", taskId)
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        assertThat(board.path("taskId").asText()).isEqualTo(taskId.toString());
+        assertThat(board.path("proposalId").asText()).isEqualTo(proposalId.toString());
+        assertThat(board.path("candidates")).hasSize(1);
+        assertThat(board.path("candidates").get(0).path("memberId").asText())
+                .isEqualTo(boris.getId().toString());
+    }
+
+    @Test
+    @DisplayName("Передача легитимности по задаче: 200 и myDelegation (BR-LEGIT-2)")
+    void delegateByTaskSetsMyDelegation() throws Exception {
+        nominate(boris);
+        acceptProposal();
+        UUID taskId = taskId();
+
+        JsonNode board = json(mockMvc.perform(
+                        post("/api/tasks/{id}/legitimacy/{candidate}", taskId, boris.getId())
+                                .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        assertThat(board.path("myDelegation").asText()).isEqualTo(boris.getId().toString());
+        assertThat(board.path("leader").path("memberId").asText())
+                .as("обогнавший получает мандат по задаче")
+                .isEqualTo(boris.getId().toString());
+    }
+
+    @Test
+    @DisplayName("Выдвижение по задаче: 201 и кандидат в ответе (BR-LEADER-1)")
+    void nominateByTaskAddsCandidate() throws Exception {
+        nominate(boris);
+        acceptProposal();
+        UUID taskId = taskId();
+
+        JsonNode board = json(mockMvc.perform(
+                        post("/api/tasks/{id}/legitimacy/candidates", taskId)
+                                .header("Authorization", bearer(anna))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"price\": 7000}"))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse());
+
+        assertThat(board.path("candidates"))
+                .extracting(candidate -> candidate.path("memberId").asText())
+                .contains(anna.getId().toString());
+        assertThat(board.path("candidates").findValuesAsText("price"))
+                .contains("7000");
+    }
+
+    @Test
     @DisplayName("Чужое сообщество не видно: 404 (BR-PRIV-1)")
     void otherCommunityIsHidden() throws Exception {
+        nominate(boris);
+        acceptProposal();
+        UUID taskId = taskId();
         Community other = communityRepository.save(Community.create("Другой"));
         User stranger = User.register("stranger", "hash", "Чужой");
         stranger.join(other);
@@ -211,9 +309,10 @@ class LegitimacyControllerTest extends PostgresTestBase {
         mockMvc.perform(get("/api/proposals/{id}/legitimacy", proposalId)
                         .header("Authorization", bearer(stranger)))
                 .andExpect(status().isNotFound());
-
-        mockMvc.perform(post("/api/proposals/{id}/legitimacy/{candidate}",
-                        proposalId, boris.getId())
+        mockMvc.perform(get("/api/tasks/{id}/legitimacy", taskId)
+                        .header("Authorization", bearer(stranger)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/tasks/{id}/legitimacy/{candidate}", taskId, boris.getId())
                         .header("Authorization", bearer(stranger)))
                 .andExpect(status().isNotFound());
     }
@@ -241,13 +340,13 @@ class LegitimacyControllerTest extends PostgresTestBase {
         assertThat(profile.path("delegations")).hasSize(1);
         JsonNode row = profile.path("delegations").get(0);
         assertThat(row.path("proposalId").asText()).isEqualTo(proposalId.toString());
-        assertThat(row.path("proposalTitle").asText()).isEqualTo("Аренда помещения");
-        assertThat(row.path("candidateId").asText()).isEqualTo(boris.getId().toString());
-        assertThat(row.path("candidateName").asText()).isEqualTo("Борис");
+        assertThat(row.path("title").asText()).isEqualTo("Аренда помещения");
+        assertThat(row.path("recipientId").asText()).isEqualTo(boris.getId().toString());
+        assertThat(row.path("recipientName").asText()).isEqualTo("Борис");
     }
 
     @Test
-    @DisplayName("Профиль: задача без переданной легитимности тоже видна (BR-LEGIT-5)")
+    @DisplayName("Профиль: предложение без переданной легитимности тоже видно (BR-LEGIT-5)")
     void myLegitimacyShowsProposalsWithOwnLegitimacy() throws Exception {
         JsonNode profile = json(mockMvc.perform(get("/api/me/legitimacy")
                         .header("Authorization", bearer(anna)))
@@ -258,10 +357,30 @@ class LegitimacyControllerTest extends PostgresTestBase {
         assertThat(profile.path("delegations")).hasSize(1);
         JsonNode row = profile.path("delegations").get(0);
         assertThat(row.path("proposalId").asText()).isEqualTo(proposalId.toString());
-        assertThat(row.path("candidateId").isNull())
+        assertThat(row.path("recipientId").isNull())
                 .as("доверие у себя — это состояние, а не отсутствие строки")
                 .isTrue();
-        assertThat(row.path("candidateName").isNull()).isTrue();
+        assertThat(row.path("recipientName").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Профиль: строка задачи отличается от строки предложения (BR-LEGIT-3)")
+    void myLegitimacySeparatesTaskFromProposal() throws Exception {
+        nominate(boris);
+        acceptProposal();
+
+        JsonNode profile = json(mockMvc.perform(get("/api/me/legitimacy")
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        assertThat(profile.path("delegations")).hasSize(1);
+        JsonNode row = profile.path("delegations").get(0);
+        assertThat(row.path("taskId").asText())
+                .as("после решения работа — задача")
+                .isEqualTo(taskId().toString());
+        assertThat(row.path("proposalId").isNull()).isTrue();
     }
 
     @Test
@@ -284,7 +403,7 @@ class LegitimacyControllerTest extends PostgresTestBase {
         Map<String, String> byProposal = new HashMap<>();
         profile.path("delegations").forEach(row -> byProposal.put(
                 row.path("proposalId").asText(),
-                row.path("candidateId").isNull() ? "" : row.path("candidateId").asText()));
+                row.path("recipientId").isNull() ? "" : row.path("recipientId").asText()));
         assertThat(byProposal.get(proposalId.toString())).isEqualTo(boris.getId().toString());
         assertThat(byProposal.get(otherProposal.toString()))
                 .as("по другой задаче доверие осталось у себя")
@@ -326,6 +445,27 @@ class LegitimacyControllerTest extends PostgresTestBase {
                 .andExpect(status().isOk());
     }
 
+    /**
+     * Проводит предложение в работу двумя голосами «за» из двух: в сообществе
+     * из двух человек досрочка наступает на обоих.
+     */
+    private void acceptProposal() throws Exception {
+        mockMvc.perform(post("/api/proposals/{id}/votes", proposalId)
+                        .header("Authorization", bearer(anna))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"inFavor\": true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/proposals/{id}/votes", proposalId)
+                        .header("Authorization", bearer(boris))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"inFavor\": true}"))
+                .andExpect(status().isOk());
+    }
+
+    private UUID taskId() {
+        return taskRepository.findByProposalId(proposalId).orElseThrow().getId();
+    }
+
     private UUID createProposal() throws Exception {
         MockHttpServletResponse response = mockMvc.perform(post("/api/proposals")
                         .header("Authorization", bearer(anna))
@@ -354,10 +494,17 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     private void cleanDatabase() {
+        expenseRepository.deleteAll();
+        attachmentRepository.deleteAll();
+        reportCommentRepository.deleteAll();
+        reportRepository.deleteAll();
+        closureVoteRepository.deleteAll();
         reputationRepository.deleteAll();
         mandateRepository.deleteAll();
         candidateRepository.deleteAll();
+        candidacyRepository.deleteAll();
         eventRepository.deleteAll();
+        taskRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();

@@ -200,8 +200,8 @@ class LegitimacyServiceTest extends PostgresTestBase {
         legitimacyService.delegate(anna.getId(), proposalId, boris.getId());
         legitimacyService.delegate(anna.getId(), otherProposalId, veronika.getId());
 
-        LegitimacyStanding first = legitimacyService.standing(anna.getId(), proposalId);
-        LegitimacyStanding second = legitimacyService.standing(anna.getId(), otherProposalId);
+        LegitimacyStanding first = standing(proposalId);
+        LegitimacyStanding second = standing(otherProposalId);
 
         assertThat(first.recipientOf(anna.getId())).isEqualTo(boris.getId());
         assertThat(second.recipientOf(anna.getId())).isEqualTo(veronika.getId());
@@ -220,8 +220,8 @@ class LegitimacyServiceTest extends PostgresTestBase {
 
         legitimacyService.revoke(anna.getId(), proposalId);
 
-        assertThat(legitimacyService.standing(anna.getId(), proposalId).totalDelegated()).isZero();
-        assertThat(legitimacyService.standing(anna.getId(), otherProposalId)
+        assertThat(standing(proposalId).totalDelegated()).isZero();
+        assertThat(standing(otherProposalId)
                 .recipientOf(anna.getId())).isEqualTo(veronika.getId());
     }
 
@@ -293,8 +293,12 @@ class LegitimacyServiceTest extends PostgresTestBase {
 
     /** Текущее состояние по задаче, без побочных эффектов выбора лидера. */
     private LegitimacyStanding standing() {
+        return standing(proposalId);
+    }
+
+    private LegitimacyStanding standing(UUID proposalIdLocal) {
         return legitimacyService.standing(
-                proposalRepository.findById(proposalId).orElseThrow());
+                proposalRepository.findById(proposalIdLocal).orElseThrow());
     }
 
     private User member(String login, String displayName) {

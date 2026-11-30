@@ -28,8 +28,19 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
+import ru.peerflow.legitimacy.repo.CandidateRepository;
+import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
+import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
 import ru.peerflow.proposal.repo.ProposalRepository;
+import ru.peerflow.report.repo.AttachmentRepository;
+import ru.peerflow.report.repo.BudgetExpenseRepository;
+import ru.peerflow.report.repo.ReportCommentRepository;
+import ru.peerflow.report.repo.ReportRepository;
+import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.repo.ClosureVoteRepository;
+import ru.peerflow.task.repo.TaskRepository;
 
 /**
  * Сквозные тесты предложений через HTTP.
@@ -62,6 +73,39 @@ class ProposalControllerTest extends PostgresTestBase {
 
     @Autowired
     private ProposalRepository proposalRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired
+    private ClosureVoteRepository closureVoteRepository;
+
+    @Autowired
+    private LegitimacyEventRepository eventRepository;
+
+    @Autowired
+    private CandidacyRepository candidacyRepository;
+
+    @Autowired
+    private CandidateRepository candidateRepository;
+
+    @Autowired
+    private LeaderMandateRepository mandateRepository;
+
+    @Autowired
+    private ReputationEntryRepository reputationRepository;
+
+    @Autowired
+    private ReportRepository reportRepository;
+
+    @Autowired
+    private ReportCommentRepository reportCommentRepository;
+
+    @Autowired
+    private AttachmentRepository attachmentRepository;
+
+    @Autowired
+    private BudgetExpenseRepository expenseRepository;
 
     private Community community;
 
@@ -154,8 +198,29 @@ class ProposalControllerTest extends PostgresTestBase {
 
         JsonNode list = list(members.get(0), null);
 
-        assertThat(ids(list.path("inWork"))).containsExactly(inWork);
-        assertThat(ids(list.path("discussing"))).containsExactly(discussing);
+        assertThat(proposalIds(list.path("tasks"))).containsExactly(inWork.toString());
+        assertThat(ids(list.path("proposals"))).containsExactly(discussing.toString());
+    }
+
+    @Test
+    @DisplayName("Список: задачи и предложения — разные разделы (BR-RANK-5)")
+    void tasksAndProposalsAreSeparateSections() throws Exception {
+        UUID accepted = UUID.fromString(create(members.get(0), "Дверь", 4500)
+                .path("id").asText());
+        vote(members.get(0), accepted, true);
+        vote(members.get(1), accepted, true);
+        vote(members.get(2), accepted, true);
+
+        JsonNode list = list(members.get(0), null);
+
+        assertThat(list.path("tasks")).hasSize(1);
+        assertThat(list.path("tasks").get(0).path("id").asText())
+                .as("раздел задач отдаёт задачу, а не предложение")
+                .isNotEqualTo(accepted.toString());
+        assertThat(list.path("tasks").get(0).path("proposalId").asText())
+                .isEqualTo(accepted.toString());
+        assertThat(list.path("tasks").get(0).path("stage").asText())
+                .isEqualTo("IN_WORK");
     }
 
     @Test
@@ -166,7 +231,7 @@ class ProposalControllerTest extends PostgresTestBase {
 
         JsonNode list = list(members.get(0), "budget");
 
-        assertThat(titles(list.path("discussing"))).containsExactly("Дорогое", "Дешёвое");
+        assertThat(titles(list.path("proposals"))).containsExactly("Дорогое", "Дешёвое");
     }
 
     @Test
@@ -256,7 +321,7 @@ class ProposalControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Голосование: порог активности переводит предложение в работу (BR-LIFE-4)")
+    @DisplayName("Голосование: порог активности принимает предложение (BR-LIFE-4)")
     void acceptingProposalThroughApi() throws Exception {
         UUID proposalId = UUID.fromString(create(members.get(0), "Вода", 2000)
                 .path("id").asText());
@@ -267,8 +332,11 @@ class ProposalControllerTest extends PostgresTestBase {
 
         assertThat(last.path("stage").asText())
                 .as("30% из десяти и перевес 3:0 — решение принято досрочно")
-                .isEqualTo("IN_WORK");
+                .isEqualTo("ACCEPTED");
         assertThat(last.path("votingClosed").asBoolean()).isTrue();
+        assertThat(last.path("taskId").asText())
+                .as("вместе с решением создаётся задача")
+                .isNotBlank();
     }
 
     @Test
@@ -276,7 +344,7 @@ class ProposalControllerTest extends PostgresTestBase {
     void acceptsRelevantSortAndRejectsPopular() throws Exception {
         create(members.get(0), "Вода", 2000);
 
-        assertThat(list(members.get(0), "relevant").path("discussing")).hasSize(1);
+        assertThat(list(members.get(0), "relevant").path("proposals")).hasSize(1);
 
         mockMvc.perform(get("/api/proposals")
                         .param("sort", "popular")
@@ -416,9 +484,15 @@ class ProposalControllerTest extends PostgresTestBase {
         return json(response);
     }
 
-    private List<UUID> ids(JsonNode section) {
-        List<UUID> ids = new ArrayList<>();
-        section.forEach(item -> ids.add(UUID.fromString(item.path("id").asText())));
+    private List<String> ids(JsonNode section) {
+        List<String> ids = new ArrayList<>();
+        section.forEach(item -> ids.add(item.path("id").asText()));
+        return ids;
+    }
+
+    private List<String> proposalIds(JsonNode section) {
+        List<String> ids = new ArrayList<>();
+        section.forEach(item -> ids.add(item.path("proposalId").asText()));
         return ids;
     }
 
@@ -445,6 +519,17 @@ class ProposalControllerTest extends PostgresTestBase {
     }
 
     private void cleanDatabase() {
+        expenseRepository.deleteAll();
+        attachmentRepository.deleteAll();
+        reportCommentRepository.deleteAll();
+        reportRepository.deleteAll();
+        closureVoteRepository.deleteAll();
+        reputationRepository.deleteAll();
+        mandateRepository.deleteAll();
+        candidateRepository.deleteAll();
+        candidacyRepository.deleteAll();
+        eventRepository.deleteAll();
+        taskRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();

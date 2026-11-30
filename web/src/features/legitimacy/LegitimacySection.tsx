@@ -4,30 +4,53 @@ import { useSession } from '../../shared/session/SessionProvider';
 import { Alert, Avatar, Button, ErrorState, Skeleton } from '../../shared/ui/components';
 import { formatMoney, plural } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
-import type { Proposal } from '../../shared/api/types';
+import type { LegitimacyBoard, Proposal, Task } from '../../shared/api/types';
 
 /**
- * Легитимность и лидер задачи (`BR-LEGIT-2`, `BR-LEGIT-5`, `BR-LEADER-3`).
+ * Чему принадлежит легитимность: обсуждению или уже созданной задаче
+ * (`BR-LEGIT-2`).
  *
- * <p>Шкала удержания приходит числами (`support`, `requiredSupport`): клиент
- * рисует по ним полоску и не считает проценты сам, иначе порог «ровно 70%»
- * разъехался бы между клиентами. Передать доверие можно только кандидату;
- * возврат — отдельное действие.
+ * <p>Пока идёт обсуждение, доверие передаётся кандидату по предложению; после
+ * решения — по задаче. Это один и тот же экран, потому что правила одни, а
+ * адрес разный: сервер сам решает, что читать.
  */
-export function LegitimacySection({ proposal }: { proposal: Proposal }) {
+export type LegitimacySubject =
+  | { kind: 'proposal'; proposal: Proposal }
+  | { kind: 'task'; task: Task };
+
+/**
+ * Легитимность и лидер (`BR-LEGIT-2`, `BR-LEGIT-5`, `BR-LEADER-3`,
+ * `BR-LEADER-9`, `BR-LEADER-10`).
+ *
+ * <p>Числа поддержки приходят готовыми: клиент рисует шкалу по ним и не считает
+ * проценты порога сам. Порога удержания больше нет — мандат кончается обгоном
+ * или концом поддержки, и это правило сервера.
+ *
+ * <p>Передать доверие можно только кандидату; возврат — отдельное действие.
+ * Пока лидера нет, задача ждёт поддержанного кандидата и остаётся в работе
+ * (`BR-TASK-4`).
+ */
+export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
   const { api } = useSession();
   const queryClient = useQueryClient();
   const [price, setPrice] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const subjectId = subject.kind === 'proposal' ? subject.proposal.id : subject.task.id;
+  const ceiling =
+    subject.kind === 'proposal' ? subject.proposal.budget : subject.task.ceiling;
+
   const board = useQuery({
-    queryKey: ['legitimacy', proposal.id],
-    queryFn: () => api.legitimacy(proposal.id),
+    queryKey: ['legitimacy', subject.kind, subjectId],
+    queryFn: () =>
+      subject.kind === 'proposal'
+        ? api.legitimacy(subjectId)
+        : api.taskLegitimacy(subjectId),
   });
 
-  const refresh = (updated: unknown) => {
-    queryClient.setQueryData(['legitimacy', proposal.id], updated);
-    queryClient.invalidateQueries({ queryKey: ['proposal', proposal.id] });
+  const refresh = (updated: LegitimacyBoard) => {
+    queryClient.setQueryData(['legitimacy', subject.kind, subjectId], updated);
+    queryClient.invalidateQueries({ queryKey: [subject.kind, subjectId] });
     queryClient.invalidateQueries({ queryKey: ['proposals'] });
     setError(null);
   };
@@ -36,19 +59,28 @@ export function LegitimacySection({ proposal }: { proposal: Proposal }) {
     setError(caught instanceof ApiError ? caught.message : 'Действие не сохранилось.');
 
   const delegate = useMutation({
-    mutationFn: (candidateId: string) => api.delegate(proposal.id, candidateId),
+    mutationFn: (candidateId: string) =>
+      subject.kind === 'proposal'
+        ? api.delegate(subjectId, candidateId)
+        : api.delegateToTask(subjectId, candidateId),
     onSuccess: refresh,
     onError: fail,
   });
 
   const revoke = useMutation({
-    mutationFn: () => api.revokeLegitimacy(proposal.id),
+    mutationFn: () =>
+      subject.kind === 'proposal'
+        ? api.revokeLegitimacy(subjectId)
+        : api.revokeTaskLegitimacy(subjectId),
     onSuccess: refresh,
     onError: fail,
   });
 
   const nominate = useMutation({
-    mutationFn: (amount: number) => api.nominate(proposal.id, amount),
+    mutationFn: (amount: number) =>
+      subject.kind === 'proposal'
+        ? api.nominate(subjectId, amount)
+        : api.nominateForTask(subjectId, amount),
     onSuccess: (updated) => {
       setPrice('');
       refresh(updated);
@@ -83,7 +115,7 @@ export function LegitimacySection({ proposal }: { proposal: Proposal }) {
 
   return (
     <section className="card stack" aria-labelledby="legitimacy-title">
-      <h2 id="legitimacy-title">Легитимность задачи</h2>
+      <h2 id="legitimacy-title">Легитимность</h2>
 
       {error && <Alert tone="error">{error}</Alert>}
 
@@ -94,31 +126,29 @@ export function LegitimacySection({ proposal }: { proposal: Proposal }) {
             <strong>{leader.displayName}</strong>
             <span className="badge badge-accent">лидер</span>
             <span className="spacer" />
-            <span className="small muted">{formatMoney(leader.taskBudget)}</span>
+            {leader.taskBudget > 0 && (
+              <span className="small muted">{formatMoney(leader.taskBudget)}</span>
+            )}
           </div>
           <div
             className="scale"
             role="img"
             aria-label={`Поддержка лидера ${leader.support} из ${leader.initialSupport}`}
           >
-            <div
-              className="scale-fill"
-              data-low={leader.support < leader.requiredSupport ? 'true' : 'false'}
-              style={{ width: `${leaderShare}%` }}
-            />
+            <div className="scale-fill" style={{ width: `${leaderShare}%` }} />
           </div>
           <p className="small muted">
-            Поддержка {leader.support} из {leader.initialSupport} · для удержания мандата нужно
-            не меньше {leader.requiredSupport}. Ниже порога мандат утрачивается, а задача
-            возвращается на обсуждение.
+            Поддержка {leader.support} из {leader.initialSupport}. Мандат кончается, когда
+            лидера обошёл более поддержанный кандидат или поддержка кончилась совсем; задача
+            при этом остаётся в работе.
           </p>
         </div>
       )}
 
       {!leader && (
         <p className="muted small">
-          Лидер ещё не выбран: кандидаты копят переданное доверие. Доверие по этой задаче
-          можно вернуть себе в любой момент.
+          Лидер ещё не выбран: кандидаты копят переданное доверие. Задача остаётся в работе и
+          ждёт поддержанного кандидата.
         </p>
       )}
 
@@ -142,7 +172,12 @@ export function LegitimacySection({ proposal }: { proposal: Proposal }) {
               <span>· репутация {candidate.reputation}</span>
               <span className="spacer" />
               {data.myDelegation === candidate.memberId ? (
-                <Button variant="ghost" small onClick={() => revoke.mutate()} disabled={revoke.isPending}>
+                <Button
+                  variant="ghost"
+                  small
+                  onClick={() => revoke.mutate()}
+                  disabled={revoke.isPending}
+                >
                   Вернуть доверие
                 </Button>
               ) : (
@@ -194,7 +229,7 @@ export function LegitimacySection({ proposal }: { proposal: Proposal }) {
             </Button>
           </div>
           <span className="field-hint">
-            Цена не может превышать потолок {formatMoney(proposal.budget)}.
+            Цена не может превышать потолок {formatMoney(ceiling)}.
           </span>
         </form>
       )}

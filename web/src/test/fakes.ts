@@ -10,6 +10,9 @@ import type {
   ProposalEvent,
   ProposalList,
   Report,
+  ReportComment,
+  ReportEntry,
+  Task,
   Thread,
 } from '../shared/api/types';
 
@@ -58,7 +61,6 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     authorId: 'u2',
     authorName: 'Борис',
     budget: 10_000,
-    taskBudget: null,
     stage: 'DISCUSSION',
     votesFor: 2,
     votesAgainst: 1,
@@ -74,13 +76,33 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     votingDeadline: '2026-11-03T10:00:00Z',
     votingClosed: false,
     votingStatus: null,
+    taskId: null,
     myVote: null,
     ...overrides,
   };
 }
 
+export function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: 't1',
+    proposalId: 'p1',
+    title: 'Аренда помещения для лекции',
+    description: 'Нужен зал на субботу',
+    ceiling: 10_000,
+    taskBudget: 9_000,
+    stage: 'IN_WORK',
+    leaderId: 'u2',
+    leaderName: 'Борис',
+    createdAt: '2026-11-03T10:00:00Z',
+    decidedAt: null,
+    closureOpen: false,
+    leader: false,
+    ...overrides,
+  };
+}
+
 export function makeList(overrides: Partial<ProposalList> = {}): ProposalList {
-  return { inWork: [], discussing: [], ...overrides };
+  return { tasks: [], proposals: [], ...overrides };
 }
 
 export function makeJoinRequest(overrides: Partial<JoinRequest> = {}): JoinRequest {
@@ -126,6 +148,7 @@ export function makeThread(messages: Message[] = []): Thread {
 export function makeLegitimacyBoard(overrides: Partial<LegitimacyBoard> = {}): LegitimacyBoard {
   return {
     proposalId: 'p1',
+    taskId: null,
     candidates: [],
     leader: null,
     myDelegation: null,
@@ -135,31 +158,66 @@ export function makeLegitimacyBoard(overrides: Partial<LegitimacyBoard> = {}): L
   };
 }
 
+export function makeReportComment(overrides: Partial<ReportComment> = {}): ReportComment {
+  return {
+    id: 'rc1',
+    authorId: 'u3',
+    authorName: 'Вера',
+    body: 'А где фото?',
+    createdAt: '2026-11-04T10:00:00Z',
+    up: 1,
+    down: 0,
+    relevance: 1,
+    waitingForReview: false,
+    myMark: null,
+    canMark: true,
+    reply: null,
+    ...overrides,
+  };
+}
+
+export function makeReportEntry(overrides: Partial<ReportEntry> = {}): ReportEntry {
+  return {
+    id: 'r1',
+    authorId: 'u2',
+    authorName: 'Борис',
+    body: 'Зал забронирован',
+    createdAt: '2026-11-04T10:00:00Z',
+    up: 2,
+    down: 0,
+    myMark: null,
+    canMark: true,
+    files: [],
+    comments: [],
+    ...overrides,
+  };
+}
+
 export function makeReport(overrides: Partial<Report> = {}): Report {
   return {
-    proposalId: 'p1',
-    files: [],
+    taskId: 't1',
+    reports: [],
     expenses: [],
     budget: 10_000,
     spent: 2_500,
     remaining: 7_500,
+    canReport: false,
     ...overrides,
   };
 }
 
 export function makeClosure(overrides: Partial<ClosureState> = {}): ClosureState {
   return {
+    taskId: 't1',
     proposalId: 'p1',
     stage: 'IN_WORK',
     open: false,
+    leaderId: 'u2',
     votesFor: 0,
     votesAgainst: 0,
-    members: 5,
+    myVote: null,
     deadline: null,
     status: null,
-    myVote: null,
-    leaderId: 'u2',
-    leaderName: 'Борис',
     reputationAwarded: 0,
     ...overrides,
   };

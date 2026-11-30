@@ -21,11 +21,16 @@ import ru.peerflow.legitimacy.web.dto.LegitimacyBoardResponse;
 import ru.peerflow.legitimacy.web.dto.NominateRequest;
 
 /**
- * Легитимность и кандидаты по задаче ({@code BR-LEGIT-2}–{@code BR-LEGIT-5},
- * {@code BR-LEADER-1}–{@code BR-LEADER-4}).
+ * Легитимность и кандидаты по предложению — до решения
+ * ({@code BR-LEGIT-2}, {@code BR-LEADER-1}, {@code BR-LEADER-2}).
  *
  * <p>Всё закрыто токеном и членством ({@code BR-PRIV-1}): кто кого
  * поддерживает — это контент сообщества, а не публичные данные.
+ *
+ * <p>Этот адрес живёт, пока идёт обсуждение: доверие передаётся кандидатам по
+ * предложению ({@code BR-LEGIT-2}), и после решения оно переходит на задачу.
+ * Доверие и выдвижение по созданной задаче — {@link TaskLegitimacyController}:
+ * у задачи свой лидер, свой бюджет и своя история мандатов.
  *
  * <p>Почему ответ всегда один и тот же тип: экран показывает кандидатов,
  * лидера и «кому я передал доверие» одновременно. Если бы каждое действие
@@ -45,7 +50,7 @@ public class LegitimacyController {
     /**
      * Кандидаты, лидер и текущая передача доверия.
      *
-     * @param proposalId     задача
+     * @param proposalId     предложение
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return состояние легитимности задачи глазами клиента
      */
@@ -59,7 +64,7 @@ public class LegitimacyController {
     /**
      * Передаёт свою легитимность кандидату ({@code BR-LEGIT-2}).
      *
-     * @param proposalId     задача
+     * @param proposalId     предложение
      * @param candidateId    кандидат
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return состояние легитимности задачи после передачи
@@ -83,7 +88,7 @@ public class LegitimacyController {
      * именно, не нужно. Иначе клиенту пришлось бы запоминать, кому он передал
      * доверие, и промах по устаревшим данным отзывал бы не то.
      *
-     * @param proposalId     задача
+     * @param proposalId     предложение
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return состояние легитимности задачи после отзыва
      */
@@ -98,7 +103,7 @@ public class LegitimacyController {
      * Выдвигает себя кандидатом с ценой ({@code BR-LEADER-1},
      * {@code BR-BUDGET-8}).
      *
-     * @param proposalId     задача
+     * @param proposalId     предложение
      * @param request        цена, за которую человек выполнит задачу
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return состояние легитимности задачи после выдвижения

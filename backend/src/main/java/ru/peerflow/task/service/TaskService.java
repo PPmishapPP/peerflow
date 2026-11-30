@@ -1,0 +1,144 @@
+package ru.peerflow.task.service;
+
+import java.util.Objects;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import ru.peerflow.auth.service.AccountNotFoundException;
+import ru.peerflow.community.domain.User;
+import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.community.service.MembershipRequiredException;
+import ru.peerflow.legitimacy.domain.LeaderMandate;
+import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
+import ru.peerflow.legitimacy.service.LegitimacyService;
+import ru.peerflow.task.domain.Task;
+import ru.peerflow.task.repo.TaskRepository;
+import ru.peerflow.task.web.dto.TaskResponse;
+
+/**
+ * Карточка задачи ({@code BR-TASK-2}, {@code BR-TASK-3}, {@code BR-TASK-5}).
+ *
+ * <p>Сервис отвечает на один вопрос: «что человек видит, открыв задачу». Правила
+ * при этом не дублируются — их применяют {@link LegitimacyService} и
+ * {@link ClosureService} в момент чтения, как и закрытие голосования по
+ * предложению. Иначе задача показывалась бы с лидером, которого уже нет, или с
+ * закрытием, которое уже состоялось.
+ *
+ * <p>Порядок важен. Сначала легитимность: обгон и конец поддержки меняют
+ * лидера и бюджет задачи. Потом закрытие: голосование «выполнено / не
+ * выполнено» могло истечь и закрыть задачу. Обратный порядок закрыл бы задачу
+ * по голосам лидера, которого уже обошли.
+ */
+@Service
+public class TaskService {
+
+    private final TaskRepository taskRepository;
+    private final LeaderMandateRepository mandateRepository;
+    private final LegitimacyService legitimacyService;
+    private final ClosureService closureService;
+    private final UserRepository userRepository;
+
+    public TaskService(TaskRepository taskRepository,
+                       LeaderMandateRepository mandateRepository,
+                       LegitimacyService legitimacyService,
+                       ClosureService closureService,
+                       UserRepository userRepository) {
+        this.taskRepository = taskRepository;
+        this.mandateRepository = mandateRepository;
+        this.legitimacyService = legitimacyService;
+        this.closureService = closureService;
+        this.userRepository = userRepository;
+    }
+
+    /**
+     * Карточка задачи глазами члена сообщества ({@code BR-TASK-3},
+     * {@code BR-TASK-5}).
+     *
+     * <p>Закрытая задача читается: отчёты, комментарии и итог остаются
+     * доступными, меняется только возможность действовать
+     * ({@code BR-TASK-5}). Правила мандата к закрытой задаче не применяются —
+     * иначе она «ожила» бы при первом открытии.
+     *
+     * @param memberId аккаунт из токена
+     * @param taskId   задача
+     * @return карточка задачи
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     * @throws TaskNotFoundException       если задачи нет в этом сообществе
+     */
+    @Transactional
+    public TaskResponse get(UUID memberId, UUID taskId) {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+        reconcile(task);
+        return card(task, member);
+    }
+
+    /**
+     * Применяет правила лидерства и закрытия к задаче ({@code BR-LEADER-9},
+     * {@code BR-LEADER-10}, {@code BR-LIFE-9}).
+     *
+     * <p>Публично, потому что список задач делает то же самое одним проходом и
+     * не должен повторять порядок вызовов.
+     *
+     * @param task задача
+     */
+    @Transactional
+    public void reconcile(Task task) {
+        legitimacyService.reconcile(task);
+        if (task.isClosureOpen()) {
+            closureService.reconcile(task);
+        }
+    }
+
+    /**
+     * Карточка задачи без обращения к базе за доступом.
+     *
+     * <p>Нужна списку: он уже прочитал задачи сообщества и применяет правила
+     * одним проходом, поэтому повторная проверка доступа на каждую строку была
+     * бы лишним запросом.
+     *
+     * @param task   задача
+     * @param viewer тот, кто смотрит
+     * @return карточка задачи
+     */
+    @Transactional(readOnly = true)
+    public TaskResponse card(Task task, User viewer) {
+        LeaderMandate mandate = mandateRepository.findActive(task).orElse(null);
+        return new TaskResponse(
+                task.getId(),
+                task.getProposal().getId(),
+                task.getProposal().getTitle(),
+                task.getProposal().getDescription(),
+                task.getCeiling(),
+                task.getTaskBudget(),
+                task.getStage(),
+                mandate == null ? null : mandate.getLeader().getId(),
+                mandate == null ? null : mandate.getLeader().getDisplayName(),
+                task.getCreatedAt(),
+                task.getDecidedAt(),
+                task.isClosureOpen(),
+                // BR-TASK-3: кнопки отчёта и закрытия видит только действующий
+                // лидер. Решает сервер, а не клиент: у клиента нет данных о
+                // мандате, и правило разъехалось бы между экранами.
+                mandate != null && Objects.equals(mandate.getLeader(), viewer));
+    }
+
+    private Task loadTask(User member, UUID taskId) {
+        Objects.requireNonNull(taskId, "задача обязательна");
+        return taskRepository.findByIdWithProposal(taskId)
+                .filter(task -> Objects.equals(task.getCommunity(), member.getCommunity()))
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
+    }
+
+    private User loadActiveMember(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AccountNotFoundException(userId));
+        if (!user.isActiveMember()) {
+            throw new MembershipRequiredException(
+                    "действие доступно только действующему члену сообщества");
+        }
+        return user;
+    }
+}

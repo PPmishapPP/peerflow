@@ -19,7 +19,7 @@ describe('адаптивная оболочка', () => {
       },
     });
 
-    await screen.findByRole('heading', { name: 'Предложения' });
+    await screen.findByRole('heading', { name: /Предложения/ });
 
     const navs = screen.getAllByRole('navigation', { name: 'Разделы сообщества' });
     expect(navs).toHaveLength(2);
@@ -39,7 +39,7 @@ describe('адаптивная оболочка', () => {
       },
     });
 
-    await screen.findByRole('heading', { name: 'Предложения' });
+    await screen.findByRole('heading', { name: /Предложения/ });
     const link = screen.getAllByRole('link', { name: /Предложения/ })[0]!;
     expect(link).toHaveAttribute('aria-current', 'page');
   });
@@ -52,7 +52,7 @@ describe('адаптивная оболочка', () => {
       },
     });
 
-    await screen.findByRole('heading', { name: 'Предложения' });
+    await screen.findByRole('heading', { name: /Предложения/ });
     expect(await screen.findAllByLabelText('2 заявки ждут решения')).toHaveLength(2);
   });
 

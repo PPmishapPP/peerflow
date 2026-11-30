@@ -36,6 +36,7 @@ import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.config.StorageProperties;
 import ru.peerflow.discussion.repo.MessageRepository;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
 import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
@@ -45,16 +46,21 @@ import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.report.repo.AttachmentRepository;
 import ru.peerflow.report.repo.BudgetExpenseRepository;
+import ru.peerflow.report.repo.ReportCommentRepository;
+import ru.peerflow.report.repo.ReportRepository;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.repo.ClosureVoteRepository;
+import ru.peerflow.task.repo.TaskRepository;
 
 /**
  * Сквозные тесты отчётов и вложений через HTTP ({@code BR-LIFE-7},
  * {@code BR-BUDGET-4}, {@code BR-PRIV-1}).
  *
- * <p>Проверяется контракт, который видит клиент: коды ответа, имя поля с
- * файлом, заголовок скачивания и закрытость точек. Правила «кто может
- * отчитываться» и «сколько можно потратить» проверены в
+ * <p>Адреса идут от задачи, а не от предложения ({@code BR-TASK-1}): отчёт и
+ * трата принадлежат задаче. Проверяется контракт, который видит клиент: коды
+ * ответа, имя поля с файлом, заголовок скачивания и закрытость точек. Правила
+ * «кто может отчитываться» и «сколько можно потратить» проверены в
  * {@link ReportServiceTest} — дублировать их через HTTP незачем.
  */
 @SpringBootTest
@@ -89,6 +95,12 @@ class ReportControllerTest extends PostgresTestBase {
     private ProposalRepository proposalRepository;
 
     @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired
+    private ClosureVoteRepository closureVoteRepository;
+
+    @Autowired
     private MessageRepository messageRepository;
 
     @Autowired
@@ -98,7 +110,16 @@ class ReportControllerTest extends PostgresTestBase {
     private BudgetExpenseRepository expenseRepository;
 
     @Autowired
+    private ReportRepository reportRepository;
+
+    @Autowired
+    private ReportCommentRepository reportCommentRepository;
+
+    @Autowired
     private LegitimacyEventRepository eventRepository;
+
+    @Autowired
+    private CandidacyRepository candidacyRepository;
 
     @Autowired
     private CandidateRepository candidateRepository;
@@ -138,7 +159,7 @@ class ReportControllerTest extends PostgresTestBase {
     void reportWithFileIsCreated() throws Exception {
         User leader = electLeader();
 
-        JsonNode report = json(mockMvc.perform(multipart("/api/proposals/{id}/reports", proposalId)
+        JsonNode report = json(mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
                         .file(pdf())
                         .param("text", "Листовки напечатаны")
                         .header("Authorization", bearer(leader)))
@@ -146,26 +167,32 @@ class ReportControllerTest extends PostgresTestBase {
                 .andReturn()
                 .getResponse());
 
-        assertThat(report.path("files")).hasSize(1);
-        assertThat(report.path("files").get(0).path("fileName").asText())
+        JsonNode entry = report.path("reports").get(0);
+        assertThat(entry.path("body").asText()).isEqualTo("Листовки напечатаны");
+        assertThat(entry.path("files")).hasSize(1);
+        assertThat(entry.path("files").get(0).path("fileName").asText())
                 .isEqualTo("листовки.pdf");
-        assertThat(report.path("files").get(0).path("authorName").asText()).isEqualTo("Член 2");
+        assertThat(entry.path("files").get(0).path("authorName").asText()).isEqualTo("Член 2");
     }
 
     @Test
-    @DisplayName("Отчёт с текстом: 201 и пустой список файлов (BR-LIFE-7)")
+    @DisplayName("Отчёт с текстом: 201, текст в отчёте и пустой список файлов (BR-LIFE-7)")
     void reportWithTextOnlyIsCreated() throws Exception {
         User leader = electLeader();
 
-        JsonNode report = json(mockMvc.perform(multipart("/api/proposals/{id}/reports", proposalId)
+        JsonNode report = json(mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
                         .param("text", "Готово, листовки развезены")
                         .header("Authorization", bearer(leader)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse());
 
-        assertThat(report.path("files")).isEmpty();
-        assertThat(messageRepository.findAllForProposal(proposal())).hasSize(1);
+        JsonNode entry = report.path("reports").get(0);
+        assertThat(entry.path("files")).isEmpty();
+        assertThat(entry.path("body").asText()).isEqualTo("Готово, листовки развезены");
+        assertThat(messageRepository.findAllForProposal(proposal()))
+                .as("отчёт не превращается в сообщение обсуждения")
+                .isEmpty();
     }
 
     @Test
@@ -173,7 +200,7 @@ class ReportControllerTest extends PostgresTestBase {
     void emptyReportIsBadRequest() throws Exception {
         User leader = electLeader();
 
-        mockMvc.perform(multipart("/api/proposals/{id}/reports", proposalId)
+        mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
                         .header("Authorization", bearer(leader)))
                 .andExpect(status().isBadRequest());
     }
@@ -185,7 +212,7 @@ class ReportControllerTest extends PostgresTestBase {
         MockMultipartFile exe = new MockMultipartFile(
                 "file", "virus.exe", "application/octet-stream", new byte[]{1, 2, 3});
 
-        mockMvc.perform(multipart("/api/proposals/{id}/reports", proposalId)
+        mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
                         .file(exe)
                         .param("text", "отчёт")
                         .header("Authorization", bearer(leader)))
@@ -197,7 +224,7 @@ class ReportControllerTest extends PostgresTestBase {
     void reportFromNonLeaderIsForbidden() throws Exception {
         electLeader();
 
-        mockMvc.perform(multipart("/api/proposals/{id}/reports", proposalId)
+        mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
                         .param("text", "Отчёт от лица лидера")
                         .header("Authorization", bearer(members.get(0))))
                 .andExpect(status().isForbidden());
@@ -207,13 +234,13 @@ class ReportControllerTest extends PostgresTestBase {
     @DisplayName("Файл скачивается как вложение с исходным именем (BR-LIFE-7)")
     void attachmentIsDownloaded() throws Exception {
         User leader = electLeader();
-        JsonNode report = json(mockMvc.perform(multipart("/api/proposals/{id}/reports", proposalId)
+        JsonNode report = json(mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
                         .file(pdf())
                         .header("Authorization", bearer(leader)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse());
-        String url = report.path("files").get(0).path("url").asText();
+        String url = report.path("reports").get(0).path("files").get(0).path("url").asText();
 
         MockHttpServletResponse response = mockMvc.perform(get(url)
                         .header("Authorization", bearer(leader)))
@@ -232,7 +259,7 @@ class ReportControllerTest extends PostgresTestBase {
     void expenseIsCreated() throws Exception {
         User leader = electLeader();
 
-        JsonNode report = json(mockMvc.perform(post("/api/proposals/{id}/expenses", proposalId)
+        JsonNode report = json(mockMvc.perform(post("/api/tasks/{id}/expenses", taskId())
                         .header("Authorization", bearer(leader))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -242,6 +269,7 @@ class ReportControllerTest extends PostgresTestBase {
                 .andReturn()
                 .getResponse());
 
+        assertThat(report.path("budget").asLong()).isEqualTo(BUDGET);
         assertThat(report.path("spent").asLong()).isEqualTo(2500L);
         assertThat(report.path("remaining").asLong())
                 .as("бюджет задачи — цена лидера (10000), а не потолок")
@@ -253,7 +281,7 @@ class ReportControllerTest extends PostgresTestBase {
     void zeroExpenseIsBadRequest() throws Exception {
         User leader = electLeader();
 
-        mockMvc.perform(post("/api/proposals/{id}/expenses", proposalId)
+        mockMvc.perform(post("/api/tasks/{id}/expenses", taskId())
                         .header("Authorization", bearer(leader))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -265,20 +293,33 @@ class ReportControllerTest extends PostgresTestBase {
     @Test
     @DisplayName("Чужое сообщество не видит отчёт: 404 (BR-PRIV-1)")
     void reportOfOtherCommunityIsHidden() throws Exception {
+        electLeader();
         Community other = communityRepository.save(Community.create("Другой"));
         User stranger = User.register("stranger", "hash", "Чужой");
         stranger.join(other);
         userRepository.save(stranger);
 
-        mockMvc.perform(get("/api/proposals/{id}/report", proposalId)
+        mockMvc.perform(get("/api/tasks/{id}/report", taskId())
                         .header("Authorization", bearer(stranger)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Отчёт предложения, а не задачи, адреса не имеет (BR-TASK-1)")
+    void reportIsNotAddressedByProposal() throws Exception {
+        User leader = electLeader();
+
+        mockMvc.perform(get("/api/proposals/{id}/report", proposalId)
+                        .header("Authorization", bearer(leader)))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     @DisplayName("Без токена отчёт недоступен (BR-PRIV-1)")
     void reportRequiresToken() throws Exception {
-        mockMvc.perform(get("/api/proposals/{id}/report", proposalId))
+        electLeader();
+
+        mockMvc.perform(get("/api/tasks/{id}/report", taskId()))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -290,6 +331,10 @@ class ReportControllerTest extends PostgresTestBase {
         proposalService.vote(members.get(0).getId(), proposalId, true);
         proposalService.vote(members.get(1).getId(), proposalId, true);
         return leader;
+    }
+
+    private UUID taskId() {
+        return taskRepository.findByProposalId(proposalId).orElseThrow().getId();
     }
 
     private MockMultipartFile pdf() {
@@ -326,11 +371,16 @@ class ReportControllerTest extends PostgresTestBase {
         }
         expenseRepository.deleteAll();
         attachmentRepository.deleteAll();
+        reportCommentRepository.deleteAll();
+        reportRepository.deleteAll();
         messageRepository.deleteAll();
+        closureVoteRepository.deleteAll();
         reputationRepository.deleteAll();
         mandateRepository.deleteAll();
         candidateRepository.deleteAll();
+        candidacyRepository.deleteAll();
         eventRepository.deleteAll();
+        taskRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();

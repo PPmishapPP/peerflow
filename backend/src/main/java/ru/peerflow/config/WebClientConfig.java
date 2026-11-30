@@ -10,7 +10,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.resource.PathResourceResolver;
 
 /**
- * Раздача веб-клиента ({@code BR-WEB-1}, {@code BR-PRIV-1}).
+ * Раздача веб-клиента ({@code BR-WEB-1}, {@code BR-CLIENT-1},
+ * {@code BR-PRIV-1}).
  *
  * <p>Собранный клиент лежит в {@code static/} образа сервера, поэтому адрес
  * приложения и адрес API совпадают: браузеру не нужен CORS, а токен не

@@ -7,31 +7,34 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import ru.peerflow.legitimacy.domain.LeaderMandate;
-import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.report.domain.BudgetExpense;
+import ru.peerflow.task.domain.Task;
 
 /**
- * Журнал трат бюджета задачи ({@code BR-BUDGET-4}).
+ * Журнал трат бюджета задачи ({@code BR-BUDGET-4}, {@code BR-BUDGET-7}).
  *
- * <p>Остаток бюджета считается суммой по задаче: держать отдельный счётчик
- * значило бы согласовывать два источника правды, а сумма всегда объяснима.
+ * <p>Остаток бюджета считается суммой по действующему мандату: держать
+ * отдельный счётчик значило бы согласовывать два источника правды, а сумма
+ * всегда объяснима. Журнал читается по задаче — прошлые попытки остаются
+ * видимыми как история.
  */
 public interface BudgetExpenseRepository extends JpaRepository<BudgetExpense, UUID> {
 
     /**
      * Траты задачи, свежие сверху.
      *
-     * @param proposal задача
+     * @param task задача
      * @return записи, возможно пустой список
      */
     @Query("""
             select expense
             from BudgetExpense expense
             join fetch expense.member
-            where expense.proposal = :proposal
+            join fetch expense.mandate
+            where expense.task = :task
             order by expense.createdAt desc, expense.id desc
             """)
-    List<BudgetExpense> findAllForProposal(Proposal proposal);
+    List<BudgetExpense> findAllForTask(Task task);
 
     /**
      * Сумма, потраченная в рамках одного мандата ({@code BR-BUDGET-7}).

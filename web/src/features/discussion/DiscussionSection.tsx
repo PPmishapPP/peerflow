@@ -8,13 +8,24 @@ import { ApiError } from '../../shared/api/client';
 import type { Message, MessageSort } from '../../shared/api/types';
 
 /**
- * Дискуссия под задачей (`BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`).
+ * Дискуссия под предложением (`BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`).
  *
  * <p>Дерево и порядок приходят с сервера: клиент показывает вложенность как
  * есть и не пересортировывает ветки. Метка «вниз» опускает сообщение, но
  * ничего не скрывает — поэтому счётчика «сколько скрыто» здесь нет.
+ *
+ * <p>`readOnly` — для решённого предложения (`BR-LIFE-2`): обсуждение
+ * остаётся читаемым архивом, а форма сообщения, ответ и метки скрываются.
+ * Признак приходит из стадии предложения, поэтому сервер и клиент не
+ * расходятся в том, что «решено».
  */
-export function DiscussionSection({ proposalId }: { proposalId: string }) {
+export function DiscussionSection({
+  proposalId,
+  readOnly = false,
+}: {
+  proposalId: string;
+  readOnly?: boolean;
+}) {
   const { api, realtime } = useSession();
   const queryClient = useQueryClient();
   const [sort, setSort] = useState<MessageSort>('relevant');
@@ -70,6 +81,7 @@ export function DiscussionSection({ proposalId }: { proposalId: string }) {
           post.mutate();
         }}
         noValidate
+        hidden={readOnly}
       >
         {error && <Alert tone="error">{error}</Alert>}
         {replyTo && (
@@ -97,6 +109,12 @@ export function DiscussionSection({ proposalId }: { proposalId: string }) {
         </div>
       </form>
 
+      {readOnly && (
+        <p className="small muted">
+          Предложение решено: обсуждение открыто только для чтения.
+        </p>
+      )}
+
       {thread.isLoading && <Skeleton count={2} />}
 
       {thread.isError && (
@@ -118,6 +136,7 @@ export function DiscussionSection({ proposalId }: { proposalId: string }) {
               message={message}
               proposalId={proposalId}
               onReply={setReplyTo}
+              readOnly={readOnly}
             />
           ))}
         </div>
@@ -130,10 +149,12 @@ function MessageNode({
   message,
   proposalId,
   onReply,
+  readOnly,
 }: {
   message: Message;
   proposalId: string;
   onReply: (message: Message) => void;
+  readOnly: boolean;
 }) {
   const { api } = useSession();
   const queryClient = useQueryClient();
@@ -160,9 +181,15 @@ function MessageNode({
               data-kind="UP"
               aria-pressed={message.myMark === 'UP'}
               aria-label={`По делу: ${message.up}`}
-              disabled={!message.canMark || mark.isPending}
+              disabled={readOnly || !message.canMark || mark.isPending}
               onClick={() => mark.mutate('UP')}
-              title={message.canMark ? 'По делу' : 'Своё сообщение оценивать нельзя'}
+              title={
+                readOnly
+                  ? 'Обсуждение решённого предложения закрыто'
+                  : message.canMark
+                    ? 'По делу'
+                    : 'Своё сообщение оценивать нельзя'
+              }
             >
               ↑ {message.up}
             </button>
@@ -172,16 +199,24 @@ function MessageNode({
               data-kind="DOWN"
               aria-pressed={message.myMark === 'DOWN'}
               aria-label={`Не по делу: ${message.down}`}
-              disabled={!message.canMark || mark.isPending}
+              disabled={readOnly || !message.canMark || mark.isPending}
               onClick={() => mark.mutate('DOWN')}
-              title={message.canMark ? 'Не по делу' : 'Своё сообщение оценивать нельзя'}
+              title={
+                readOnly
+                  ? 'Обсуждение решённого предложения закрыто'
+                  : message.canMark
+                    ? 'Не по делу'
+                    : 'Своё сообщение оценивать нельзя'
+              }
             >
               ↓ {message.down}
             </button>
           </span>
-          <Button variant="ghost" small onClick={() => onReply(message)}>
-            Ответить
-          </Button>
+          {!readOnly && (
+            <Button variant="ghost" small onClick={() => onReply(message)}>
+              Ответить
+            </Button>
+          )}
         </div>
 
         {message.replies.length > 0 && (
@@ -192,6 +227,7 @@ function MessageNode({
                 message={reply}
                 proposalId={proposalId}
                 onReply={onReply}
+                readOnly={readOnly}
               />
             ))}
           </div>

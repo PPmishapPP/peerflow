@@ -36,8 +36,14 @@ import ru.peerflow.relevance.domain.Relevance;
 import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
- * Предложение сообщества: то, что решают делать или не делать
+ * Предложение сообщества: вопрос «делаем ли»
  * ({@code BR-OVER-2}, {@code BR-LIFE-1}).
+ *
+ * <p>После решения предложение становится архивом: обсуждение, голоса и метки
+ * остаются читаемыми, но новые сообщения и метки не принимаются
+ * ({@code BR-LIFE-2}). Работа по принятому предложению — отдельный агрегат
+ * {@link ru.peerflow.task.domain.Task} ({@code BR-TASK-1}); здесь нет ни
+ * лидера, ни бюджета задачи, ни закрытия.
  *
  * <p>Главные правила собраны здесь, а не в сервисе:
  * <ul>
@@ -47,7 +53,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  *   <li>голос можно поменять, пока голосование не закрыто
  *       ({@code BR-VOTE-13});</li>
  *   <li>стадия меняется только по решению сообщества
- *       ({@code BR-LIFE-4}, {@code BR-LIFE-5}).</li>
+ *       ({@code BR-LIFE-4}).</li>
  * </ul>
  *
  * <p>Когда голосование закрыто, решает не сущность, а {@link VotingRules} —
@@ -95,8 +101,10 @@ public class Proposal {
      *
      * <p>Это именно потолок: автор задаёт верхнюю границу того, сколько задача
      * может стоить, а конкретную цену называет тот, кто берётся её выполнить
-     * ({@link Candidate}). Сообщество утверждает потолок, голосуя «делаем»
-     * ({@code BR-BUDGET-3}).
+     * ({@link ru.peerflow.legitimacy.domain.Candidacy}). Сообщество утверждает
+     * потолок, голосуя «делаем» ({@code BR-BUDGET-3}). После решения потолок
+     * остаётся у предложения и служит границей цены лидера
+     * ({@code BR-BUDGET-8}).
      *
      * <p>В MVP бюджет виртуальный — это учёт, а не касса
      * ({@code BR-BUDGET-6}). Копейки не нужны: целое число не даёт ошибок
@@ -105,19 +113,6 @@ public class Proposal {
     @Positive
     @Column(name = "budget", nullable = false, updatable = false)
     private long budget;
-
-    /**
-     * Бюджет текущей попытки выполнить задачу ({@code BR-LIFE-6},
-     * {@code BR-LIFE-10}).
-     *
-     * <p>Это цена победившего кандидата, а не потолок: сообщество утверждает
-     * границу, лидер берётся за конкретную сумму внутри неё. Пока лидера нет,
-     * значения нет — задача может быть принята «делаем» и ждать исполнителя.
-     * При утрате мандата сбрасывается: новый лидер приносит новую цену
-     * ({@code BR-BUDGET-7}).
-     */
-    @Column(name = "task_budget")
-    private Long taskBudget;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -130,33 +125,19 @@ public class Proposal {
     /**
      * Когда открылось текущее голосование ({@code BR-VOTE-9}).
      *
-     * <p>Отдельно от {@code createdAt}, потому что после утраты мандата
-     * сообщество голосует заново ({@code BR-LEADER-7}, {@code BR-LIFE-10}), и
-     * новый срок должен отсчитываться от нового голосования. Если бы срок
-     * считался от создания, повторное голосование закрывалось бы мгновенно.
+     * <p>Заполняется при внесении. Отдельная колонка осталась от прежней
+     * модели: срок голосования считается от неё, а не от {@code createdAt},
+     * чтобы пережить перенос данных и не зависеть от правок времени создания.
      */
     @Column(name = "voting_opened_at")
     private Instant votingOpenedAt;
 
-    /** Момент решения — приняли, отклонили или закрыли; иначе {@code null}. */
+    /** Момент решения — приняли или отклонили; иначе {@code null}. */
     @Column(name = "decided_at")
     private Instant decidedAt;
 
-    /**
-     * Когда лидер запустил процедуру закрытия ({@code BR-LIFE-8}).
-     *
-     * <p>Отдельно от {@link #decidedAt}: итог и начало процедуры — разные
-     * события, и срок голосования «выполнено / нет» должен отсчитываться от
-     * запуска, а не от решения.
-     */
-    @Column(name = "closure_opened_at")
-    private Instant closureOpenedAt;
-
     @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<DecisionVote> votes = new LinkedHashSet<>();
-
-    @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
-    private Set<ClosureVote> closureVotes = new LinkedHashSet<>();
 
     /**
      * Метки «по делу» ({@code BR-RANK-6}): часть агрегата, потому что без
@@ -184,7 +165,8 @@ public class Proposal {
      * <p>Потолок бюджета обязателен: «предложение без потолка» — не
      * предложение, а идея. Сообщество голосует за то, что можно исполнить и на
      * что есть верхняя граница ({@code BR-BUDGET-2}, {@code BR-BUDGET-3}).
-     * Конкретную цену называет кандидат в лидеры ({@link Candidate}).
+     * Конкретную цену называет кандидат в лидеры
+     * ({@link ru.peerflow.legitimacy.domain.Candidacy}).
      *
      * @param author      действующий член сообщества
      * @param community   сообщество, где предлагают
@@ -253,120 +235,6 @@ public class Proposal {
     }
 
     /**
-     * Открывает голосование «выполнено / не выполнено» ({@code BR-LIFE-8}).
-     *
-     * <p>Проверку «это лидер запустил» делает сервис: у предложения нет
-     * мандата, и вопрос «кто вправе» — не его. Здесь только правило «процедура
-     * уже идёт или задача не в работе».
-     *
-     * @param now момент запуска — от него отсчитывается срок
-     * @throws IllegalStateException если задача не в работе или процедура уже
-     *                               запущена
-     */
-    public void openClosure(Instant now) {
-        Objects.requireNonNull(now, "момент запуска обязателен");
-        if (stage != ProposalStage.IN_WORK) {
-            throw new IllegalStateException(
-                    "закрыть можно только задачу в работе: " + stage);
-        }
-        if (closureOpenedAt != null) {
-            throw new IllegalStateException("процедура закрытия уже запущена");
-        }
-        // Голоса прошлой попытки не переносятся: сообщество отвечает на новый
-        // вопрос — «выполнено ли сейчас», а не подтверждает старый ответ.
-        closureVotes.clear();
-        this.closureOpenedAt = now;
-    }
-
-    /**
-     * Голосует «выполнено / не выполнено» или меняет ответ
-     * ({@code BR-VOTE-5}, {@code BR-OVER-9}).
-     *
-     * @param voter     действующий член сообщества
-     * @param completed {@code true} — «выполнено», {@code false} — «не выполнено»
-     * @throws IllegalStateException если процедура закрытия не идёт
-     */
-    public void castClosureVote(User voter, boolean completed) {
-        Objects.requireNonNull(voter, "голосующий обязателен");
-        requireClosureOpen();
-        if (!voter.isActiveMember() || !Objects.equals(voter.getCommunity(), community)) {
-            throw new IllegalStateException("голосовать может только член сообщества");
-        }
-        ClosureVote existing = closureVoteOf(voter);
-        if (existing == null) {
-            closureVotes.add(new ClosureVote(this, voter, completed));
-        } else {
-            existing.changeTo(completed);
-        }
-    }
-
-    /**
-     * Голос этого человека по выполнению, если он есть.
-     *
-     * @param candidate член сообщества
-     * @return голос или {@code null}
-     */
-    public ClosureVote closureVoteOf(User candidate) {
-        return closureVotes.stream()
-                .filter(vote -> vote.isCastBy(candidate))
-                .findFirst()
-                .orElse(null);
-    }
-
-    /**
-     * Сводка голосов «выполнено / не выполнено».
-     *
-     * <p>Переиспользует {@link DecisionTally}: для итога важно только
-     * соотношение «за» и «против», и отдельная пара чисел повторила бы ту же
-     * арифметику. {@code votesFor} здесь означает «выполнено».
-     *
-     * @return сводка голосов по выполнению
-     */
-    public DecisionTally closureTally() {
-        long completed = closureVotes.stream().filter(ClosureVote::isCompleted).count();
-        return new DecisionTally(completed, closureVotes.size() - completed);
-    }
-
-    /**
-     * Идёт ли сейчас голосование «выполнено / не выполнено».
-     *
-     * @return {@code true}, если лидер запустил процедуру закрытия
-     */
-    public boolean isClosureOpen() {
-        return stage == ProposalStage.IN_WORK && closureOpenedAt != null;
-    }
-
-    /**
-     * Отменяет процедуру закрытия: сообщество решило, что задача не выполнена
-     * ({@code BR-OVER-9}).
-     *
-     * <p>Задача остаётся в работе: «не выполнено» — не отказ от задачи, а
-     * требование доработать. Голоса очищаются, чтобы следующая попытка
-     * начиналась с чистого листа, а не закрывалась старыми ответами.
-     *
-     * @param now момент решения
-     */
-    public void cancelClosure(Instant now) {
-        requireClosureOpen();
-        Objects.requireNonNull(now, "момент решения обязателен");
-        this.closureOpenedAt = null;
-        this.closureVotes.clear();
-    }
-
-    /**
-     * Проверяет, что голосование «выполнено / не выполнено» идёт.
-     *
-     * @throws IllegalStateException если процедура не запущена или задача уже
-     *                               не в работе
-     */
-    public void requireClosureOpen() {
-        if (!isClosureOpen()) {
-            throw new IllegalStateException(
-                    "голосование по выполнению не идёт: " + stage);
-        }
-    }
-
-    /**
      * Голос этого человека, если он есть.
      *
      * @param candidate член сообщества
@@ -380,17 +248,16 @@ public class Proposal {
     }
 
     /**
-     * Принимает задачу в работу ({@code BR-LIFE-4}, {@code BR-LIFE-5}).
+     * Принимает предложение ({@code BR-LIFE-4}).
      *
-     * <p>Лидера на этом шаге ещё нет: его выбирают по легитимности, а она
-     * появляется в следующей фазе. Поэтому переход означает именно «делаем»,
-     * а не «назначен исполнитель».
+     * <p>Лидера на этом шаге ещё нет: задача создаётся в той же транзакции и
+     * получает его по правилам легитимности ({@code BR-LEADER-3}).
      *
      * @param now момент решения
      * @throws IllegalStateException если решение уже принято
      */
     public void accept(Instant now) {
-        decide(ProposalStage.IN_WORK, now);
+        decide(ProposalStage.ACCEPTED, now);
     }
 
     /**
@@ -404,74 +271,19 @@ public class Proposal {
     }
 
     /**
-     * Закрывает выполненную задачу ({@code BR-LIFE-9}).
+     * Проверяет, что обсуждение ещё открыто ({@code BR-LIFE-2}).
      *
-     * @param now момент закрытия
-     * @throws IllegalStateException если задача не в работе
+     * <p>После решения предложение — архив: сообщения, ответы и метки только
+     * читаются. Проверка живёт в домене, а не в контроллере, чтобы её нельзя
+     * было обойти новым эндпоинтом.
+     *
+     * @param action что пытаются сделать — попадёт в сообщение об ошибке
+     * @throws IllegalStateException если решение уже принято
      */
-    public void close(Instant now) {
-        if (stage != ProposalStage.IN_WORK) {
-            throw new IllegalStateException("закрыть можно только задачу в работе: " + stage);
+    public void requireDiscussionOpen(String action) {
+        if (stage != ProposalStage.DISCUSSION) {
+            throw new IllegalStateException(action + ": обсуждение закрыто " + stage);
         }
-        this.stage = ProposalStage.CLOSED;
-        this.decidedAt = now;
-    }
-
-    /**
-     * Открывает голосование заново после утраты мандата
-     * ({@code BR-LEADER-7}, {@code BR-LIFE-10}).
-     *
-     * <p>Голоса прошлого круга не переносятся: вопрос теперь другой — «продолжать
-     * ли задачу и с кем». Если бы прежние «за» остались, новое голосование
-     * закрылось бы мгновенно тем же составом, и сообщество не смогло бы
-     * передумать.
-     *
-     * <p>Бюджет задачи сбрасывается вместе с мандатом
-     * ({@code BR-BUDGET-7}): он принадлежал прежнему лидеру, а новый принесёт
-     * свою цену. Потолок остаётся: его утвердило сообщество, и оно его не
-     * отзывало.
-     *
-     * @param now момент открытия нового голосования
-     * @throws IllegalStateException если задача не в работе
-     */
-    public void reopenForRevote(Instant now) {
-        if (stage != ProposalStage.IN_WORK) {
-            throw new IllegalStateException(
-                    "переголосовать можно только задачу в работе: " + stage);
-        }
-        this.stage = ProposalStage.DISCUSSION;
-        this.decidedAt = null;
-        this.votingOpenedAt = now;
-        this.votes.clear();
-        // Процедура закрытия относится к прежнему лидеру: после переголо-
-        // сования её запускает уже новый лидер (BR-LIFE-10).
-        this.closureOpenedAt = null;
-        this.closureVotes.clear();
-        this.taskBudget = null;
-    }
-
-    /**
-     * Назначает бюджет задачи по цене победившего кандидата
-     * ({@code BR-LIFE-6}, {@code BR-BUDGET-8}).
-     *
-     * <p>Вызывается только при выдаче мандата: бюджет задачи — это цена
-     * действующего лидера, и другого источника у него нет. Поэтому сумма
-     * проверяется сразу — мандат без бюджета превратил бы отчёт и траты в
-     * задачу без счёта.
-     *
-     * @param price цена победившего кандидата
-     * @throws IllegalArgumentException если цена не положительна или больше
-     *                                  потолка
-     */
-    public void assignTaskBudget(long price) {
-        if (price <= 0) {
-            throw new IllegalArgumentException("бюджет задачи должен быть больше нуля");
-        }
-        if (price > budget) {
-            throw new IllegalArgumentException(
-                    "цена лидера больше потолка бюджета: " + price + " > " + budget);
-        }
-        this.taskBudget = price;
     }
 
     /**
@@ -548,11 +360,13 @@ public class Proposal {
      *
      * @param member действующий член сообщества
      * @param mark   вид метки
-     * @throws IllegalStateException если ставит не член сообщества или автор
+     * @throws IllegalStateException если ставит не член сообщества или автор,
+     *                               либо обсуждение уже закрыто
      */
     public void react(User member, RelevanceMark mark) {
         Objects.requireNonNull(member, "оценивающий обязателен");
         Objects.requireNonNull(mark, "вид метки обязателен");
+        requireDiscussionOpen("оценивать предложение нельзя");
         if (!member.isActiveMember() || !Objects.equals(member.getCommunity(), community)) {
             throw new IllegalStateException("оценивать может только член сообщества");
         }
@@ -620,6 +434,7 @@ public class Proposal {
 
     private void decide(ProposalStage decision, Instant now) {
         requireVotingOpen();
+        Objects.requireNonNull(now, "момент решения обязателен");
         this.stage = decision;
         this.decidedAt = now;
     }
@@ -648,16 +463,6 @@ public class Proposal {
         return budget;
     }
 
-    /**
-     * Бюджет текущей попытки: цена победившего кандидата
-     * ({@code BR-LIFE-6}).
-     *
-     * @return сумма; {@code null}, пока лидер не выбран
-     */
-    public Long getTaskBudget() {
-        return taskBudget;
-    }
-
     public ProposalStage getStage() {
         return stage;
     }
@@ -677,24 +482,6 @@ public class Proposal {
 
     public Instant getDecidedAt() {
         return decidedAt;
-    }
-
-    /**
-     * Когда лидер запустил процедуру закрытия ({@code BR-LIFE-8}).
-     *
-     * @return момент запуска; {@code null} — процедура не запускалась
-     */
-    public Instant getClosureOpenedAt() {
-        return closureOpenedAt;
-    }
-
-    /**
-     * Голоса «выполнено / не выполнено» только для чтения.
-     *
-     * @return неизменяемое представление голосов
-     */
-    public Set<ClosureVote> getClosureVotes() {
-        return Collections.unmodifiableSet(closureVotes);
     }
 
     /**
@@ -747,7 +534,6 @@ public class Proposal {
 
     @Override
     public String toString() {
-        return "Proposal{id=" + id + ", stage=" + stage + ", budget=" + budget
-                + ", taskBudget=" + taskBudget + "}";
+        return "Proposal{id=" + id + ", stage=" + stage + ", budget=" + budget + "}";
     }
 }

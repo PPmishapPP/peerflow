@@ -25,14 +25,17 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  *       правильном состоянии.</li>
  * </ul>
  *
+ * <p>Бюджета задачи здесь нет: цена лидера принадлежит задаче
+ * ({@code BR-TASK-1}), и то, что задача уже создана, видно по {@code taskId}.
+ * Держать цену ещё и у предложения значило бы иметь два источника правды о
+ * бюджете работы ({@code BR-BUDGET-3}).
+ *
  * @param id             идентификатор
  * @param title          тема
  * @param description    описание
  * @param authorId       автор
  * @param authorName     имя автора
  * @param budget         потолок бюджета в рублях ({@code BR-BUDGET-2})
- * @param taskBudget     бюджет текущего лидера — его цена ({@code BR-LIFE-6});
- *                       {@code null}, пока лидер не выбран
  * @param stage          стадия предложения
  * @param votesFor       сколько голосов «делаем»
  * @param votesAgainst   сколько голосов «не делаем»
@@ -50,6 +53,8 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param votingDeadline когда голосование закроется по сроку ({@code BR-VOTE-9})
  * @param votingClosed   закрыто ли голосование на момент ответа
  * @param votingStatus   почему голосование закрыто или что ждём — текст для человека
+ * @param taskId         задача, созданная решением «делаем» ({@code BR-TASK-1});
+ *                       {@code null}, пока решения нет
  * @param myVote         голос текущего пользователя; {@code null} — не голосовал
  */
 public record ProposalResponse(
@@ -59,7 +64,6 @@ public record ProposalResponse(
         UUID authorId,
         String authorName,
         long budget,
-        Long taskBudget,
         ProposalStage stage,
         long votesFor,
         long votesAgainst,
@@ -75,6 +79,7 @@ public record ProposalResponse(
         Instant votingDeadline,
         boolean votingClosed,
         String votingStatus,
+        UUID taskId,
         MyVote myVote
 ) {
 }

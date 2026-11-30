@@ -9,60 +9,61 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import ru.peerflow.legitimacy.domain.LeaderMandate;
-import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.task.domain.Task;
 
 /**
- * Доступ к мандатам лидеров ({@code BR-LEGIT-4}, {@code BR-LEADER-5}).
+ * Доступ к мандатам лидеров ({@code BR-LEGIT-4}, {@code BR-LEADER-9},
+ * {@code BR-LEADER-10}).
  *
  * <p>Действующий мандат у задачи один — это гарантирует частичный уникальный
  * индекс в базе. История мандатов читается отдельно: она объясняет, почему
- * лидер сменился ({@code BR-LEADER-6}, {@code BR-LIFE-10}).
+ * лидер сменился ({@code BR-LEADER-6}).
  */
 public interface LeaderMandateRepository extends JpaRepository<LeaderMandate, UUID> {
 
     /**
      * Действующий мандат задачи.
      *
-     * @param proposal задача
+     * @param task задача
      * @return мандат, если задача кому-то поручена
      */
     @Query("""
             select mandate
             from LeaderMandate mandate
             join fetch mandate.leader
-            where mandate.proposal = :proposal
+            where mandate.task = :task
               and mandate.endedAt is null
             """)
-    Optional<LeaderMandate> findActive(Proposal proposal);
+    Optional<LeaderMandate> findActive(Task task);
 
     /**
      * Действующие мандаты набора задач — одним запросом.
      *
-     * @param proposals задачи
+     * @param tasks задачи
      * @return мандаты, у которых ещё нет даты завершения
      */
     @Query("""
             select mandate
             from LeaderMandate mandate
             join fetch mandate.leader
-            join fetch mandate.proposal
-            where mandate.proposal in :proposals
+            join fetch mandate.task
+            where mandate.task in :tasks
               and mandate.endedAt is null
             """)
-    List<LeaderMandate> findActiveFor(Collection<Proposal> proposals);
+    List<LeaderMandate> findActiveFor(Collection<Task> tasks);
 
     /**
      * Вся история мандатов задачи.
      *
-     * @param proposal задача
+     * @param task задача
      * @return мандаты в порядке выдачи
      */
     @Query("""
             select mandate
             from LeaderMandate mandate
             join fetch mandate.leader
-            where mandate.proposal = :proposal
+            where mandate.task = :task
             order by mandate.startedAt, mandate.id
             """)
-    List<LeaderMandate> findAllForProposal(Proposal proposal);
+    List<LeaderMandate> findAllForTask(Task task);
 }

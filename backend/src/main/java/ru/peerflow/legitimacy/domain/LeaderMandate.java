@@ -21,21 +21,20 @@ import jakarta.validation.constraints.NotNull;
 import org.hibernate.proxy.HibernateProxy;
 
 import ru.peerflow.community.domain.User;
-import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.task.domain.Task;
 
 /**
  * Исполнительный мандат лидера по задаче ({@code BR-LEGIT-4},
- * {@code BR-LEADER-5}, {@code BR-LIFE-6}).
+ * {@code BR-LEADER-3}, {@code BR-LEADER-9}, {@code BR-LIFE-6},
+ * {@code BR-OVER-5}, {@code BR-OVER-6}).
  *
- * <p>Мандат, а не поле «лидер» в предложении: лидеров у задачи может быть
- * несколько подряд, и каждый раз важно, с какой поддержкой он начал и почему
- * закончил. Без снимка поддержки на момент выборов нельзя ответить на вопрос
- * «потерял ли он больше 30%» — сравнивать было бы не с чем
- * ({@code BR-LEADER-5}).
+ * <p>Мандат, а не поле «лидер» в задаче: лидеров у задачи может быть несколько
+ * подряд, и каждый раз важно, с какой поддержкой он начал и почему закончил.
+ * Без этой истории вопрос «почему у задачи больше нет лидера» остался бы без
+ * ответа ({@code BR-LEADER-6}).
  *
- * <p>Порог удержания сравнивается через {@link BigDecimal}: {@code 0.7 * 10}
- * на {@code double} даёт {@code 6.999999999999999}, и «ровно 70%» превратились
- * бы в потерю мандата. Это ровно та ошибка, которую бизнес-правило запрещает.
+ * <p>Мандат принадлежит задаче: работа начинается только после решения
+ * «делаем» ({@code BR-TASK-1}), и лидер без задачи невозможен.
  */
 @Entity
 @Table(name = "leader_mandate")
@@ -48,18 +47,15 @@ public class LeaderMandate {
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "proposal_id", nullable = false, updatable = false)
-    private Proposal proposal;
+    @JoinColumn(name = "task_id", nullable = false, updatable = false)
+    private Task task;
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "leader_id", nullable = false, updatable = false)
     private User leader;
 
-    /**
-     * Сколько легитимности лидер получил на выборах
-     * ({@code BR-LEADER-3}, {@code BR-LEADER-5}).
-     */
+    /** Сколько легитимности лидер получил на выборах ({@code BR-LEADER-3}). */
     @Column(name = "initial_support", nullable = false, updatable = false)
     private long initialSupport;
 
@@ -77,8 +73,8 @@ public class LeaderMandate {
     protected LeaderMandate() {
     }
 
-    private LeaderMandate(Proposal proposal, User leader, long initialSupport, Instant now) {
-        this.proposal = proposal;
+    private LeaderMandate(Task task, User leader, long initialSupport, Instant now) {
+        this.task = task;
         this.leader = leader;
         this.initialSupport = initialSupport;
         this.startedAt = now;
@@ -87,22 +83,21 @@ public class LeaderMandate {
     /**
      * Выдаёт мандат победителю выборов ({@code BR-LEGIT-4}).
      *
-     * @param proposal       задача
+     * @param task           задача
      * @param leader         кандидат с наибольшей поддержкой
      * @param initialSupport сколько легитимности он собрал
      * @param now            момент выборов
      * @return действующий мандат
      * @throws IllegalArgumentException если поддержка отрицательна
      */
-    public static LeaderMandate grant(Proposal proposal, User leader,
-                                      long initialSupport, Instant now) {
-        Objects.requireNonNull(proposal, "задача обязательна");
+    public static LeaderMandate grant(Task task, User leader, long initialSupport, Instant now) {
+        Objects.requireNonNull(task, "задача обязательна");
         Objects.requireNonNull(leader, "лидер обязателен");
         Objects.requireNonNull(now, "момент выборов обязателен");
         if (initialSupport < 0) {
             throw new IllegalArgumentException("поддержка не может быть отрицательной");
         }
-        return new LeaderMandate(proposal, leader, initialSupport, now);
+        return new LeaderMandate(task, leader, initialSupport, now);
     }
 
     /**
@@ -115,37 +110,8 @@ public class LeaderMandate {
     }
 
     /**
-     * Держится ли мандат при текущей поддержке ({@code BR-LEADER-5},
-     * {@code BR-LIMIT-1}).
-     *
-     * <p>Условие — «осталось не меньше {@code retainRatio} от изначальной
-     * поддержки». Ровно 70% мандат сохраняют: правило говорит «потерял больше
-     * 30%», а не «потерял 30%».
-     *
-     * @param currentSupport сколько легитимности у лидера сейчас
-     * @param retainRatio    доля удержания, например {@code 0.70}
-     * @return {@code true}, если мандат ещё действителен
-     */
-    public boolean isRetainedBy(long currentSupport, double retainRatio) {
-        return threshold(retainRatio).isRetainedBy(currentSupport);
-    }
-
-    /**
-     * Сколько легитимности нужно сохранить, чтобы мандат удержался.
-     *
-     * @param retainRatio доля удержания
-     * @return минимальная поддержка
-     */
-    public long requiredSupport(double retainRatio) {
-        return threshold(retainRatio).requiredSupport();
-    }
-
-    private MandateThreshold threshold(double retainRatio) {
-        return new MandateThreshold(initialSupport, retainRatio);
-    }
-
-    /**
-     * Завершает мандат ({@code BR-LEADER-5}, {@code BR-LIFE-9}).
+     * Завершает мандат ({@code BR-LEADER-9}, {@code BR-LEADER-10},
+     * {@code BR-LIFE-9}).
      *
      * @param reason почему мандат закончился
      * @param now    момент завершения
@@ -174,8 +140,8 @@ public class LeaderMandate {
         return id;
     }
 
-    public Proposal getProposal() {
-        return proposal;
+    public Task getTask() {
+        return task;
     }
 
     public User getLeader() {

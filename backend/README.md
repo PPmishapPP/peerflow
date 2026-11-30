@@ -85,13 +85,17 @@ CREATE DATABASE peerflow OWNER usr;
 | [`V5__decision_vote.sql`](src/main/resources/db/migration/V5__decision_vote.sql) | Голоса «делаем / не делаем»: `proposal_decision_vote`, уникальность пары «предложение + голосующий» (`BR-VOTE-13`) |
 | [`V6__discussion.sql`](src/main/resources/db/migration/V6__discussion.sql) | Дискуссия: `message` и `message_reaction`, одна метка на человека (`BR-DISC-1`–`BR-DISC-3`) |
 | [`V7__legitimacy.sql`](src/main/resources/db/migration/V7__legitimacy.sql) | Журнал легитимности `legitimacy_event` с колонкой `seq` (порядок событий); триггер запрещает `UPDATE` (`BR-LEGIT-2`, `BR-LEGIT-3`) |
-| [`V8__leader.sql`](src/main/resources/db/migration/V8__leader.sql) | `candidate`, `leader_mandate` (частичный уникальный индекс действующего мандата), `proposal.voting_opened_at` (`BR-LEADER-1`–`BR-LEADER-5`) |
+| [`V8__leader.sql`](src/main/resources/db/migration/V8__leader.sql) | `candidate`, `leader_mandate` (частичный уникальный индекс действующего мандата), `proposal.voting_opened_at` (`BR-LEADER-1`, `BR-LEADER-3`) |
 | [`V9__reputation.sql`](src/main/resources/db/migration/V9__reputation.sql) | Журнал репутации `reputation_ledger`, одно начисление на задачу, триггер запрещает `UPDATE` (`BR-REP-1`) |
 | [`V10__report.sql`](src/main/resources/db/migration/V10__report.sql) | Отчёты: `attachment` (файлы лидера) и `budget_expense` (журнал трат; сумма > 0) (`BR-LIFE-7`, `BR-BUDGET-4`) |
 | [`V11__closure.sql`](src/main/resources/db/migration/V11__closure.sql) | `closure_vote` (голос «выполнено / нет», уникальность пары «задача + голосующий») и `proposal.closure_opened_at` (`BR-LIFE-9`, `BR-VOTE-5`) |
-| [`V12__candidate_price.sql`](src/main/resources/db/migration/V12__candidate_price.sql) | Бюджет как обязательство исполнителя: `candidate.price` (цена кандидата, > 0) и `proposal.task_budget` (цена действующего лидера) (`BR-BUDGET-2`, `BR-BUDGET-3`, `BR-BUDGET-8`, `BR-LIFE-6`, `BR-LIFE-10`) |
+| [`V12__candidate_price.sql`](src/main/resources/db/migration/V12__candidate_price.sql) | Бюджет как обязательство исполнителя: `candidate.price` (цена кандидата, > 0) и `proposal.task_budget` (цена действующего лидера) (`BR-BUDGET-2`, `BR-BUDGET-3`, `BR-BUDGET-8`, `BR-LEADER-1`) |
 | [`V13__expense_mandate.sql`](src/main/resources/db/migration/V13__expense_mandate.sql) | `budget_expense.mandate_id`: трата принадлежит попытке выполнить задачу, поэтому после смены лидера остаток считается заново, а прошлые траты остаются в журнале (`BR-BUDGET-4`, `BR-BUDGET-7`) |
 | [`V14__relevance_marks.sql`](src/main/resources/db/migration/V14__relevance_marks.sql) | Метки переведены на две стрелки: строки `message_reaction` удалены, ограничение вида заменено на `('UP', 'DOWN')`, создана `proposal_reaction` с уникальностью «предложение + человек» (`BR-REL-1`, `BR-RANK-6`) |
+| [`V15__task.sql`](src/main/resources/db/migration/V15__task.sql) | Задача как отдельная таблица `task`: предложение (`UNIQUE`), сообщество, стадия `IN_WORK`/`CLOSED`, цена лидера, время создания, решения и начала закрытия; задачи переносятся из принятых предложений (`BR-TASK-1`, `BR-TASK-2`, `BR-TASK-4`, `BR-TASK-5`) |
+| [`V16__reports.sql`](src/main/resources/db/migration/V16__reports.sql) | Отчёт как запись: `report` (задача, автор, текст, время), `report_comment` (родитель для ответа лидера), `report_reaction`, `report_comment_reaction`, `attachment.report_id`; прежние тексты и файлы становятся строками `report` (`BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-DISC-8`) |
+| [`V17__move_ownership.sql`](src/main/resources/db/migration/V17__move_ownership.sql) | Владение работой переезжает на задачу: `candidacy` для выдвижения по предложению, `candidate`/`leader_mandate`/`closure_vote`/`budget_expense`/`reputation_ledger` получают `task_id` вместо `proposal_id`, строки перенесены, `NOT NULL` выставлен после (`BR-LEADER-1`, `BR-LEADER-9`, `BR-BUDGET-4`, `BR-LIFE-9`, `BR-REP-1`) |
+| [`V18__proposal_stages.sql`](src/main/resources/db/migration/V18__proposal_stages.sql) | Предложение остаётся архивом решения: `IN_WORK`/`CLOSED` переведены в `ACCEPTED`, `CHECK` сужен до `DISCUSSION`/`ACCEPTED`/`REJECTED`, удалены `proposal.task_budget` и `proposal.closure_opened_at` (`BR-LIFE-2`, `BR-LIFE-4`, `BR-TASK-1`) |
 
 Что делает миграция при запуске:
 
@@ -164,27 +168,35 @@ cd backend; .\gradlew.bat webBuild
 | `GET` | `/api/join-requests` | токен + членство | Заявки в состоянии `PENDING` на рассмотрение (`BR-JOIN-4`, `BR-VOTE-1`) |
 | `GET` | `/api/join-requests/mine` | токен | Последняя своя заявка в любом состоянии; `200` с телом или `204`, если заявок не было |
 | `POST` | `/api/join-requests/{id}/votes` | токен + членство | Голос «за»/«против» (`{"accept": true}`). Повторный голос — `409` (`BR-VOTE-2`), отсутствующая заявка — `404` |
-| `GET` | `/api/proposals?sort=` | токен + членство | Список предложений двумя секциями; `sort` — `relevant` (по умолчанию), `budget`, `new` (`BR-RANK-4`, `BR-RANK-5`) |
+| `GET` | `/api/proposals?sort=&taskSort=` | токен + членство | Список двумя разделами: задачи и предложения; `sort` — `relevant` (по умолчанию), `budget`, `new` для предложений, `taskSort` — `price` (по умолчанию), `new` для задач (`BR-RANK-4`, `BR-RANK-5`, `BR-WEB-8`) |
 | `GET` | `/api/proposals/{id}` | токен + членство | Карточка предложения: счётчики, свой голос, стадия, метки «по делу» (`BR-VOTE-4`, `BR-REL-1`) |
 | `POST` | `/api/proposals` | токен + членство | Внести предложение: тема, описание, обязательный бюджет (`BR-LIFE-1`, `BR-BUDGET-2`) |
 | `POST` | `/api/proposals/{id}/votes` | токен + членство | Голос «делаем / не делаем», повторный меняет сторону (`BR-VOTE-4`, `BR-VOTE-13`) |
 | `POST` | `/api/proposals/{id}/marks` | токен + членство | Метка «по делу» на предложении: `{"kind": "UP"}` или `{"kind": "DOWN"}`, одна на человека; своё — `409` (`BR-REL-1`, `BR-RANK-6`) |
-| `GET` | `/api/proposals/{id}/messages?sort=` | токен + членство | Ветка обсуждения деревом; `sort` — `relevant` (по умолчанию), `new` (`BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`) |
+| `GET` | `/api/proposals/{id}/messages?sort=` | токен + членство | Ветка обсуждения деревом; `sort` — `relevant` (по умолчанию), `new` (`BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`). После решения — только чтение (`BR-LIFE-2`) |
 | `POST` | `/api/proposals/{id}/messages` | токен + членство | Сообщение или ответ (`parentId`) (`BR-DISC-1`, `BR-DISC-3`) |
 | `POST` | `/api/messages/{id}/reactions` | токен + членство | Метка «по делу» на сообщении: «вверх» или «вниз», одна на человека; своё нельзя (`BR-REL-1`) |
-| `GET` | `/api/proposals/{id}/legitimacy` | токен + членство | Доска задачи: кандидаты, лидер, шкала удержания (`BR-LEGIT-2`, `BR-LEADER-3`) |
-| `POST` | `/api/proposals/{id}/legitimacy/{candidateId}` | токен + членство | Передать легитимность кандидату (`BR-LEGIT-2`) |
+| `GET` | `/api/proposals/{id}/legitimacy` | токен + членство | Доска предложения до решения: кандидатуры и поддержка (`BR-LEGIT-2`, `BR-LEADER-2`) |
+| `POST` | `/api/proposals/{id}/legitimacy/{candidateId}` | токен + членство | Передать легитимность кандидатуре предложения (`BR-LEGIT-2`) |
 | `DELETE` | `/api/proposals/{id}/legitimacy` | токен + членство | Вернуть свою легитимность себе (`BR-LEGIT-5`) |
-| `POST` | `/api/proposals/{id}/legitimacy/candidates` | токен + членство | Выдвинуть себя кандидатом в лидеры (`BR-LEADER-1`) |
-| `GET` | `/api/me/legitimacy` | токен | Своя репутация и кому передана легитимность, по задачам (`BR-LEGIT-3`, `BR-REP-2`) |
-| `GET` | `/api/proposals/{id}/report` | токен + членство | Отчёт: файлы, журнал трат, бюджет, потрачено и остаток (`BR-LIFE-7`, `BR-BUDGET-4`) |
-| `POST` | `/api/proposals/{id}/reports` | токен + мандат лидера | Опубликовать отчёт: `multipart/form-data`, поле `text` и/или часть `file`. `201` (`BR-LIFE-7`) |
-| `POST` | `/api/proposals/{id}/expenses` | токен + мандат лидера | Записать трату (`{"amount": 500, "note": "аренда"}`). Трата сверх остатка — `400` (`BR-BUDGET-4`) |
+| `POST` | `/api/proposals/{id}/legitimacy/candidates` | токен + членство | Выдвинуться кандидатом по предложению, с ценой (`BR-LEADER-1`) |
+| `GET` | `/api/tasks/{id}` | токен + членство | Карточка задачи: потолок, бюджет лидера, стадия, флаг «я лидер» (`BR-TASK-2`, `BR-TASK-3`) |
+| `GET` | `/api/tasks/{id}/legitimacy` | токен + членство | Доска задачи: кандидаты, лидер, поддержка (`BR-LEGIT-2`, `BR-LEADER-3`) |
+| `POST` | `/api/tasks/{id}/legitimacy/{candidateId}` | токен + членство | Передать легитимность кандидату задачи (`BR-LEGIT-2`) |
+| `DELETE` | `/api/tasks/{id}/legitimacy` | токен + членство | Вернуть свою легитимность себе (`BR-LEGIT-5`) |
+| `POST` | `/api/tasks/{id}/legitimacy/candidates` | токен + членство | Выдвинуться кандидатом в лидеры задачи (`BR-LEADER-1`) |
+| `GET` | `/api/me/legitimacy` | токен | Своя репутация и кому передана легитимность, по задачам и предложениям (`BR-LEGIT-3`, `BR-REP-2`) |
+| `GET` | `/api/tasks/{id}/report` | токен + членство | Отчёты, комментарии, журнал трат, бюджет, потрачено и остаток (`BR-LIFE-7`, `BR-BUDGET-4`) |
+| `POST` | `/api/tasks/{id}/reports` | токен + мандат лидера | Опубликовать отчёт: `multipart/form-data`, поле `text` и/или часть `file`. `201` (`BR-LIFE-7`) |
+| `POST` | `/api/tasks/{id}/expenses` | токен + мандат лидера | Записать трату (`{"amount": 500, "note": "аренда"}`). Трата сверх остатка — `400` (`BR-BUDGET-4`) |
+| `POST` | `/api/reports/{id}/comments` | токен + членство | Комментарий к отчёту (`BR-REPORT-2`). Ответ даёт только лидер и одним уровнем (`BR-DISC-8`) |
+| `POST` | `/api/reports/{id}/marks` | токен + членство | Метка «по делу» на отчёте; своё нельзя (`BR-REL-1`, `BR-REL-4`) |
+| `POST` | `/api/reports/{id}/comments/{commentId}/marks` | токен + членство | Метка «по делу» на комментарии отчёта (`BR-REL-1`) |
 | `GET` | `/api/attachments/{id}` | токен + членство | Скачать файл отчёта этого сообщества (`BR-LIFE-7`, `BR-PRIV-1`) |
-| `GET` | `/api/proposals/{id}/closure` | токен + членство | Состояние голосования «выполнено / нет»: счётчики, срок, свой ответ, начисленная репутация (`BR-LIFE-9`) |
-| `POST` | `/api/proposals/{id}/closure` | токен + мандат лидера | Лидер запускает процедуру закрытия. `201`; повторно — `409` (`BR-LIFE-8`) |
-| `POST` | `/api/proposals/{id}/closure/votes` | токен + членство | Голос «выполнено / нет», повторный меняет ответ (`BR-VOTE-5`) |
-| `GET` | `/api/events` | токен + членство | SSE-поток событий сообщества (`text/event-stream`): `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED` (`BR-DISC-1`, `BR-VOTE-4`) |
+| `GET` | `/api/tasks/{id}/closure` | токен + членство | Состояние голосования «выполнено / нет»: счётчики, срок, свой ответ, начисленная репутация (`BR-LIFE-9`) |
+| `POST` | `/api/tasks/{id}/closure` | токен + мандат лидера | Лидер запускает процедуру закрытия. `201`; повторно — `409` (`BR-LIFE-8`) |
+| `POST` | `/api/tasks/{id}/closure/votes` | токен + членство | Голос «выполнено / нет», повторный меняет ответ (`BR-VOTE-5`) |
+| `GET` | `/api/events` | токен + членство | SSE-поток событий сообщества (`text/event-stream`): `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`; события отчёта и закрытия несут `taskId` (`BR-DISC-1`, `BR-VOTE-4`) |
 
 Коды состояний по смыслу: `400` — некорректные данные, слишком большой файл
 или трата сверх остатка, `401` — нет/просрочен токен либо аккаунт недоступен,
@@ -281,7 +293,6 @@ data: {"type":"MESSAGE_POSTED","proposalId":"…","at":"2026-11-20T10:00:00Z"}
 
 | Свойство | По умолчанию | Требование |
 |---|---|---|
-| `peerflow.thresholds.legitimacy-retain-ratio` | `0.70` | `BR-LIMIT-1` |
 | `peerflow.thresholds.relevance-window` | `PT5H` | `BR-LIMIT-7` |
 | `peerflow.thresholds.join-accept-ratio` | `0.30` | `BR-LIMIT-3` |
 | `peerflow.thresholds.proposal-voting-window` | `PT48H` | `BR-LIMIT-5` |
@@ -335,26 +346,28 @@ bash backend/deploy.sh
 | `JoinRequestControllerTest` | 13 | Все четыре эндпоинта заявок: коды `201`/`204`/`400`/`403`/`404`/`409`, содержимое ответов |
 | `UserRepositoryTest` | 9 | Поиск по логину, подсчёт действующих членов, уникальность логина, статусы `app_user` |
 | `JoinRequestThresholdTest` | 4 | Арифметика порога `max(1, ceil(действующих × 0.30))`, включая округление вверх |
-| `PeerflowThresholdsTest` | 5 | Значения по умолчанию (включая окно ожидания `PT5H`), переопределение из конфигурации, отказ при выходящих за границы значениях |
-| `FlywayMigrationTest` | 4 | Миграции накатываются при старте, неприменённых и упавших нет, повторный `migrate()` ничего не меняет, `gen_random_uuid()` создан, в истории Flyway есть успешные записи |
-| `ProposalServiceTest` | 11 | Создание предложения с бюджетом, отказ без бюджета и с неположительным, секции и сортировки, переход стадий |
-| `ProposalControllerTest` | 21 | `GET`/`POST /api/proposals`, карточка, голосование, метки «по делу», коды ошибок и закрытость точек |
-| `ProposalRankingTest` | 16 | Значимость по меткам «вверх/вниз», блок ожидания, сортировки, секции; участники и голоса порядок не меняют |
+| `PeerflowThresholdsTest` | 6 | Значения по умолчанию (включая окно ожидания `PT5H`), переопределение из конфигурации, отказ при выходящих за границы значениях; настройки порога удержания больше нет (`BR-LIMIT-1` удалён) |
+| `FlywayMigrationTest` | 6 | Миграции накатываются при старте, неприменённых и упавших нет, повторный `migrate()` ничего не меняет, `gen_random_uuid()` создан, в истории Flyway есть успешные записи; владение работой переехало на задачу (`candidacy`, `task_id`, старые колонки удалены), `UNIQUE (proposal_id)`, один действующий мандат, новые причины и стадии |
+| `ProposalStageMigrationTest` | 1 | V18 на непустой базе: накат до V17, вставка предложений в `IN_WORK`/`CLOSED`/`DISCUSSION`/`REJECTED`, затем V18; принятые и закрытые становятся `ACCEPTED`, остальные не меняются. Ловит порядок «снять ограничение, потом обновить строки» |
+| `ProposalServiceTest` | 12 | Создание предложения с бюджетом, отказ без бюджета и с неположительным, два раздела и сортировки, переход стадий, ровно одна задача на решение |
+| `ProposalControllerTest` | 22 | `GET`/`POST /api/proposals`, карточка, голосование, метки «по делу», коды ошибок и закрытость точек |
+| `ProposalRankingTest` | 18 | Значимость по меткам «вверх/вниз», блок ожидания, сортировки, разделы; задачи по цене лидера (без лидера — в конце) и по новизне; участники и голоса порядок не меняют |
 | `DecisionVoteTest` | 15 | Голос «делаем / не делаем», смена стороны, один голос на человека |
 | `VotingOutcomeTest` | 15 | Срок, досрочное закрытие (активность + перевес 2:1 + минимум два голоса), отказ без голосов |
-| `DiscussionServiceTest` | 18 | Сообщения, ответы, метки «по делу», порядок веток без скрытия |
+| `DiscussionServiceTest` | 20 | Сообщения, ответы, метки «по делу», порядок веток без скрытия, только чтение после решения |
 | `DiscussionControllerTest` | 12 | Точки обсуждения и меток: коды, вложенность ответов, закрытость |
 | `MessageRankingTest` | 12 | Сортировки «По делу / Новые», блок ожидания, подчинение веток тем же правилам |
 | `RelevanceTest` | 12 | Правило значимости: перевес меток, блок ожидания, границы окна 5 часов, `+2/−2` как оценённое |
-| `LegitimacyServiceTest` | 15 | Передача и отзыв доверия, независимость по задачам, пересчёт мандата, «себе нельзя», повтор не пишет журнал |
-| `LegitimacyControllerTest` | 13 | Точки легитимности, выдвижение, передача, отзыв, `GET /api/me/legitimacy` |
-| `MandateThresholdTest` | 7 | Порог удержания на `BigDecimal`: ровно 70% держит мандат, 69% — нет |
-| `LeaderElectionTest` | 18 | Тай-брейкеры: поддержка → репутация → дата вступления → id |
-| `ReportServiceTest` | 15 | Публикация отчёта (текст, файл, оба), право лидера, траты и остаток, лимит размера и типов |
-| `ReportControllerTest` | 10 | `GET /report`, `POST /reports` (multipart), `POST /expenses`, скачивание вложения, коды ошибок |
-| `ClosureServiceTest` | 14 | Открытие процедуры, голоса «выполнено / нет», пересчёт итога, переход легитимности в репутацию, отказ от закрытия |
-| `ClosureControllerTest` | 8 | Точки закрытия через HTTP: `201` на открытие, `403` не лидеру, `409` при повторном запуске, изоляция сообществ |
-| `EventStreamTest` | 7 | SSE-поток: `ready`, событие сообщения и голоса, изоляция сообществ, `403` не члену, `401` без токена, отписка освобождает подписку |
+| `LegitimacyServiceTest` | 15 | Передача и отзыв доверия, независимость по задачам, смена лидера, «себе нельзя», повтор не пишет журнал |
+| `LegitimacyControllerTest` | 17 | Точки легитимности по предложению и по задаче, выдвижение, передача, отзыв, `GET /api/me/legitimacy` |
+| `LeaderElectionTest` | 21 | Тай-брейкеры выбора лидера, обгон только при строго большей поддержке, конец поддержки, задача без лидера остаётся в работе |
+| `ReportServiceTest` | 24 | Публикация отчёта (текст, файл, оба), право лидера, порядок отчётов, комментарии и ответ лидера, траты и остаток, закрытая задача только читается |
+| `ReportControllerTest` | 11 | `GET /tasks/{id}/report`, `POST /tasks/{id}/reports` (multipart), `POST /reports/{id}/comments` и метки, `POST /tasks/{id}/expenses`, скачивание вложения, коды ошибок |
+| `TaskControllerTest` | 9 | Карточка задачи, флаг лидера, задача без лидера, закрытая задача по прямому адресу и её уход из раздела, отказ на адрес предложения |
+| `ClosureServiceTest` | 17 | Открытие процедуры, голоса «выполнено / нет», пересчёт итога, переход легитимности в репутацию, отказ от закрытия, сброс голосов при обгоне |
+| `TaskTest` | 8 | Переходы задачи без сервисов: создание только по принятому решению, запуск процедуры один раз, «не выполнено», закрытие, обгон, бюджет внутри потолка |
+| `ClosureControllerTest` | 9 | Точки закрытия через HTTP: `201` на открытие, `403` не лидеру, `409` при повторном запуске, изоляция сообществ |
+| `EventStreamTest` | 8 | SSE-поток: `ready`, событие сообщения и голоса, отчёт и закрытие приходят с `taskId`, изоляция сообществ, `403` не члену, `401` без токена, отписка освобождает подписку |
 | `WebClientTest` | 7 | Раздача веб-клиента (`BR-WEB-1`): оболочка и пути роутера открыты без токена, `index.html` отдаётся на прямой заход, отсутствующий `.js` — `404`, `/api/**` закрыт и не подменяется HTML |
 
 Интеграционные тесты идут на **настоящем PostgreSQL в контейнере**

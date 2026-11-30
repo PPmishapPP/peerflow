@@ -98,4 +98,29 @@ public final class LeaderElection {
                 .filter(score -> score.support() > 0)
                 .findFirst();
     }
+
+    /**
+     * Ищет кандидата, обогнавшего действующего лидера ({@code BR-LEADER-9}).
+     *
+     * <p>Обгон — строгое неравенство: при равной поддержке лидер не меняется
+     * ({@code BR-LEADER-9}). Иначе два равных кандидата «перекидывали» бы
+     * мандат друг другу от каждого обновления экрана, и правило «лидер —
+     * наибольшая поддержка» превратилось бы в «лидер — первый по алфавиту».
+     *
+     * <p>Победитель выбирается тем же компаратором, что и на выборах: при
+     * обгоне сравнивать надо не только с лидером, но и между обогнавшими.
+     *
+     * @param scores   кандидаты с показателями
+     * @param leaderId действующий лидер
+     * @param leaderSupport сколько поддержки у действующего лидера сейчас
+     * @return обогнавший кандидат; пусто, если обгона нет
+     */
+    public static Optional<CandidateScore> overtaker(List<CandidateScore> scores,
+                                                     UUID leaderId,
+                                                     long leaderSupport) {
+        return rank(scores).stream()
+                .filter(score -> !Objects.equals(score.candidateId(), leaderId))
+                .filter(score -> score.support() > leaderSupport)
+                .findFirst();
+    }
 }

@@ -22,6 +22,7 @@ import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.domain.MandateEndReason;
+import ru.peerflow.legitimacy.repo.CandidacyRepository;
 import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
@@ -33,24 +34,33 @@ import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
+import ru.peerflow.report.repo.AttachmentRepository;
+import ru.peerflow.report.repo.BudgetExpenseRepository;
+import ru.peerflow.report.repo.ReportCommentRepository;
+import ru.peerflow.report.repo.ReportRepository;
 import ru.peerflow.reputation.domain.ReputationEntry;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.support.PostgresTestBase;
+import ru.peerflow.task.domain.Task;
+import ru.peerflow.task.domain.TaskStage;
+import ru.peerflow.task.repo.ClosureVoteRepository;
+import ru.peerflow.task.repo.TaskRepository;
+import ru.peerflow.task.service.ClosureService;
 
 /**
- * Выбор лидера и утрата мандата ({@code BR-LEGIT-4}, {@code BR-LEADER-3}–
- * {@code BR-LEADER-7}, {@code BR-LIFE-5}, {@code BR-LIFE-10}).
+ * Выбор лидера, обгон и конец поддержки ({@code BR-LEGIT-4},
+ * {@code BR-LEADER-3}, {@code BR-LEADER-4}, {@code BR-LEADER-9},
+ * {@code BR-LEADER-10}, {@code BR-LEADER-11}, {@code BR-TASK-4}).
  *
  * <p>Тай-брейкеры проверяются по одному: поддержка, затем репутация, затем дата
  * вступления. Именно в этом порядке они записаны в бизнес-описании
  * ({@code BR-LEADER-4}), и перепутанный порядок дал бы «победителя», которого
  * сообщество не выбирало.
  *
- * <p>Порог удержания здесь проверяется сквозным путём: отзыв доверия реально
- * возвращает задачу на переголосование. Сама арифметика порога (в том числе
- * «ровно 70% держат мандат») — в
- * {@link ru.peerflow.legitimacy.domain.MandateThresholdTest}: это правило
- * домена, и дублировать его границы на уровне сервиса незачем.
+ * <p>Порога удержания больше нет: мандат кончается, когда лидера обошли
+ * (строго большая поддержка) или когда поддержка кончилась вовсе. Задача при
+ * этом остаётся в работе ({@code BR-TASK-4}), а не возвращается на
+ * переголосование.
  */
 @SpringBootTest
 class LeaderElectionTest extends PostgresTestBase {
@@ -64,6 +74,9 @@ class LeaderElectionTest extends PostgresTestBase {
     /** Цена кандидата: чуть ниже потолка 12000 — бюджет берётся из неё. */
     private static final long BUDGET = 10000L;
 
+    /** Цена второго кандидата — проверяем, что бюджет меняется вместе с мандатом. */
+    private static final long OTHER_BUDGET = 8000L;
+
     @Autowired
     private LegitimacyService legitimacyService;
 
@@ -71,7 +84,13 @@ class LeaderElectionTest extends PostgresTestBase {
     private ProposalService proposalService;
 
     @Autowired
+    private ClosureService closureService;
+
+    @Autowired
     private LegitimacyEventRepository eventRepository;
+
+    @Autowired
+    private CandidacyRepository candidacyRepository;
 
     @Autowired
     private CandidateRepository candidateRepository;
@@ -84,6 +103,24 @@ class LeaderElectionTest extends PostgresTestBase {
 
     @Autowired
     private ProposalRepository proposalRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired
+    private ClosureVoteRepository closureVoteRepository;
+
+    @Autowired
+    private ReportRepository reportRepository;
+
+    @Autowired
+    private ReportCommentRepository reportCommentRepository;
+
+    @Autowired
+    private AttachmentRepository attachmentRepository;
+
+    @Autowired
+    private BudgetExpenseRepository expenseRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -129,6 +166,7 @@ class LeaderElectionTest extends PostgresTestBase {
         acceptProposal();
 
         LegitimacyBoardResponse board = board();
+        assertThat(board.taskId()).isEqualTo(taskId());
         assertThat(board.leader()).isNotNull();
         assertThat(board.leader().memberId()).isEqualTo(boris.getId());
         assertThat(board.leader().support()).isEqualTo(2);
@@ -142,9 +180,12 @@ class LeaderElectionTest extends PostgresTestBase {
 
         acceptProposal();
 
-        assertThat(stage()).isEqualTo(ProposalStage.IN_WORK);
+        assertThat(taskStage()).isEqualTo(TaskStage.IN_WORK);
         assertThat(board().leader())
                 .as("мандат без доверия сообщества — это назначение, а не выборы")
+                .isNull();
+        assertThat(task().getTaskBudget())
+                .as("бюджет задачи назначается только вместе с мандатом")
                 .isNull();
     }
 
@@ -205,134 +246,203 @@ class LeaderElectionTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Падение ниже 70% прекращает мандат (BR-LEADER-5, BR-LIMIT-1)")
-    void losingMoreThanThirtyPercentEndsMandate() {
+    @DisplayName("Обгон: строго большая поддержка заменяет лидера (BR-LEADER-9)")
+    void overtakingChangesLeader() {
+        User boris = members.get(1);
+        User veronika = members.get(2);
+        nominate(boris);
+        nominate(veronika);
+        delegate(members.get(3), boris);
+        delegate(members.get(4), boris);
+        delegate(members.get(5), boris);
+        delegate(members.get(6), boris);
+        delegate(members.get(7), veronika);
+        delegate(members.get(8), veronika);
+        acceptProposal();
+        assertThat(board().leader().memberId()).isEqualTo(boris.getId());
+
+        // Прежний лидер и сам передаёт доверие, двое молчавших — тоже:
+        // у Вероники 5 против 4 у Бориса.
+        delegateToTask(boris, veronika);
+        delegateToTask(members.get(0), veronika);
+        delegateToTask(members.get(9), veronika);
+
+        LegitimacyBoardResponse board = board();
+        assertThat(board.leader()).isNotNull();
+        assertThat(board.leader().memberId()).isEqualTo(veronika.getId());
+        assertThat(board.leader().active()).isTrue();
+        assertThat(board.leader().support()).isEqualTo(5);
+
+        List<LeaderMandate> history = mandateRepository.findAllForTask(task());
+        assertThat(history).hasSize(2);
+        assertThat(history.get(0).getLeader().getId()).isEqualTo(boris.getId());
+        assertThat(history.get(0).isActive()).isFalse();
+        assertThat(history.get(0).getEndReason()).isEqualTo(MandateEndReason.OVERTAKEN);
+    }
+
+    @Test
+    @DisplayName("Равная поддержка оставляет действующего лидера (BR-LEADER-9)")
+    void equalSupportKeepsLeader() {
+        User boris = members.get(1);
+        User veronika = members.get(2);
+        nominate(boris);
+        nominate(veronika);
+        delegate(members.get(3), boris);
+        delegate(members.get(4), boris);
+        delegate(members.get(5), boris);
+        delegate(members.get(6), boris);
+        delegate(members.get(7), veronika);
+        delegate(members.get(8), veronika);
+        acceptProposal();
+        assertThat(board().leader().memberId()).isEqualTo(boris.getId());
+
+        // Вероника догоняет: 4 против 4.
+        delegateToTask(members.get(0), veronika);
+        delegateToTask(members.get(9), veronika);
+
+        LegitimacyBoardResponse board = board();
+        assertThat(board.leader().memberId())
+                .as("обгон — строгое неравенство, иначе мандат перекидывался бы "
+                        + "от каждого обновления экрана")
+                .isEqualTo(boris.getId());
+        assertThat(board.leader().support()).isEqualTo(4);
+        assertThat(mandateRepository.findAllForTask(task())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Обгон сбрасывает начатое закрытие задачи (BR-LEADER-9)")
+    void overtakingAbortsClosure() {
+        User boris = members.get(1);
+        User veronika = members.get(2);
+        nominate(boris);
+        nominate(veronika);
+        delegate(members.get(3), boris);
+        delegate(members.get(4), boris);
+        acceptProposal();
+        assertThat(board().leader().memberId()).isEqualTo(boris.getId());
+
+        closureService.open(boris.getId(), taskId());
+        assertThat(task().isClosureOpen()).isTrue();
+
+        delegateToTask(members.get(5), veronika);
+        delegateToTask(members.get(6), veronika);
+        delegateToTask(members.get(7), veronika);
+
+        assertThat(task().isClosureOpen())
+                .as("голосование вёл прежний лидер — новый запускает своё")
+                .isFalse();
+        assertThat(closureVoteRepository.findAllForTask(task())).isEmpty();
+        assertThat(mandateRepository.findActive(task()).orElseThrow()
+                .getLeader().getId()).isEqualTo(veronika.getId());
+    }
+
+    @Test
+    @DisplayName("Обгон меняет бюджет задачи на цену нового лидера (BR-BUDGET-7)")
+    void overtakingReassignsTaskBudget() {
+        User boris = members.get(1);
+        User veronika = members.get(2);
+        nominate(boris);
+        legitimacyService.nominate(veronika.getId(), proposalId, OTHER_BUDGET);
+        delegate(members.get(3), boris);
+        delegate(members.get(4), boris);
+        acceptProposal();
+        assertThat(task().getTaskBudget()).isEqualTo(BUDGET);
+
+        delegateToTask(members.get(5), veronika);
+        delegateToTask(members.get(6), veronika);
+        delegateToTask(members.get(7), veronika);
+        nominateForTask(veronika, OTHER_BUDGET);
+
+        assertThat(task().getTaskBudget())
+                .as("бюджет задачи — цена действующего лидера")
+                .isEqualTo(OTHER_BUDGET);
+        assertThat(task().getCeiling())
+                .as("потолок утвердило сообщество, и он не меняется")
+                .isEqualTo(12000L);
+    }
+
+    @Test
+    @DisplayName("Нулевая поддержка прекращает мандат с причиной UNSUPPORTED (BR-LEADER-10)")
+    void zeroSupportEndsMandate() {
         User boris = members.get(1);
         nominate(boris);
         delegateOthers(boris, 1);
         acceptProposal();
         assertThat(board().leader().support()).isEqualTo(9);
 
-        // 70% от 9 = 6.3, значит нужно 7. Осталось 7 — держимся.
-        revoke(members.get(2));
-        revoke(members.get(3));
-        assertThat(board().leader().support()).isEqualTo(7);
-        assertThat(board().leader().active()).isTrue();
+        revokeAllExcept(1);
 
-        // Осталось 6 — это ниже порога.
-        revoke(members.get(4));
+        // Правила мандата применяются при чтении доски: без него мандат ещё
+        // «жив» в базе, хотя поддержки уже нет (BR-LEADER-10).
+        assertThat(board().leader().active()).isFalse();
 
-        LeaderMandate mandate = mandateRepository.findAllForProposal(
-                proposalRepository.findById(proposalId).orElseThrow()).get(0);
+        LeaderMandate mandate = mandateRepository.findAllForTask(task()).get(0);
         assertThat(mandate.isActive()).isFalse();
-        assertThat(mandate.getEndReason()).isEqualTo(MandateEndReason.MANDATE_LOST);
+        assertThat(mandate.getEndReason()).isEqualTo(MandateEndReason.UNSUPPORTED);
+        assertThat(mandate.getLeader().getId()).isEqualTo(boris.getId());
     }
 
     @Test
-    @DisplayName("Мандат сообщает, сколько поддержки нужно сохранить (BR-LEADER-5)")
-    void leaderShowsRetentionTarget() {
+    @DisplayName("Задача без лидера остаётся в работе, а не возвращается на переголосование (BR-LEADER-10, BR-TASK-4)")
+    void leaderlessTaskStaysInWork() {
         User boris = members.get(1);
         nominate(boris);
         delegateOthers(boris, 1);
-
         acceptProposal();
+
+        revokeAllExcept(1);
 
         LegitimacyBoardResponse board = board();
-        assertThat(board.leader().initialSupport()).isEqualTo(9);
-        assertThat(board.leader().requiredSupport())
-                .as("70% от 9 округляется вверх до 7")
-                .isEqualTo(7);
+        assertThat(taskStage()).isEqualTo(TaskStage.IN_WORK);
+        assertThat(proposal().getStage())
+                .as("обсуждение не открывается заново: решение «делаем» уже принято")
+                .isEqualTo(ProposalStage.ACCEPTED);
+        assertThat(task().getTaskBudget())
+                .as("бюджет принадлежал прежнему лидеру и сброшен")
+                .isNull();
+        assertThat(board.leader())
+                .as("лидера нет: осталась только история мандата")
+                .isNotNull();
+        assertThat(board.leader().active()).isFalse();
     }
 
     @Test
-    @DisplayName("Утрата мандата возвращает задачу на переголосование (BR-LEADER-7, BR-LIFE-10)")
-    void mandateLossReturnsTaskToRevote() {
-        User boris = members.get(1);
-        nominate(boris);
-        delegateOthers(boris, 1);
-        acceptProposal();
-        assertThat(stage()).isEqualTo(ProposalStage.IN_WORK);
-
-        for (int i = 2; i < MEMBERS; i++) {
-            revoke(members.get(i));
-        }
-
-        board();
-
-        assertThat(stage())
-                .as("сообщество заново решает, продолжать ли задачу")
-                .isEqualTo(ProposalStage.DISCUSSION);
-    }
-
-    @Test
-    @DisplayName("При переголосовании прежние голоса не переносятся (BR-LEADER-7)")
-    void revoteStartsFromEmptyVotes() {
+    @DisplayName("Без переголосования голоса «делаем» остаются как были (BR-TASK-4)")
+    void votesAreNotResetOnMandateLoss() {
         User boris = members.get(1);
         nominate(boris);
         delegateOthers(boris, 1);
         acceptProposal();
 
-        for (int i = 2; i < MEMBERS; i++) {
-            revoke(members.get(i));
-        }
+        revokeAllExcept(1);
         board();
 
         ProposalResponse proposal = proposalService.get(members.get(0).getId(), proposalId);
         assertThat(proposal.votesFor())
-                .as("голоса прошлого круга не должны решать новый вопрос")
-                .isZero();
+                .as("вопрос «делаем» не переоткрывается")
+                .isEqualTo(VOTES_TO_ACCEPT);
         assertThat(proposal.votesAgainst()).isZero();
     }
 
     @Test
-    @DisplayName("После переголосования выбирается лидер по новой поддержке (BR-LEGIT-4)")
-    void revoteElectsLeaderFromNewSupport() {
-        User boris = members.get(1);
-        User veronika = members.get(2);
-        nominate(boris);
-        nominate(veronika);
-        delegateOthers(boris, 1);
-        acceptProposal();
-        assertThat(board().leader().memberId()).isEqualTo(boris.getId());
-
-        // Отзываем всё: мандат утрачен, задача вернулась к обсуждению.
-        for (int i = 2; i < MEMBERS; i++) {
-            revoke(members.get(i));
-        }
-        board();
-        assertThat(stage()).isEqualTo(ProposalStage.DISCUSSION);
-
-        // Второй круг: поддержка уже у другого кандидата.
-        delegateOthers(veronika, 2);
-        acceptProposal();
-
-        LegitimacyBoardResponse board = board();
-        assertThat(board.leader().memberId()).isEqualTo(veronika.getId());
-        assertThat(board.leader().support()).isEqualTo(9);
-        assertThat(board.leader().active()).isTrue();
-    }
-
-    @Test
-    @DisplayName("Утрата мандата объясняется причиной (BR-LEADER-6)")
-    void mandateLossHasReason() {
+    @DisplayName("Конец поддержки объясняется причиной (BR-LEADER-6)")
+    void mandateEndHasReason() {
         User boris = members.get(1);
         nominate(boris);
         delegateOthers(boris, 1);
         acceptProposal();
 
-        for (int i = 2; i < MEMBERS; i++) {
-            revoke(members.get(i));
-        }
+        revokeAllExcept(1);
 
         LegitimacyBoardResponse board = board();
         assertThat(board.leader()).isNotNull();
         assertThat(board.leader().memberId()).isEqualTo(boris.getId());
         assertThat(board.leader().active()).isFalse();
-        assertThat(board.leader().endReason()).isEqualTo(MandateEndReason.MANDATE_LOST);
+        assertThat(board.leader().endReason()).isEqualTo(MandateEndReason.UNSUPPORTED);
     }
 
     @Test
-    @DisplayName("Выдвигаться можно только пока идёт обсуждение (BR-LEADER-1)")
+    @DisplayName("Выдвигаться по предложению можно только пока идёт обсуждение (BR-LEADER-1)")
     void cannotNominateAfterDecision() {
         nominate(members.get(1));
         delegate(members.get(2), members.get(1));
@@ -345,13 +455,26 @@ class LeaderElectionTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("После решения выдвигаются уже по задаче (BR-LEADER-1)")
+    void canNominateByTaskAfterDecision() {
+        nominate(members.get(1));
+        delegate(members.get(2), members.get(1));
+        acceptProposal();
+
+        legitimacyService.nominateForTask(members.get(3).getId(), taskId(), BUDGET);
+
+        assertThat(candidateRepository.findAllForTask(task()))
+                .extracting(candidate -> candidate.getMember().getId())
+                .contains(members.get(3).getId());
+    }
+
+    @Test
     @DisplayName("Повторное выдвижение не создаёт второго кандидата (BR-LEADER-1)")
     void nominationIsIdempotent() {
         nominate(members.get(1));
         nominate(members.get(1));
 
-        assertThat(candidateRepository.findAllForProposal(
-                proposalRepository.findById(proposalId).orElseThrow())).hasSize(1);
+        assertThat(candidacyRepository.findAllForProposal(proposal())).hasSize(1);
     }
 
     @Test
@@ -363,11 +486,10 @@ class LeaderElectionTest extends PostgresTestBase {
         delegate(members.get(3), boris);
         acceptProposal();
 
-        Proposal proposal = proposalRepository.findById(proposalId).orElseThrow();
-        assertThat(proposal.getBudget())
+        assertThat(proposal().getBudget())
                 .as("потолок не меняется: его утвердило сообщество")
                 .isEqualTo(12000L);
-        assertThat(proposal.getTaskBudget())
+        assertThat(task().getTaskBudget())
                 .as("лидер работает за свою цену внутри потолка")
                 .isEqualTo(BUDGET);
     }
@@ -397,30 +519,41 @@ class LeaderElectionTest extends PostgresTestBase {
         nominate(boris);
         legitimacyService.nominate(boris.getId(), proposalId, 4000L);
 
-        assertThat(candidateRepository.findForProposalAndMember(
-                proposalRepository.findById(proposalId).orElseThrow(), boris.getId())
+        assertThat(candidacyRepository.findForProposalAndMember(proposal(), boris.getId())
                 .orElseThrow().getPrice()).isEqualTo(4000L);
     }
 
     @Test
-    @DisplayName("Утрата мандата сбрасывает бюджет задачи, новый лидер приносит свой (BR-BUDGET-7)")
-    void mandateLossResetsTaskBudget() {
+    @DisplayName("Обойдённый лидер репутацию не получает (BR-LEADER-11)")
+    void overtakenLeaderGetsNoReputation() {
         User boris = members.get(1);
+        User veronika = members.get(2);
         nominate(boris);
-        delegateOthers(boris, 1);
+        nominate(veronika);
+        delegate(members.get(3), boris);
+        delegate(members.get(4), boris);
         acceptProposal();
+        assertThat(board().leader().memberId()).isEqualTo(boris.getId());
 
-        assertThat(proposalRepository.findById(proposalId).orElseThrow().getTaskBudget())
-                .isEqualTo(BUDGET);
+        delegateToTask(members.get(5), veronika);
+        delegateToTask(members.get(6), veronika);
+        delegateToTask(members.get(7), veronika);
+        assertThat(board().leader().memberId()).isEqualTo(veronika.getId());
 
-        // Отзываем доверие почти у всех: остаётся меньше 70% — мандат утрачен.
-        for (int i = 2; i < MEMBERS; i++) {
-            revoke(members.get(i));
-        }
+        // Закрываем задачу уже при новом лидере. В сообществе из десяти
+        // досрочка требует трёх голосов (BR-VOTE-11).
+        closureService.open(veronika.getId(), taskId());
+        closureService.vote(members.get(3).getId(), taskId(), true);
+        closureService.vote(members.get(4).getId(), taskId(), true);
+        closureService.vote(members.get(5).getId(), taskId(), true);
 
-        assertThat(proposalRepository.findById(proposalId).orElseThrow().getTaskBudget())
-                .as("бюджет принадлежал прежнему лидеру и сброшен")
-                .isNull();
+        assertThat(taskStage()).isEqualTo(TaskStage.CLOSED);
+        assertThat(reputationRepository.sumForMember(boris.getId()))
+                .as("обойдённому лидеру репутация не начисляется")
+                .isZero();
+        assertThat(reputationRepository.sumForMember(veronika.getId()))
+                .as("репутацию получает тот, кто довёл задачу до закрытия")
+                .isEqualTo(3);
     }
 
     /**
@@ -437,8 +570,16 @@ class LeaderElectionTest extends PostgresTestBase {
         legitimacyService.nominate(user.getId(), proposalId, BUDGET);
     }
 
+    private void nominateForTask(User user, long price) {
+        legitimacyService.nominateForTask(user.getId(), taskId(), price);
+    }
+
     private void delegate(User from, User to) {
         legitimacyService.delegate(from.getId(), proposalId, to.getId());
+    }
+
+    private void delegateToTask(User from, User to) {
+        legitimacyService.delegateToTask(from.getId(), taskId(), to.getId());
     }
 
     /**
@@ -457,20 +598,66 @@ class LeaderElectionTest extends PostgresTestBase {
         legitimacyService.revoke(from.getId(), proposalId);
     }
 
+    /**
+     * Отзывает доверие у всех, кроме самого лидера: поддержка становится
+     * нулевой ({@code BR-LEADER-10}). Себе передавать нечего, поэтому его
+     * собственный голос в журнале отсутствует и отзывать у него нечего.
+     */
+    private void revokeAllExcept(int leaderIndex) {
+        for (int i = 0; i < MEMBERS; i++) {
+            if (i != leaderIndex) {
+                revoke(members.get(i));
+            }
+        }
+    }
+
+    /**
+     * Кандидаты, лидер и доверие по задаче — чтение применяет правила мандата.
+     */
     private LegitimacyBoardResponse board() {
-        return legitimacyService.board(members.get(0).getId(), proposalId);
+        return legitimacyService.boardForTask(members.get(0).getId(), taskId());
     }
 
-    private ProposalStage stage() {
-        return proposalRepository.findById(proposalId).orElseThrow().getStage();
+    private Proposal proposal() {
+        return proposalRepository.findById(proposalId).orElseThrow();
     }
 
+    private Task task() {
+        return taskRepository.findByProposalId(proposalId).orElseThrow();
+    }
+
+    private UUID taskId() {
+        return task().getId();
+    }
+
+    private TaskStage taskStage() {
+        return task().getStage();
+    }
+
+    /**
+     * Даёт человеку репутацию за ранее закрытую задачу.
+     *
+     * <p>Репутация — это достижение за закрытую работу ({@code BR-REP-1}), а не
+     * произвольное число. Поэтому сначала появляется настоящая задача, затем в
+     * журнал пишется начисление за неё: тай-брейкер должен видеть данные той же
+     * формы, что и в жизни.
+     */
     private void addReputation(User member, long points) {
-        reputationRepository.save(ReputationEntry.forClosedTask(
-                member,
-                proposalRepository.findById(proposalId).orElseThrow(),
-                points,
-                Instant.now()));
+        UUID otherProposal = proposalService.create(members.get(0).getId(),
+                new CreateProposalRequest("Старая задача", "Описание", 12000L)).id();
+        legitimacyService.nominate(members.get(1).getId(), otherProposal, BUDGET);
+        legitimacyService.delegate(members.get(2).getId(), otherProposal,
+                members.get(1).getId());
+        legitimacyService.delegate(members.get(3).getId(), otherProposal,
+                members.get(1).getId());
+        for (int i = 0; i < VOTES_TO_ACCEPT; i++) {
+            proposalService.vote(members.get(i).getId(), otherProposal, true);
+        }
+        Task otherTask = taskRepository.findByProposalId(otherProposal).orElseThrow();
+        jdbcTemplate.update("""
+                insert into reputation_ledger (member_id, task_id, points, reason)
+                values (?, ?, ?, 'TASK_CLOSED')
+                """, member.getId(), otherTask.getId(), points);
     }
 
     private void setJoinedAt(User member, Instant joinedAt) {
@@ -485,10 +672,17 @@ class LeaderElectionTest extends PostgresTestBase {
     }
 
     private void cleanDatabase() {
+        expenseRepository.deleteAll();
+        attachmentRepository.deleteAll();
+        reportCommentRepository.deleteAll();
+        reportRepository.deleteAll();
+        closureVoteRepository.deleteAll();
         reputationRepository.deleteAll();
         mandateRepository.deleteAll();
         candidateRepository.deleteAll();
+        candidacyRepository.deleteAll();
         eventRepository.deleteAll();
+        taskRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();
