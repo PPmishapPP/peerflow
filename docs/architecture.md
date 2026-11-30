@@ -18,10 +18,11 @@
 | Часть | Состояние |
 |---|---|
 | Мобильное приложение | Один модуль (`android/`) на реальном API: вход, регистрация, вступление в сообщество, список и карточка предложения с голосованием, дискуссия, легитимность и лидер, отчёт лидера с бюджетом, закрытие задачи и живое обновление ленты. Демо-данные остались только на экране «боль» |
-| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список с секциями и сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий. Домены `auth`, `community`, `proposal`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
+| Веб-клиент | Каталог `web/` на том же API: те же экраны с полным паритетом, адаптивная раскладка для телефона и ПК, сессия в браузере, живые обновления. Раздаётся тем же сервером (`BR-WEB-1`) |
+| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список с секциями и сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
 | База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`) |
-| Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED` |
-| Тесты | Бэкенд — 302 теста на реальном PostgreSQL в контейнере; клиент — 161 модульный тест ViewModel, разбора SSE и демо-данных |
+| Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`. Подписываются оба клиента |
+| Тесты | Бэкенд — JUnit 5 на реальном PostgreSQL в контейнере, включая раздачу оболочки и закрытость API; Android — модульные тесты ViewModel, разбора SSE и демо-данных; веб — Vitest + Testing Library на фейковом `fetch` |
 | Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт); файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/` |
 
 > MVP собран целиком: человек вносит предложение с обязательным бюджетом,
@@ -39,10 +40,12 @@
 
 ## 2. Общая архитектура
 
-Монорепозиторий из двух частей:
+Монорепозиторий из трёх частей:
 
-- **Клиент** (`android/`) — Android, Kotlin + Jetpack
+- **Клиент Android** (`android/`) — Kotlin + Jetpack
   Compose. Общается с сервером по сети.
+- **Веб-клиент** (`web/`) — React + TypeScript + Vite. Собирается в статику,
+  которую раздаёт сервер: тот же origin, что у API, поэтому CORS нет.
 - **Сервер** (`backend/`) — Java 21 + Spring Boot 3.5. Хранит состояние,
   считает правила. Реализованы домены `auth` (вход, токены), `community`
   (члены, заявки на вступление, голоса), `proposal` (предложения, бюджет,
@@ -53,10 +56,16 @@
   `realtime` (SSE-поток событий).
 
 ```
-Андроид-приложение  ──HTTP/JSON──►  Сервер (Spring Boot)  ──►  PostgreSQL
-        ▲                                   │
-        └──────────real-time события────────┘
+Android-приложение ──┐
+                     ├──HTTP/JSON──► Сервер (Spring Boot) ──► PostgreSQL
+Браузер (web/)    ───┘                      │
+                     ▲                      │
+                     └──── real-time события┘
 ```
+
+Веб-клиент приходит с того же адреса: сервер отдаёт `index.html` и ресурсы
+сборки, а данные — по `/api/**`. Android и веб не знают друг о друге, общий у
+них только HTTP-контракт.
 
 Правило: **бизнес-правила считает сервер**, клиент их не дублирует. Иначе разные
 платформы разойдутся в трактовке.
@@ -135,7 +144,53 @@
 
 ---
 
-## 4. Сервер
+## 4. Веб-клиент
+
+Второй клиент рядом с Android. Отдельный каталог `web/`, тот же API, тот же
+сервер в качестве хоста. Правила сообщества не дублируются: клиент показывает
+присланные секции, порядок, счётчики, шкалы и остатки (`BR-WEB-5`).
+
+| Место в коде | Что делает | Отношение к требованиям |
+|---|---|---|
+| [`web/src/app/App.tsx`](../web/src/app/App.tsx) | Маршруты по состоянию сессии: вход и регистрация → заявка → сообщество | `BR-WEB-1`, `BR-WEB-4` |
+| [`web/src/app/AppShell.tsx`](../web/src/app/AppShell.tsx), [`Navigation.tsx`](../web/src/app/Navigation.tsx) | Шапка, навигация, счётчик заявок; одни пункты в нижней панели и в боковой колонке | `BR-WEB-2`, `BR-JOIN-5` |
+| [`web/src/app/index.css`](../web/src/app/index.css) | Токены оформления, точки перелома `720`/`1080`, тёмная тема по системной настройке | `BR-WEB-2` |
+| [`web/src/shared/api/client.ts`](../web/src/shared/api/client.ts) | Один `fetch`: `Authorization`, `application/problem+json` → текст ошибки, `401` → выход, файл отчёта скачивается с токеном | `BR-WEB-4`, `BR-WEB-7` |
+| [`web/src/shared/api/api.ts`](../web/src/shared/api/api.ts), [`types.ts`](../web/src/shared/api/types.ts) | Точки API и типы — зеркало серверных DTO | `BR-WEB-5` |
+| [`web/src/shared/session/SessionProvider.tsx`](../web/src/shared/session/SessionProvider.tsx) | Токен в `localStorage`, профиль при старте, выход с чисткой кэша, разлогин по `401` с объяснением, запуск SSE для члена | `BR-WEB-4`, `BR-WEB-6` |
+| [`web/src/shared/realtime/realtime.ts`](../web/src/shared/realtime/realtime.ts), [`sse.ts`](../web/src/shared/realtime/sse.ts) | Один SSE-поток на вкладку через `fetch`, построчный разбор, переподключение с задержкой | `BR-WEB-6` |
+| [`web/src/shared/realtime/useLiveRefresh.ts`](../web/src/shared/realtime/useLiveRefresh.ts) | Подписка экрана: событие инвалидирует его запросы, выбор сортировки сохраняется | `BR-DISC-1`, `BR-VOTE-4`, `BR-LIFE-7` |
+| [`web/src/features/auth/`](../web/src/features/auth/) | Вход и регистрация, клиентские подсказки тех же правил, фото одной multipart-формой | `BR-JOIN-1`, `BR-WEB-7` |
+| [`web/src/features/membership/`](../web/src/features/membership/) | Своя заявка и её состояния, очередь заявок с прогрессом до порога и голосом | `BR-JOIN-4`, `BR-JOIN-5`, `BR-WEB-3` |
+| [`web/src/features/proposal/`](../web/src/features/proposal/) | Список двумя секциями, сортировки, «Ждёт оценки», внесение предложения, карточка с голосом и метками | `BR-RANK-4`–`BR-RANK-6`, `BR-OVER-2`, `BR-BUDGET-2`, `BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1` |
+| [`web/src/features/discussion/`](../web/src/features/discussion/) | Дерево сообщений в присланном порядке, ответы, метки «по делу» | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`, `BR-REL-1` |
+| [`web/src/features/legitimacy/`](../web/src/features/legitimacy/) | Кандидаты с ценой и поддержкой, лидер со шкалой удержания, выдвижение, передача и отзыв доверия | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-3`, `BR-BUDGET-8` |
+| [`web/src/features/report/`](../web/src/features/report/) | Отчёт: файлы со скачиванием через API, журнал трат, готовые `budget`/`spent`/`remaining`, публикация | `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5` |
+| [`web/src/features/closure/`](../web/src/features/closure/) | Запуск закрытия лидером, голос «выполнено / нет», переход легитимности в репутацию | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1` |
+| [`web/src/features/profile/`](../web/src/features/profile/) | Профиль, репутация, кому передано доверие по задачам | `BR-REP-2`, `BR-LEGIT-3` |
+
+### Соглашения веб-клиента
+
+- **Серверные данные** — TanStack Query: кэш, перезапрос при возврате фокуса,
+  инвалидация по SSE. Формы — локальный `useState`; правило «что показать»
+  остаётся на сервере.
+- **Ошибки** — один класс на ответ сервера: человеку показывается `detail`,
+  сеть и `401` различаются, поэтому «нет связи» не выглядит как «нет прав».
+- **Сессия** — единая точка: ни один экран не решает сам, что делать при
+  истечении токена.
+- **Доступность** — нативные `button`/`input`/`label`, видимый фокус,
+  `aria-pressed` и `aria-current` у переключателей и навигации (`BR-WEB-2`).
+- **Тесты** — Vitest + Testing Library; сеть не поднимается, `fetch` и API
+  подменяются, поэтому проверяется поведение экрана, а не моки HTTP.
+
+### Дальше на веб-клиенте
+
+То же, что и в Android: push-уведомления, офлайн-режим и PWA осознанно вне
+MVP. Поведение веб-клиента записано отдельной спекой — `BR-WEB-1`…`BR-WEB-7`.
+
+---
+
+## 5. Сервер
 
 ### Общая часть
 
@@ -145,7 +200,8 @@
 | [`backend/…/PeerflowApplication.java`](../backend/src/main/java/ru/peerflow/PeerflowApplication.java) | Точка входа, `@ConfigurationPropertiesScan` | — |
 | [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ, включая окно ожидания оценки `relevanceWindow` | `BR-LIMIT-1`, `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7` |
 | [`backend/…/config/ClockConfig.java`](../backend/src/main/java/ru/peerflow/config/ClockConfig.java) | Бин `Clock`: единственный источник «сейчас» | `BR-VOTE-9` |
-| [`backend/…/config/SecurityConfig.java`](../backend/src/main/java/ru/peerflow/config/SecurityConfig.java) | Безопасность: `/api/auth/*` и health открыты, остальное требует JWT, сессий нет | `BR-PRIV-1` |
+| [`backend/…/config/SecurityConfig.java`](../backend/src/main/java/ru/peerflow/config/SecurityConfig.java) | Безопасность: health, `/api/auth/register|login` и оболочка клиента (`GET /**`) открыты; `/api/**` требует JWT; сессий нет | `BR-PRIV-1`, `BR-WEB-1` |
+| [`backend/…/config/WebClientConfig.java`](../backend/src/main/java/ru/peerflow/config/WebClientConfig.java) | Раздача собранного клиента из `static/` и SPA-фолбэк на `index.html` для путей роутера; `/api/**` и файлы с расширением не подменяются | `BR-WEB-1` |
 | [`backend/…/config/JwtProperties.java`](../backend/src/main/java/ru/peerflow/config/JwtProperties.java), [`JwtConfig.java`](../backend/src/main/java/ru/peerflow/config/JwtConfig.java) | Настройки и бин разбора JWT (HS256) | `BR-JOIN-1` |
 | [`backend/…/web/ApiExceptionHandler.java`](../backend/src/main/java/ru/peerflow/web/ApiExceptionHandler.java) | Перевод доменных исключений в `ProblemDetail` с русским текстом | — |
 | [`backend/src/main/resources/application.yml`](../backend/src/main/resources/application.yml) | Рабочие умолчания БД для локальной разработки, JPA `validate`, Flyway, Actuator, секрет JWT, `relevance-window: PT5H` | `BR-LIMIT-7` |
@@ -472,7 +528,7 @@ Flyway накатывает неприменённое до старта кон�
 
 ---
 
-## 5. Трассировка: требование → код
+## 6. Трассировка: требование → код
 
 Таблица «требование → код» руками не ведётся: она устаревает быстрее, чем её
 успевают править. Вместо неё — два источника, которые не могут разойтись с кодом.
@@ -514,30 +570,32 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 
 ---
 
-## 6. Технологический стек
+## 7. Технологический стек
 
 | Часть | Технологии |
 |---|---|
-| Клиент | Android (compileSdk 37, minSdk 26), Kotlin 2.3, Jetpack Compose (Material 3), Hilt, Navigation Compose, Retrofit 3 + OkHttp 5 + kotlinx-serialization |
+| Клиент Android | Android (compileSdk 37, minSdk 26), Kotlin 2.3, Jetpack Compose (Material 3), Hilt, Navigation Compose, Retrofit 3 + OkHttp 5 + kotlinx-serialization |
+| Веб-клиент | React 18 + TypeScript, Vite 6, TanStack Query, React Router; сборка — статика, раздаётся сервером |
 | Сервер | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper), Spring Security 6 (stateless JWT HS256) |
 | Данные | PostgreSQL (локальная установка), Flyway, JPA/Hibernate |
-| Тесты | Бэкенд: JUnit 5, Testcontainers с PostgreSQL 16 (`PostgresTestBase`). Клиент: JUnit 4, kotlinx-coroutines-test, фейки репозиториев |
-| Realtime | SSE (односторонний поток «сервер → клиент»): Spring `SseEmitter`, на клиенте — OkHttp с построчным разбором |
+| Тесты | Бэкенд: JUnit 5, Testcontainers с PostgreSQL 16 (`PostgresTestBase`). Android: JUnit 4, kotlinx-coroutines-test, фейки репозиториев. Веб: Vitest, Testing Library, jsdom на фейковом `fetch` |
+| Realtime | SSE (односторонний поток «сервер → клиент»): Spring `SseEmitter`; Android — OkHttp с построчным разбором, веб — `fetch` + `ReadableStream` |
 
 Техническое обоснование выбора стека — в истории решений (при необходимости
 заведём журнал решений отдельно).
 
 ---
 
-## 7. Развёртывание
+## 8. Развёртывание
 
 Окружения:
 
 | Окружение | Адрес | Что это |
 |---|---|---|
-| Локальная разработка | `http://localhost:8080` | PostgreSQL локально, `bootRun` |
+| Локальная разработка | `http://localhost:8080` | PostgreSQL локально, `bootRun`; тот же адрес отдаёт веб-клиент |
+| Разработка веб-клиента | `http://localhost:5173` | `npm run dev`, запросы `/api` проксируются на `8080` |
 | Эмулятор | `http://10.0.2.2:8080/` | хост компьютера с точки зрения эмулятора |
-| **Тестовый сервер** | `https://demiapp.ru:8443/` | временная площадка для проверки на реальном устройстве |
+| **Тестовый сервер** | `https://demiapp.ru:8443/` | временная площадка для проверки на реальном устройстве и в браузере |
 | Кооперативный сервер | `https://mayakspace.com/` | будущий постоянный хост, пока недоступен |
 
 Сервер на тестовой площадке поднимается как два контейнера (PostgreSQL +
@@ -547,10 +605,11 @@ backend), наружу публикуется только хост-nginx на �
 
 | Место | Что задаёт |
 |---|---|
-| [`backend/Dockerfile`](../backend/Dockerfile) | Сборка образа: temurin 21, непривилегированный пользователь, `gradle.properties` в образ не копируется |
-| [`backend/compose.prod.yaml`](../backend/compose.prod.yaml) | Стек `postgres` + `backend`, named volumes `postgres_data` и `attachments`, лимит памяти JVM, публикация базы на `POSTGRES_PORT` (по умолчанию `55432`) |
+| [`backend/Dockerfile`](../backend/Dockerfile) | Сборка образа: клиент собирается в `node:22-alpine` и попадает в статику сервера, затем temurin 21 и непривилегированный пользователь; `gradle.properties` в образ не копируется |
+| [`backend/compose.prod.yaml`](../backend/compose.prod.yaml) | Стек `postgres` + `backend`, контекст сборки — корень репозитория (нужны и `backend/`, и `web/`), named volumes `postgres_data` и `attachments`, лимит памяти JVM, публикация базы на `POSTGRES_PORT` (по умолчанию `55432`) |
+| [`.dockerignore`](../.dockerignore) | Что не попадает в контекст: `node_modules`, `dist`, сборочный мусор, секреты, документация |
 | [`backend/.env.example`](../backend/.env.example) | Шаблон секретов (`POSTGRES_PASSWORD`, `PEERFLOW_JWT_SECRET`, `POSTGRES_PORT`) |
-| [`backend/deploy/nginx-peerflow.conf`](../backend/deploy/nginx-peerflow.conf) | Проксирование `8443` → `127.0.0.1:8082` |
+| [`backend/deploy/nginx-peerflow.conf`](../backend/deploy/nginx-peerflow.conf) | Проксирование `8443` → `127.0.0.1:8082`; без буферизации, чтобы SSE шёл сразу |
 | [`backend/deploy.sh`](../backend/deploy.sh) | Обновление: `git pull` + пересборка и перезапуск стека на сервере |
 | [`backend/deploy/README.md`](../backend/deploy/README.md) | Инструкция: первый запуск, обновление, откат |
 

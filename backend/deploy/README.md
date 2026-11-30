@@ -17,6 +17,10 @@
         └── deploy/nginx-peerflow.conf
 ```
 
+Образ собирается из корня клона (`context: ..`): в него входят и сервер
+(`backend/`), и веб-клиент (`web/`), который собирается первым шагом
+`Dockerfile` и раздаётся тем же сервером. Отдельного контейнера для клиента нет.
+
 Секреты лежат **вне** клона, поэтому обновление кода их не трогает. Данные —
 в named volumes (`peerflow_postgres_data` и `peerflow_attachments`), их можно
 посмотреть так: `docker volume ls | grep peerflow`.
@@ -66,8 +70,15 @@ cd /opt/peerflow/app && bash backend/deploy.sh
 - обновляет ветку (`git fetch` + `pull --ff-only`), по умолчанию `master`;
   другую ветку можно передать аргументом: `bash backend/deploy.sh phase-2`;
 - пересобирает образ и перезапускает стек
-  (`docker compose up -d --build`);
+  (`docker compose up -d --build`); веб-клиент пересобирается внутри образа;
 - показывает статус и ждёт живости `http://127.0.0.1:8082/actuator/health`.
+
+Проверить, что клиент раздаётся, можно без браузера:
+
+```bash
+curl -fsS http://127.0.0.1:8082/ | head -5      # оболочка клиента
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/api/proposals  # 401
+```
 
 Миграции Flyway применяются сами при старте backend — отдельного шага нет.
 Данные и аватары сохраняются: том БД и каталог вложений не пересоздаются.

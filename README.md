@@ -29,16 +29,20 @@ PeerFlow отвечает на это тремя вещами: власть не
 | [`openspec/changes/`](openspec/changes/) | Изменения в работе и архив принятых решений |
 | [`docs/architecture.md`](docs/architecture.md) | Как система устроена сейчас, со ссылками на требования |
 | [`docs/plans/`](docs/plans/) | Исторические планы прежнего процесса (новые не пишутся) |
-| [`backend/`](backend/README.md) | Сервер: Java 21 + Spring Boot. Сообщество целиком: вход по JWT, заявки, предложения и голосование, дискуссия, легитимность и лидер, цена кандидата и бюджет задачи, отчёты, закрытие задачи, SSE-поток |
+| [`backend/`](backend/README.md) | Сервер: Java 21 + Spring Boot. Сообщество целиком: вход по JWT, заявки, предложения и голосование, дискуссия, легитимность и лидер, цена кандидата и бюджет задачи, отчёты, закрытие задачи, SSE-поток. Раздаёт и веб-клиент |
+| [`web/`](web/README.md) | Веб-клиент: React + TypeScript + Vite. Тот же сервер и API, адаптивная раскладка для телефона и ПК |
 | [`android/`](android/README.md) | Приложение: Kotlin + Jetpack Compose. Все рабочие экраны ходят в API; демо-данные остались только на вступлении «боль» |
 | `presentation/` | Слайды для показа сообществу |
 
 ## Как всё устроено
 
-Репозиторий — монорепо: рядом живут приложение, сервер и документация.
+Репозиторий — монорепо: рядом живут два клиента, сервер и документация.
 Поведение системы описано требованиями в `openspec/specs/`; техническое
 состояние — в `docs/architecture.md`. Порядок работы задан в
 [`AGENTS.md`](AGENTS.md).
+
+Клиента два, и оба ходят в один API: Android-приложение и браузер. Веб-клиент
+раздаёт тот же сервер, поэтому у него нет отдельного домена и CORS.
 
 ## Быстрый старт
 
@@ -47,6 +51,15 @@ PeerFlow отвечает на это тремя вещами: власть не
 ```powershell
 cd backend
 .\gradlew.bat bootRun --args="--spring.profiles.active=local"
+```
+
+Сообщество в браузере — `http://localhost:8080/`. Для разработки клиента с
+горячей перезагрузкой:
+
+```powershell
+cd web
+npm ci
+npm run dev
 ```
 
 Приложение (эмулятор ходит на `http://10.0.2.2:8080/`):
@@ -64,14 +77,16 @@ cd android
 .\gradlew.bat :app:assembleDebug -PpeerflowDebugBaseUrl=http://192.168.1.10:8080/
 ```
 
-Подробности — в [`backend/README.md`](backend/README.md) и
-[`android/README.md`](android/README.md). Развёртывание сервера и обновление
-изменений — [`backend/deploy/README.md`](backend/deploy/README.md); тестовый
-сервер PeerFlow — `https://demiapp.ru:8443/`.
+Подробности — в [`backend/README.md`](backend/README.md),
+[`web/README.md`](web/README.md) и [`android/README.md`](android/README.md).
+Развёртывание сервера и обновление изменений —
+[`backend/deploy/README.md`](backend/deploy/README.md); тестовый сервер
+PeerFlow — `https://demiapp.ru:8443/`.
 
 ## Тесты
 
 ```powershell
-cd backend; .\gradlew.bat test                     # 302 теста, Testcontainers (нужен Docker)
-cd android; .\gradlew.bat :app:testDebugUnitTest    # 161 тест
+cd backend; .\gradlew.bat test                     # Testcontainers (нужен Docker)
+cd web; npm test                                   # клиент, сеть не поднимается
+cd android; .\gradlew.bat :app:testDebugUnitTest
 ```

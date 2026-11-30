@@ -1,0 +1,117 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { SessionProvider, useSession } from '../shared/session/SessionProvider';
+import { AppShell } from './AppShell';
+import { LoginScreen } from '../features/auth/LoginScreen';
+import { RegisterScreen } from '../features/auth/RegisterScreen';
+import { JoinScreen } from '../features/membership/JoinScreen';
+import { JoinRequestsScreen } from '../features/membership/JoinRequestsScreen';
+import { ProposalListScreen } from '../features/proposal/ProposalListScreen';
+import { NewProposalScreen } from '../features/proposal/NewProposalScreen';
+import { ProposalDetailScreen } from '../features/proposal/ProposalDetailScreen';
+import { LeaderReportScreen } from '../features/report/LeaderReportScreen';
+import { CloseTaskScreen } from '../features/closure/CloseTaskScreen';
+import { ProfileScreen } from '../features/profile/ProfileScreen';
+import { Skeleton } from '../shared/ui/components';
+
+/**
+ * Корень веб-клиента.
+ *
+ * <p>Маршрут решает три состояния: не вошёл — вход и регистрация; вошёл, но
+ * не принят — заявка; принят — приложение (`BR-WEB-1`, `BR-WEB-4`). Пока
+ * профиль не прочитан, контент не показывается: иначе истёкший токен успел бы
+ * мелькнуть чужими данными.
+ */
+export function App() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            // `401` и прочие ответы сервера повторять бессмысленно.
+            retry: (failureCount, error) =>
+              !(error instanceof Error && 'status' in error) && failureCount < 2,
+            refetchOnWindowFocus: true,
+          },
+        },
+      }),
+  );
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <BrowserRouter>
+          <Root />
+        </BrowserRouter>
+      </SessionProvider>
+    </QueryClientProvider>
+  );
+}
+
+/**
+ * Маршруты по состоянию сессии. Вынесены отдельно: их проверяют тесты в
+ * окружении своих провайдеров, без сети и настоящего браузерного адреса.
+ */
+export function Root() {
+  const { state } = useSession();
+
+  if (state.status === 'loading') {
+    return (
+      <div className="center-screen" role="status" aria-live="polite">
+        <div className="auth-card">
+          <p className="muted">Загружаем сообщество…</p>
+          <Skeleton count={2} />
+        </div>
+      </div>
+    );
+  }
+
+  if (state.status === 'anonymous') {
+    return <AnonymousRoutes />;
+  }
+
+  if (!state.profile.member) {
+    // Вне оболочки нет `.app-main`, который держит поля, поэтому обёртка
+    // задаёт их сама: иначе заголовок и кнопка «Выйти» упираются в края.
+    return (
+      <div className="app-plain">
+        <Routes>
+          <Route path="/join" element={<JoinScreen />} />
+          <Route path="*" element={<Navigate to="/join" replace />} />
+        </Routes>
+      </div>
+    );
+  }
+
+  return (
+    <AppShell>
+      <Routes>
+        <Route path="/" element={<ProposalListScreen />} />
+        <Route path="/proposals/new" element={<NewProposalScreen />} />
+        <Route path="/proposals/:proposalId" element={<ProposalDetailScreen />} />
+        <Route path="/proposals/:proposalId/report" element={<LeaderReportScreen />} />
+        <Route path="/proposals/:proposalId/closure" element={<CloseTaskScreen />} />
+        <Route path="/join-requests" element={<JoinRequestsScreen />} />
+        <Route path="/profile" element={<ProfileScreen />} />
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="/register" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AppShell>
+  );
+}
+
+function AnonymousRoutes() {
+  const location = useLocation();
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginScreen />} />
+      <Route path="/register" element={<RegisterScreen />} />
+      <Route
+        path="*"
+        element={<Navigate to="/login" replace state={{ from: location.pathname }} />}
+      />
+    </Routes>
+  );
+}

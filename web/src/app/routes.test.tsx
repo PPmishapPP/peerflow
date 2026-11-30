@@ -1,0 +1,73 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { renderScreen } from '../test/render';
+import { Root } from './App';
+import { makeList } from '../test/fakes';
+import type { Profile } from '../shared/api/types';
+
+/**
+ * Переходы по состоянию сессии (`BR-WEB-1`, `BR-WEB-4`): что видно до входа,
+ * до приёма и после него.
+ */
+describe('маршруты по состоянию сессии', () => {
+  it('без токена любой внутренний адрес ведёт на вход', async () => {
+    renderScreen(<Root />, { api: {}, token: null, route: '/proposals/42' });
+
+    expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Предложения' })).not.toBeInTheDocument();
+  });
+
+  it('с действующим токеном показывает список предложений', async () => {
+    renderScreen(<Root />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue(makeList()),
+        pendingJoinRequests: vi.fn().mockResolvedValue([]),
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Предложения' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Логин')).not.toBeInTheDocument();
+  });
+
+  it('выход очищает токен и возвращает на вход', async () => {
+    const { tokenStore } = renderScreen(<Root />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue(makeList()),
+        pendingJoinRequests: vi.fn().mockResolvedValue([]),
+      },
+    });
+
+    await screen.findByRole('heading', { name: 'Предложения' });
+    await userEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+
+    expect(tokenStore.read()).toBeNull();
+    expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
+  });
+
+  it('непринятого ведёт на заявку, а не в сообщество', async () => {
+    const applicant: Profile = {
+      id: 'u9',
+      login: 'guest',
+      displayName: 'Гость',
+      about: null,
+      avatarPath: null,
+      member: false,
+      communityId: 'c1',
+    };
+
+    renderScreen(<Root />, {
+      profile: applicant,
+      api: { myJoinRequest: vi.fn().mockResolvedValue(null) },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Заявка в сообщество' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Предложения' })).not.toBeInTheDocument();
+  });
+
+  it('истёкший токен (профиль не читается) уводит на вход', async () => {
+    renderScreen(<Root />, { api: {}, profile: null });
+
+    expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
+  });
+});

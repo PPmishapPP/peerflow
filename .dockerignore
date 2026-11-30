@@ -1,0 +1,48 @@
+# Контекст сборки образа сервера — корень репозитория.
+#
+# Почему корень: образ собирает и веб-клиент (`web/`), и сервер (`backend/`),
+# а Docker не умеет копировать файлы выше каталога контекста. Поэтому контекст
+# шире, чем раньше, а этот файл отсекает всё, что внутри образа не нужно.
+
+# --- Мусор сборки ---
+backend/build/
+backend/.gradle/
+backend/.kotlin/
+backend/out/
+# Клиент собирается внутри образа заново: готовый `dist` только мешал бы.
+web/dist/
+web/node_modules/
+web/coverage/
+# Артефакт `tsc -b` — локальный, в контейнере пересоздаётся.
+web/tsconfig.tsbuildinfo
+
+# --- Локальные настройки и данные ---
+# В gradle.properties путь к JDK Windows — внутри Linux-контейнера он неверен.
+backend/gradle.properties
+backend/storage/
+backend/src/main/resources/application-local.yml
+backend/src/main/resources/application-local.properties
+
+# --- Секреты ---
+.env
+.env.*
+!backend/.env.example
+
+# --- Служебное ---
+.git/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+**/*.iml
+**/.DS_Store
+**/Thumbs.db
+
+# --- Документация и слайды в образе не нужны ---
+docs/
+openspec/
+presentation/
+README.md
+backend/README.md
+web/README.md
+android/

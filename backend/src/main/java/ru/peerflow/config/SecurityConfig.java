@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -22,10 +23,14 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * Безопасность сервера.
  *
- * <p>Контент сообщества закрыт ({@code BR-PRIV-1}): любой запрос, кроме
- * проверки живости и самих регистрации/входа, требует действующего токена.
- * Регистрация и вход открыты по необходимости — иначе войти было бы некому
- * ({@code BR-JOIN-1}).
+ * <p>Контент сообщества закрыт ({@code BR-PRIV-1}): любой запрос к данным,
+ * кроме проверки живости и самих регистрации/входа, требует действующего
+ * токена. Регистрация и вход открыты по необходимости — иначе войти было бы
+ * некому ({@code BR-JOIN-1}).
+ *
+ * <p>Открыта только оболочка веб-клиента — статика и пути его роутера
+ * ({@code BR-WEB-1}). Это не раскрывает данные: {@code /api/**} проверяется
+ * раньше и остаётся закрытым, а оболочка без токена показывает экран входа.
  *
  * <p>Схема без сессий: токен приходит в заголовке {@code Authorization} и
  * проверяется по подписи, состояние на сервере не хранится. CSRF не нужен по
@@ -64,6 +69,12 @@ public class SecurityConfig {
                         // BR-JOIN-1: без этих двух точек войти невозможно.
                         .requestMatchers("/api/auth/register", "/api/auth/login")
                         .permitAll()
+                        // BR-PRIV-1: данные сообщества закрыты — правило стоит
+                        // раньше оболочки, чтобы `/api/**` не попал под неё.
+                        .requestMatchers("/api/**").authenticated()
+                        // BR-WEB-1: оболочка клиента открыта — иначе некому
+                        // показать экран входа. Данные она не содержит.
+                        .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(Customizer.withDefaults())

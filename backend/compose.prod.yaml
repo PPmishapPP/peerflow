@@ -48,8 +48,12 @@ services:
 
   backend:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # Контекст — корень репозитория: в образ входят и сервер (`backend/`),
+      # и веб-клиент (`web/`), который собирается там же и раздаётся сервером.
+      # Docker не умеет копировать файлы выше контекста, поэтому он шире, а
+      # лишнее отсекает `.dockerignore` в корне.
+      context: ..
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     ports:
       - "127.0.0.1:8082:8080"
