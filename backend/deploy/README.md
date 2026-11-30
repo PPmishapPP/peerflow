@@ -51,6 +51,9 @@
    cd /opt/peerflow/app && bash backend/deploy.sh
    ```
 
+> Перед первым запуском настройте зеркало Docker Hub — см. раздел
+> «Зеркало Docker Hub» ниже.
+
 ## Обновление после изменений в backend
 
 На сервере — одна команда:
@@ -68,6 +71,69 @@ cd /opt/peerflow/app && bash backend/deploy.sh
 
 Миграции Flyway применяются сами при старте backend — отдельного шага нет.
 Данные и аватары сохраняются: том БД и каталог вложений не пересоздаются.
+
+## Доступ к базе с ПК
+
+База стенда опубликована наружу, поэтому подключаться можно любым клиентом
+(psql, DBeaver, JDBC, панель БД в IDE) без SSH-туннеля. Это осознанная граница
+тестовой площадки, `BR-ENV-1`; боевое окружение так не настраивается.
+
+| Параметр | Значение |
+|---|---|
+| Хост | `demiapp.ru` |
+| Порт | `55432` (переопределяется `POSTGRES_PORT` в `/opt/peerflow/.env`) |
+| База | `peerflow` |
+| Пользователь | `peerflow` |
+| Пароль | `POSTGRES_PASSWORD` из `/opt/peerflow/.env` |
+| Режим | обычное подключение, без SSL |
+
+Порт `5432` на этом сервере занят базой соседнего приложения `groupdating` —
+не путать: `groupdating` и `peerflow` — разные базы с разными паролями.
+
+Пример подключения:
+
+```bash
+psql "host=demiapp.ru port=55432 dbname=peerflow user=peerflow"
+```
+
+Внутри стека backend по-прежнему ходит на `postgres:5432` по имени сервиса —
+публикация порта на это не влияет.
+
+> Порт открыт в интернет и защищён только паролем: файрвол на хосте выключен,
+> ограничения по IP нет. На тестовом стенде это принято. Если стенд станет
+> публичным, сначала закройте порт или введите роль с правами только на чтение.
+
+## Зеркало Docker Hub (обязательно на этом сервере)
+
+Сборка тянет базовые образы `eclipse-temurin:21-jdk` и `eclipse-temurin:21-jre`
+из Docker Hub. С сервера `demiapp.ru` Docker Hub отдаёт метаданные нестабильно:
+TCP и TLS-рукопожатие проходят (обычный `curl` к `auth.docker.io` отвечает
+`200`), но демон `dockerd` получает таймаут при чтении ответа реестра. Сборка
+падает на шаге:
+
+```
+ERROR [backend internal] load metadata for docker.io/library/eclipse-temurin:21-jdk
+failed to fetch anonymous token: unable to decode token response: read tcp ... read: connection timed out
+```
+
+Это не дефект `Dockerfile` и не лечится офлайн-слоями: метаданные запрашиваются
+всегда. Решение — тянуть образы через зеркало. В `/etc/docker/daemon.json`:
+
+```json
+{
+  "registry-mirrors": [
+    "https://mirror.gcr.io",
+    "https://docker.m.daocloud.io"
+  ]
+}
+```
+
+Затем `systemctl restart docker`. Контейнеры с `restart: unless-stopped`
+поднимутся сами; перезапуск затрагивает все стеки на хосте (в том числе
+соседний `groupdating`). Проверка — `docker info | grep -A3 'Registry Mirrors'`.
+
+> Если `/etc/docker/daemon.json` до этого не было, откат — удалить файл и
+> перезапустить демон.
 
 ## Полезные команды
 
