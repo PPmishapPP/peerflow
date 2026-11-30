@@ -31,18 +31,19 @@ PeerFlow отвечает на это тремя вещами: власть не
 | [`docs/plans/`](docs/plans/) | Исторические планы прежнего процесса (новые не пишутся) |
 | [`backend/`](backend/README.md) | Сервер: Java 21 + Spring Boot. Сообщество целиком: вход по JWT, заявки, предложения и голосование, дискуссия, легитимность и лидер, цена кандидата и бюджет задачи, отчёты, закрытие задачи, SSE-поток. Раздаёт и веб-клиент |
 | [`web/`](web/README.md) | Веб-клиент: React + TypeScript + Vite. Тот же сервер и API, адаптивная раскладка для телефона и ПК |
-| [`android/`](android/README.md) | Приложение: Kotlin + Jetpack Compose. Все рабочие экраны ходят в API; демо-данные остались только на вступлении «боль» |
+| [`android/`](android/README.md) | Приложение: Kotlin + Jetpack Compose. **Заморожено** (`BR-CLIENT-1`): код сохранён, но не развивается и не служит источником требований |
 | `presentation/` | Слайды для показа сообществу |
 
 ## Как всё устроено
 
-Репозиторий — монорепо: рядом живут два клиента, сервер и документация.
-Поведение системы описано требованиями в `openspec/specs/`; техническое
-состояние — в `docs/architecture.md`. Порядок работы задан в
-[`AGENTS.md`](AGENTS.md).
+Репозиторий — монорепо: сервер, веб-клиент и документация. Поведение системы
+описано требованиями в `openspec/specs/`; техническое состояние — в
+`docs/architecture.md`. Порядок работы задан в [`AGENTS.md`](AGENTS.md).
 
-Клиента два, и оба ходят в один API: Android-приложение и браузер. Веб-клиент
-раздаёт тот же сервер, поэтому у него нет отдельного домена и CORS.
+Клиент сейчас один — браузерный. Веб-версию раздаёт тот же сервер, поэтому у
+неё нет отдельного домена и CORS. Android-приложение остаётся в репозитории
+замороженным: его вернут в поддержку, когда веб-клиент стабилизируется и им
+начнут пользоваться люди (`BR-CLIENT-1`).
 
 ## Быстрый старт
 
@@ -62,31 +63,17 @@ npm ci
 npm run dev
 ```
 
-Приложение (эмулятор ходит на `http://10.0.2.2:8080/`):
+Подробности — в [`backend/README.md`](backend/README.md) и
+[`web/README.md`](web/README.md). Развёртывание сервера и обновление
+изменений — [`backend/deploy/README.md`](backend/deploy/README.md); тестовый
+сервер PeerFlow — `https://demiapp.ru:8443/`.
 
-```powershell
-cd android
-.\gradlew.bat :app:installDebug
-adb shell am start -n ru.peerflow.demo/.MainActivity
-```
-
-Проверка на реальном устройстве (адрес сервера можно переопределить при сборке):
-
-```powershell
-cd android
-.\gradlew.bat :app:assembleDebug -PpeerflowDebugBaseUrl=http://192.168.1.10:8080/
-```
-
-Подробности — в [`backend/README.md`](backend/README.md),
-[`web/README.md`](web/README.md) и [`android/README.md`](android/README.md).
-Развёртывание сервера и обновление изменений —
-[`backend/deploy/README.md`](backend/deploy/README.md); тестовый сервер
-PeerFlow — `https://demiapp.ru:8443/`.
+Android-приложение (`android/`) заморожено и в быстрый старт не входит: его
+сборка описана в [`android/README.md`](android/README.md) на случай разморозки.
 
 ## Тесты
 
 ```powershell
 cd backend; .\gradlew.bat test                     # Testcontainers (нужен Docker)
 cd web; npm test                                   # клиент, сеть не поднимается
-cd android; .\gradlew.bat :app:testDebugUnitTest
 ```

@@ -53,6 +53,10 @@
   не меняются. Потерянный сценарий — отказ валидации.
 - `ADDED` — для нового поведения. `REMOVED` — когда правило уходит совсем,
   с причиной и указанием, где искать замену.
+- **Переименование — отдельная операция `RENAMED`.** Новая строка заголовка не
+  переименовывает требование: `MODIFIED` с новым именем упадёт с «не найдено».
+  Пишется пара `FROM:` / `TO:`, а `MODIFIED` (если он есть) ссылается на **новое**
+  имя.
 - **Одно правило — одна спека.** Правило не дублируется в чужой спеке: там, где
   оно упоминается по смыслу, ставится ссылка. Дубль делает «источник правды»
   двусмысленным.
@@ -83,36 +87,45 @@ peerflow/
 │   ├── architecture.md    — как система устроена сейчас
 │   └── plans/             — исторические планы прежнего процесса
 ├── backend/               — сервер: Java 21 + Spring Boot
-├── android/               — приложение: Kotlin + Jetpack Compose
+├── web/                   — веб-клиент: React + TypeScript + Vite (поддерживается)
+├── android/               — приложение: Kotlin + Jetpack Compose (заморожено)
 └── presentation/          — слайды
 ```
 
 Домены спек: `membership`, `voting`, `proposal-lifecycle`, `proposal-ranking`,
 `budget`, `discussion`, `spam-hiding`, `legitimacy`, `reputation`, `reporting`,
-`task-closure`, `product-baseline`.
+`task-closure`, `product-baseline`, `web-client`.
 
 ## Технологии и ограничения
 
 - Бэкенд: Java 21, Spring Boot 3.x, Gradle, PostgreSQL, Flyway, JPA/Hibernate,
   JUnit 5 + Testcontainers.
-- Клиент: только Android, Kotlin + Jetpack Compose.
+- Клиент: веб-версия в `web/` (React + TypeScript + Vite) — единственный
+  поддерживаемый клиент (`BR-CLIENT-1`). `android/` заморожен: код остаётся,
+  но не развивается и источником требований не служит.
 - Перед написанием кода сущностей JPA — активировать навык `spring-data-jpa` и
   следовать его правилам; при отклонении сначала спросить разработчика.
 - Держаться рамок MVP: без реальных денег и эскроу, без push-уведомлений, без
-  деплоя и CI/CD, без защиты от сговора и без обязательного кворума — это
-  осознанно отложено и записано требованием в спеке `product-baseline`.
+  деплоя и CI/CD, без защиты от сговора, без обязательного кворума и без
+  мобильных приложений — это осознанно отложено и записано требованием в спеке
+  `product-baseline`.
 
 ## Команды
 
 ```powershell
-# Приложение
-cd android; .\gradlew.bat :app:assembleDebug
-cd android; .\gradlew.bat :app:testDebugUnitTest
+# Клиент
+cd web; npm ci
+cd web; npm run dev                 # разработка с горячей перезагрузкой
+cd web; npm test
+cd web; npm run build
 
 # Сервер
 cd backend; .\gradlew.bat test
 cd backend; .\gradlew.bat bootRun --args="--spring.profiles.active=local"
 ```
+
+`android/` заморожен (`BR-CLIENT-1`): его сборка и тесты не входят в рабочий
+цикл и запускаются только при разморозке приложения.
 
 ```powershell
 # OpenSpec
