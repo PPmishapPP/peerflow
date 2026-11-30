@@ -10,7 +10,10 @@
 #     зависят от каталога, из которого запущен compose.
 #   - backend публикует порт ТОЛЬКО на localhost (127.0.0.1:8082) — снаружи
 #     недоступен; его проксирует хост-nginx (см. deploy/nginx-peerflow.conf).
-#   - postgres наружу не публикуется: подключение только внутри сети стека.
+#   - postgres публикуется наружу на порту ${POSTGRES_PORT:-55432} — это
+#     осознанная граница тестового стенда (BR-ENV-1): разработчик подключается
+#     к базе с ПК штатным клиентом. Порт 5432 занят соседним стеком groupdating,
+#     поэтому по умолчанию 55432.
 #   - секреты — в файле .env рядом с каталогом развёртывания (в git не попадает).
 #   - данные (БД и аватары) переживают пересоздание контейнеров: named volume
 #     для PostgreSQL и named volume для вложений.
@@ -28,6 +31,12 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-peerflow}
       POSTGRES_USER: ${POSTGRES_USER:-peerflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    # Доступ к базе стенда с ПК (BR-ENV-1). 5432 на хосте занят соседним
+    # приложением, поэтому порт по умолчанию — 55432; меняется в .env.
+    # Удалённые подключения требуют пароля: в pg_hba.conf образа trust выдан
+    # только 127.0.0.1 и ::1, всё остальное — scram-sha-256.
+    ports:
+      - "${POSTGRES_PORT:-55432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s

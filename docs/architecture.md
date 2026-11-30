@@ -548,8 +548,8 @@ backend), наружу публикуется только хост-nginx на �
 | Место | Что задаёт |
 |---|---|
 | [`backend/Dockerfile`](../backend/Dockerfile) | Сборка образа: temurin 21, непривилегированный пользователь, `gradle.properties` в образ не копируется |
-| [`backend/compose.prod.yaml`](../backend/compose.prod.yaml) | Стек `postgres` + `backend`, named volumes `postgres_data` и `attachments`, лимит памяти JVM |
-| [`backend/.env.example`](../backend/.env.example) | Шаблон секретов (`POSTGRES_PASSWORD`, `PEERFLOW_JWT_SECRET`) |
+| [`backend/compose.prod.yaml`](../backend/compose.prod.yaml) | Стек `postgres` + `backend`, named volumes `postgres_data` и `attachments`, лимит памяти JVM, публикация базы на `POSTGRES_PORT` (по умолчанию `55432`) |
+| [`backend/.env.example`](../backend/.env.example) | Шаблон секретов (`POSTGRES_PASSWORD`, `PEERFLOW_JWT_SECRET`, `POSTGRES_PORT`) |
 | [`backend/deploy/nginx-peerflow.conf`](../backend/deploy/nginx-peerflow.conf) | Проксирование `8443` → `127.0.0.1:8082` |
 | [`backend/deploy.sh`](../backend/deploy.sh) | Обновление: `git pull` + пересборка и перезапуск стека на сервере |
 | [`backend/deploy/README.md`](../backend/deploy/README.md) | Инструкция: первый запуск, обновление, откат |
@@ -558,6 +558,13 @@ backend), наружу публикуется только хост-nginx на �
 выставляет владельца из образа. Bind-mount каталога вложений принадлежал бы
 `root`, а backend пишет под непривилегированным пользователем, и загрузка
 аватара падала бы с `500`.
+
+База стенда доступна с ПК: `postgres` публикует порт `55432`
+(`POSTGRES_PORT` в `.env`) на всех интерфейсах сервера, а не только внутри
+docker-сети. Порт `5432` занят базой соседнего приложения `groupdating`.
+Это граница тестовой площадки (`BR-ENV-1`): боевое окружение порт БД наружу
+не публикует. Удалённые подключения требуют пароля — в `pg_hba.conf` образа
+`trust` выдан только `127.0.0.1` и `::1`.
 
 Обновление кода на сервере — `bash backend/deploy.sh` из клона репозитория
 (`/opt/peerflow/app`); секреты (`.env`) лежат вне клона.
