@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../test/render';
 import { Root } from './App';
-import { makeList } from '../test/fakes';
+import { makeList, makeMemberProfile } from '../test/fakes';
 import type { Profile } from '../shared/api/types';
 
 /**
@@ -70,5 +70,19 @@ describe('маршруты по состоянию сессии', () => {
     renderScreen(<Root />, { api: {}, profile: null });
 
     expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
+  });
+
+  it('прямой адрес чужого профиля открывает профиль, а не «не найдено»', async () => {
+    renderScreen(<Root />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue(makeList()),
+        pendingJoinRequests: vi.fn().mockResolvedValue([]),
+        memberOverview: vi.fn().mockResolvedValue(makeMemberProfile()),
+      },
+      route: '/members/u2',
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Профиль члена' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Борис' })).toBeInTheDocument();
   });
 });

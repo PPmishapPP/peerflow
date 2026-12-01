@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Avatar } from './components';
 import type { AvatarSize } from './components';
 import { useAvatarUrl, useJoinRequestAvatarUrl } from './useAvatarUrl';
@@ -32,6 +33,41 @@ export function PersonAvatar({
 }) {
   const src = useAvatarUrl(userId, hasAvatar === true, revision);
   return <Avatar name={name} src={src} size={size} />;
+}
+
+/**
+ * Имя человека — ссылка в его профиль (`BR-WEB-13`).
+ *
+ * <p>Одна точка на все места, где клиент называет человека: ветка обсуждения,
+ * отчёты и комментарии, доска легитимности, кандидаты, шапка задачи, очередь
+ * заявок. Правило «имя ведёт в профиль везде» выполняется структурно, а не
+ * перечислением экранов.
+ *
+ * <p>Оформление наследуется от окружающего текста: имя не становится синим, а
+ * отличием служат курсор и фокус. В плотных списках синие имена в каждой
+ * строке сделали бы экран шумным.
+ *
+ * <p>Внутрь уже существующей ссылки компонент не ставится: вложенные `a`
+ * недопустимы. Там, где вся карточка — ссылка (список предложений и задач),
+ * имя остаётся текстом, и человек попадает в профиль из раздела «Члены».
+ */
+export function PersonName({
+  userId,
+  name,
+  className = '',
+}: {
+  userId: string | null | undefined;
+  name: string;
+  className?: string;
+}) {
+  if (!userId) {
+    return <span className={className}>{name}</span>;
+  }
+  return (
+    <Link to={`/members/${userId}`} className={`person-name ${className}`.trim()}>
+      {name}
+    </Link>
+  );
 }
 
 /**

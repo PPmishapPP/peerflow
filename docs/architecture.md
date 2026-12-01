@@ -1,6 +1,6 @@
 # PeerFlow — устройство системы
 
-Обновлено: 30.11.2026
+Обновлено: 01.12.2026
 
 Этот документ описывает, **как система устроена сейчас**. Не «что нужно
 сделать» (это в [`openspec/changes/`](../openspec/changes/)), а «как оно есть на
@@ -17,9 +17,9 @@
 
 | Часть | Состояние |
 |---|---|
-| Веб-клиент | Каталог `web/` — **единственный поддерживаемый клиент** (`BR-CLIENT-1`): те же экраны, адаптивная раскладка для телефона и ПК, сессия в браузере, живые обновления. Раздаётся тем же сервером (`BR-WEB-1`) |
+| Веб-клиент | Каталог `web/` — **единственный поддерживаемый клиент** (`BR-CLIENT-1`): те же экраны плюс раздел «Члены» с чужим профилем, адаптивная раскладка для телефона и ПК, сессия в браузере, живые обновления. Раздаётся тем же сервером (`BR-WEB-1`) |
 | Мобильное приложение | Заморожено (`BR-CLIENT-1`): код `android/` остаётся в репозитории, но не развивается, не собирается как обязательный шаг и не служит источником требований. Раздел 3 описывает фактическое состояние кода на момент заморозки |
-| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список двумя разделами («Задачи» / «Предложения») с раздельными сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `task`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
+| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения с обязательным потолком бюджета, список двумя разделами («Задачи» / «Предложения») с раздельными сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, репутация, отчёты с вложениями и тратами бюджета, закрытие задачи голосованием, раздел «Члены» с чужим профилем, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `task`, `discussion`, `relevance`, `legitimacy`, `reputation`, `report`, `realtime` наполнены |
 | База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`), `V15` (`task`), `V16` (`report`, `report_comment`, метки отчётов), `V17` (владение работой переехало на `task_id`, `candidacy`), `V18` (стадии предложения `DISCUSSION`/`ACCEPTED`/`REJECTED`) |
 | Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`. Подписывается веб-клиент; Android-код содержал своего потребителя SSE и не развивается |
 | Тесты | Бэкенд — JUnit 5 на реальном PostgreSQL в контейнере, включая раздачу оболочки и закрытость API; веб — Vitest + Testing Library на фейковом `fetch`. Тесты Android оставлены вместе с кодом и при заморозке не запускаются |
@@ -35,6 +35,8 @@
 > легитимности лидера при закрытии становится репутацией. Дискуссия и счётчики
 > обновляются по SSE без перезагрузки экрана. Порядок аргументов и предложений
 > задают только явные метки «по делу»: «вниз» опускает, но ничего не скрывает.
+> Состав сообщества — раздел «Члены»: кто в нём, как голосовал и кому передал
+> доверие; порядок списка выбирает человек, значения считает сервер.
 
 ---
 
@@ -169,7 +171,7 @@ push-уведомления, офлайн-режим, защита от сгов
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
 | [`web/src/app/App.tsx`](../web/src/app/App.tsx) | Маршруты по состоянию сессии: вход и регистрация → заявка → сообщество | `BR-WEB-1`, `BR-WEB-4` |
-| [`web/src/app/AppShell.tsx`](../web/src/app/AppShell.tsx), [`Navigation.tsx`](../web/src/app/Navigation.tsx) | Шапка, навигация, счётчик заявок; одни пункты в нижней панели и в боковой колонке | `BR-WEB-2`, `BR-JOIN-5` |
+| [`web/src/app/AppShell.tsx`](../web/src/app/AppShell.tsx), [`Navigation.tsx`](../web/src/app/Navigation.tsx) | Шапка, навигация, счётчик заявок: «Предложения», «Заявки» (или «Вступление»), «Члены», «Профиль»; одни пункты в нижней панели и в боковой колонке | `BR-WEB-2`, `BR-WEB-13`, `BR-JOIN-5` |
 | [`web/src/app/index.css`](../web/src/app/index.css) | Токены оформления, точки перелома `720`/`1080`, тёмная тема по системной настройке | `BR-WEB-2` |
 | [`web/src/shared/api/client.ts`](../web/src/shared/api/client.ts) | Один `fetch`: `Authorization`, `application/problem+json` → текст ошибки, `401` → выход, файл отчёта скачивается с токеном | `BR-WEB-4`, `BR-WEB-7` |
 | [`web/src/shared/api/api.ts`](../web/src/shared/api/api.ts), [`types.ts`](../web/src/shared/api/types.ts) | Точки API и типы — зеркало серверных DTO | `BR-WEB-5` |
@@ -184,10 +186,14 @@ push-уведомления, офлайн-режим, защита от сгов
 | [`web/src/features/task/`](../web/src/features/task/) | Страница задачи: отчёты в их порядке, файлы со скачиванием через API, комментарии с ответом лидера, готовые `budget`/`spent`/`remaining`, публикация отчёта и траты | `BR-TASK-2`, `BR-TASK-3`, `BR-TASK-5`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5` |
 | [`web/src/features/closure/`](../web/src/features/closure/) | `TaskClosureSection` внутри страницы задачи: запуск закрытия лидером, голос «выполнено / нет», переход легитимности в репутацию | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1` |
 | [`web/src/shared/ui/components.tsx`](../web/src/shared/ui/components.tsx) | `Avatar` с необязательным фото: при `null`, ошибке загрузки и ошибке декодирования показывает инициалы; `size` — ступень шкалы (`sm` 32 px, `md` 40 px, `lg` 72 px), а не булев флаг | `BR-WEB-12` |
-| [`web/src/shared/ui/PersonAvatar.tsx`](../web/src/shared/ui/PersonAvatar.tsx) | Лицо человека в карточке: `PersonAvatar` по признаку фото профиля, `ApplicantAvatar` — по фото заявки до приёма; одна пара «признак + ссылка» на все экраны | `BR-WEB-12` |
+| [`web/src/shared/ui/PersonAvatar.tsx`](../web/src/shared/ui/PersonAvatar.tsx) | Лицо человека в карточке: `PersonAvatar` по признаку фото профиля, `ApplicantAvatar` — по фото заявки до приёма; `PersonName` — имя ссылкой в профиль (`/members/:id`); одна пара «признак + ссылка» на все экраны | `BR-WEB-12`, `BR-WEB-13` |
 | [`web/src/shared/ui/avatarCache.ts`](../web/src/shared/ui/avatarCache.ts) | Общий на сессию склад ссылок на фото: один запрос на человека и ревизию, подписка карточек, вытеснение старых записей, очистка при выходе | `BR-PRIV-1`, `BR-WEB-4`, `BR-WEB-12` |
 | [`web/src/shared/ui/AvatarPicker.tsx`](../web/src/shared/ui/AvatarPicker.tsx), [`avatarCrop.ts`](../web/src/shared/ui/avatarCrop.ts) | Выбор миниатюры: квадратная область поверх фото, круглая маска-предпросмотр, перемещение серединой, размер — перетаскиванием угла, щипок и клавиатура; расчёт области (`moveCrop`, `resizeCrop`, `zoomCrop`) и вырезка кадра живут в чистом `avatarCrop`. Размер площадки читается `ResizeObserver`, нулевой замер повторяется на следующем кадре, а масштаб никогда не считается нулём — иначе фото и рамка сжались бы в точку и тень рамки залила бы площадку серым | `BR-WEB-2`, `BR-WEB-9` |
 | [`web/src/shared/ui/useAvatarUrl.ts`](../web/src/shared/ui/useAvatarUrl.ts) | Хуки `useAvatarUrl` и `useJoinRequestAvatarUrl`: берут ссылку из общего склада, а файл качается по токену через `client.blob`; адрес файла не подставляется в `src` напрямую | `BR-PRIV-1`, `BR-WEB-12` |
+| [`web/src/features/members/MembersScreen.tsx`](../web/src/features/members/MembersScreen.tsx) | Раздел «Члены»: одна горизонтальная строка «фото, имя, описание, дата вступления со стажем, репутация», три порядка списка с запоминанием выбора, состояния загрузки, пустоты и ошибки | `BR-JOIN-8`, `BR-WEB-13`, `BR-WEB-14` |
+| [`web/src/features/members/MemberProfileScreen.tsx`](../web/src/features/members/MemberProfileScreen.tsx) | Чужой профиль одним запросом: карточка с датой вступления и стажем, дата регистрации аккаунта, репутация, голоса по предложениям, передачи доверия; пустые блоки объяснены | `BR-JOIN-9`, `BR-VOTE-16`, `BR-LEGIT-8`, `BR-WEB-13` |
+| [`web/src/shared/format.ts`](../web/src/shared/format.ts) | `formatDate` — дата без времени, `formatTenure` — стаж «дни / месяцы / годы с остатком» по присланной дате; рядом с `formatDateTime`, `formatDeadline`, `plural` | `BR-JOIN-8`, `BR-WEB-5` |
+| [`web/src/features/members/memberSort.ts`](../web/src/features/members/memberSort.ts) | Три порядка списка членов (`name`, `joined`, `reputation`) и запись выбора в `localStorage` под `peerflow.members.sort` | `BR-WEB-14` |
 | [`web/src/features/profile/`](../web/src/features/profile/) | Профиль на одном агрегате: правка имени и описания, замена и удаление фото, репутация, кому передано доверие со стадией предмета, свои голоса на обсуждении со сроком решения, свои задачи с мандатом лидера | `BR-REP-2`, `BR-LEGIT-2`, `BR-LEGIT-7`, `BR-WEB-10`, `BR-WEB-11`, `BR-VOTE-14`, `BR-VOTE-15`, `BR-LEADER-12` |
 
 ### Выбор миниатюры
@@ -235,6 +241,58 @@ push-уведомления, офлайн-режим, защита от сгов
 Живые события (`BR-WEB-6`) инвалидируют сводку, поэтому чужой голос или
 передача доверия появляются без перезагрузки страницы.
 
+### Раздел «Члены» и чужой профиль
+
+Раздел «Члены» отвечает на вопрос «кто в сообществе» (`BR-JOIN-8`), профиль —
+«как участвует этот человек» (`BR-JOIN-9`). Поэтому путей два:
+`GET /api/members` отдаёт краткие карточки — фото, имя, описание, дата
+вступления и репутация, — а `GET /api/members/{userId}/overview` отдаёт один
+профиль: карточку, репутацию, голоса по предложениям (`BR-VOTE-16`) и передачи
+доверия (`BR-LEGIT-8`). Список не тянет голоса и доверие: иначе переход в
+профиль не приносил бы ничего нового, а экран состава читал бы всю историю
+сообщества на каждую строку.
+
+Краткая карточка и подробный профиль — две формы одного человека, но не два
+источника правды: обе собирает
+[`MemberDirectoryService`](../backend/src/main/java/ru/peerflow/community/service/MemberDirectoryService.java)
+из сервисов-владельцев. Он не считает ни репутации, ни голосов, ни передач:
+каждый блок приходит от того, кто владеет правилом. Это требование
+корректности, а не стиль — закрытие голосования и выбор лидера применяются при
+чтении (`BR-VOTE-9`, `BR-LEADER-9`), и приводить данные в актуальное состояние
+обязан владелец правила. Поэтому транзакция чужого профиля не `readOnly`: блоки
+досчитывают истёкшие голосования, как и в сводке своего профиля.
+
+Видно только действующих членов своего сообщества. Непринятый, удалённый и
+человек из другого сообщества дают одинаковый `404` (`BR-PRIV-1`): ответ не
+подтверждает даже существование чужого аккаунта. Видимость голосования пока не
+настраивается — это осознанно отложено (`BR-LIMIT-8`), поэтому профиль
+показывает то же, что видит сообщество на карточке предложения.
+
+Порядок списка — единственное, что клиент упорядочивает сам (`BR-WEB-14`):
+по имени, по дате вступления или по репутации, с запоминанием выбора в
+`localStorage`. Сами значения (репутация, дата) по-прежнему считает сервер
+(`BR-WEB-5`). Поэтому обе величины видны в самой строке: сортировать по дате,
+которой человек не видит, нечем проверить. Дата вступления показывается как
+`дд.мм.гггг`, а стаж рядом — «в сообществе с 01.10.2026 · 2 месяца» — считает
+`formatTenure` из [`shared/format`](../web/src/shared/format.ts): дни до месяца,
+месяцы до года, дальше годы с остатком месяцев. Стаж — подпись к присланной
+дате, а не правило, поэтому он вычисляется на клиенте; месяц считается как 30
+суток, чтобы подпись не тянула за собой календарную арифметику.
+
+Дата регистрации аккаунта — отдельное поле профиля (`registeredAt`), а не
+краткой карточки: строка списка не повторяет профиль (`BR-JOIN-9`), и различать
+«когда зарегистрировался» и «когда приняли» — дело профиля. Обе даты лежат в
+`app_user` (`created_at`, `joined_at`), миграций не потребовалось.
+
+Строка списка — одна горизонтальная карточка (`.member-row` в `index.css`):
+крупное фото `lg`, имя с описанием и справа дата со стажем и репутация. Это
+`grid` из трёх зон, а не `card card-link row`: `.card-link` объявляет
+`flex-direction: column` и стоит в таблице стилей позже `.row`, поэтому такая
+комбинация классов рисовала столбец с полями 16 px — отсюда огромные карточки с
+пустым местом. Общий `.card-link` не менялся: на карточках предложений и задач
+столбец правилен. На узком экране (`720`) подписи уходят под имя, а описание
+обрезается до двух строк — полный текст живёт в профиле.
+
 ### Фото человека в карточках
 
 Фото показывается везде, где веб-версия называет человека (`BR-WEB-12`): шапка
@@ -261,6 +319,12 @@ push-уведомления, офлайн-режим, защита от сгов
 профиля. Ступени живут в `index.css` (`.avatar`, `.avatar-sm`, `.avatar-lg`)
 вместе с размером инициалов; файл на сервере — квадрат 512×512, поэтому
 увеличение на экране качество не теряет.
+
+Имя человека рядом с фото — ссылка в его профиль (`BR-WEB-13`), кроме очереди
+заявок: у заявителя профиля ещё нет (`BR-JOIN-8`), и ссылка вела бы в `404`.
+Ссылку рисует `PersonName` из того же [`PersonAvatar.tsx`](../web/src/shared/ui/PersonAvatar.tsx),
+поэтому «фото + имя» ведут себя одинаково на всех экранах и не появляются
+заново при добавлении новой поверхности.
 
 До приёма заявки фото принадлежит заявке, а не профилю: у неё свой адрес
 `GET /api/join-requests/{requestId}/avatar` с тем же доступом, что у списка
@@ -295,7 +359,7 @@ push-уведомления, офлайн-режим, защита от сгов
 ### Дальше на веб-клиенте
 
 Push-уведомления, офлайн-режим и PWA осознанно вне MVP. Поведение веб-клиента
-записано отдельной спекой — `BR-WEB-1`…`BR-WEB-12`. Мобильные приложения
+записано отдельной спекой — `BR-WEB-1`…`BR-WEB-14`. Мобильные приложения
 отложены отдельно (`BR-CLIENT-1`): они вернутся, когда веб-клиент
 стабилизируется и им начнут пользоваться люди.
 
@@ -377,7 +441,11 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`…/community/domain/JoinRequest.java`](../backend/src/main/java/ru/peerflow/community/domain/JoinRequest.java), [`JoinVote.java`](../backend/src/main/java/ru/peerflow/community/domain/JoinVote.java), [`JoinRequestStatus.java`](../backend/src/main/java/ru/peerflow/community/domain/JoinRequestStatus.java) | Агрегат заявки: сама заявка и её голоса | `BR-JOIN-4`, `BR-JOIN-5`, `BR-VOTE-8` |
 | [`…/community/service/JoinRequestService.java`](../backend/src/main/java/ru/peerflow/community/service/JoinRequestService.java) | Подача заявки, голосование, подсчёт порога, досрочное отклонение | `BR-JOIN-3`–`BR-JOIN-5`, `BR-LIMIT-3` |
 | [`…/community/web/JoinRequestController.java`](../backend/src/main/java/ru/peerflow/community/web/JoinRequestController.java) | `POST /api/join-requests`, `GET /api/join-requests/mine`, `POST /api/join-requests/{id}/votes`, `GET /api/join-requests/{id}/avatar` (фото заявки до приёма) | `BR-JOIN-2`–`BR-JOIN-5`, `BR-WEB-12` |
-| [`…/community/repo/JoinRequestRepository.java`](../backend/src/main/java/ru/peerflow/community/repo/JoinRequestRepository.java), [`UserRepository.java`](../backend/src/main/java/ru/peerflow/community/repo/UserRepository.java), [`CommunityRepository.java`](../backend/src/main/java/ru/peerflow/community/repo/CommunityRepository.java) | Доступ к данным, подсчёт действующих членов, поиск ожидающей заявки | `BR-JOIN-4` |
+| [`…/community/repo/JoinRequestRepository.java`](../backend/src/main/java/ru/peerflow/community/repo/JoinRequestRepository.java), [`UserRepository.java`](../backend/src/main/java/ru/peerflow/community/repo/UserRepository.java), [`CommunityRepository.java`](../backend/src/main/java/ru/peerflow/community/repo/CommunityRepository.java) | Доступ к данным, подсчёт действующих членов, поиск ожидающей заявки; `findAllForCommunity` — действующие члены сообщества одним запросом | `BR-JOIN-4`, `BR-JOIN-8` |
+| [`…/community/service/MemberDirectoryService.java`](../backend/src/main/java/ru/peerflow/community/service/MemberDirectoryService.java) | Список состава с репутацией (два запроса, без N+1) и чужой профиль одним ответом; блоки берёт у владельцев правил, отказ на непринятого и чужое сообщество | `BR-JOIN-8`, `BR-JOIN-9`, `BR-VOTE-16`, `BR-LEGIT-8` |
+| [`…/community/service/MemberNotFoundException.java`](../backend/src/main/java/ru/peerflow/community/service/MemberNotFoundException.java) | Единый `404` для «нет такого человека» и «чужое сообщество» (`BR-PRIV-1`) | `BR-JOIN-9`, `BR-PRIV-1` |
+| [`…/community/web/MemberDirectoryController.java`](../backend/src/main/java/ru/peerflow/community/web/MemberDirectoryController.java) | `GET /api/members`, `GET /api/members/{userId}/overview` | `BR-JOIN-8`, `BR-JOIN-9`, `BR-WEB-13` |
+| [`…/community/web/dto/MemberSummaryResponse.java`](../backend/src/main/java/ru/peerflow/community/web/dto/MemberSummaryResponse.java), [`MemberProfileResponse.java`](../backend/src/main/java/ru/peerflow/community/web/dto/MemberProfileResponse.java) | Краткая карточка (фото, имя, описание, дата вступления, репутация) и профиль (карточка, дата регистрации аккаунта, репутация, голоса, передачи доверия) | `BR-JOIN-8`, `BR-JOIN-9`, `BR-WEB-13` |
 
 **Правило профиля.** Своё имя, описание и фото человек правит сам, без
 голосования (`BR-JOIN-6`, `BR-JOIN-7`). Логин — часть входа, а не визитка,
@@ -441,7 +509,8 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`…/proposal/domain/ProposalReaction.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalReaction.java) | Метка «по делу» на предложении: одна на человека, вид `UP` / `DOWN` | `BR-REL-1`, `BR-RANK-6` |
 | [`…/proposal/domain/DecisionVote.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionVote.java), [`DecisionTally.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionTally.java) | Голос «делаем / не делаем» и сводка голосов | `BR-VOTE-4`, `BR-VOTE-13` |
 | [`…/proposal/domain/VotingRules.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingRules.java), [`VotingOutcome.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingOutcome.java) | Правило закрытия голосования: срок, досрочное закрытие при активности и перевесе, отказ без голосов | `BR-VOTE-9`–`BR-VOTE-12`, `BR-LIMIT-5`, `BR-LIMIT-6` |
-| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список двумя разделами с двумя сортировками, карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований; при `ACCEPT` — создание задачи и перенос кандидатур (ровно одной) | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1`–`BR-REL-3`, `BR-TASK-1` |
+| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список двумя разделами с двумя сортировками, карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований; при `ACCEPT` — создание задачи и перенос кандидатур (ровно одной); `memberVotes` — голоса конкретного человека по предложениям сообщества со сверкой сроков на чтении | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-VOTE-16`, `BR-REL-1`–`BR-REL-3`, `BR-TASK-1` |
+| [`…/proposal/web/dto/MemberVoteResponse.java`](../backend/src/main/java/ru/peerflow/proposal/web/dto/MemberVoteResponse.java) | Строка блока «голоса по предложениям»: предложение, тема, стадия, сторона, перевес, состояние голосования, срок и задача | `BR-VOTE-16`, `BR-WEB-13` |
 | [`…/proposal/service/ProposalSort.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalSort.java) | Разбор параметра `sort`: `relevant`, `budget`, `new`; неизвестное значение — ошибка клиента | `BR-RANK-4` |
 | [`…/proposal/web/ProposalController.java`](../backend/src/main/java/ru/peerflow/proposal/web/ProposalController.java) | `GET /api/proposals?sort=&taskSort=`, `GET /api/proposals/{id}`, `POST /api/proposals`, `POST /api/proposals/{id}/votes`, `POST /api/proposals/{id}/marks` | `BR-OVER-2`, `BR-RANK-5`, `BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1` |
 | [`…/proposal/repo/ProposalRepository.java`](../backend/src/main/java/ru/peerflow/proposal/repo/ProposalRepository.java) | Запросы с `fetch join` голосов: список по сообществу и стадиям, карточка | `BR-RANK-5` |
@@ -517,7 +586,7 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`…/legitimacy/domain/Candidacy.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/Candidacy.java) | Кандидатура по предложению, пока задачи ещё нет; при решении «делаем» переезжает в `candidate` | `BR-LEADER-1`, `BR-LEADER-2`, `BR-TASK-1` |
 | [`…/legitimacy/domain/LeaderElection.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderElection.java) | Выбор лидера: поддержка → репутация → дата вступления → id | `BR-LEGIT-4`, `BR-REP-4` |
 | [`…/legitimacy/domain/LeaderMandate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderMandate.java), [`MandateEndReason.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/MandateEndReason.java) | Мандат лидера: изначальная поддержка, завершение по `OVERTAKEN` / `UNSUPPORTED` / `TASK_CLOSED` | `BR-LEADER-3`, `BR-LEADER-9`, `BR-LEADER-10`, `BR-LIFE-9` |
-| [`…/legitimacy/service/LegitimacyService.java`](../backend/src/main/java/ru/peerflow/legitimacy/service/LegitimacyService.java) | Передача и отзыв доверия, выдвижение по предложению и по задаче, доска (`proposalId`/`taskId`), выбор лидера и обгон при чтении, личная легитимность | `BR-LEGIT-1`–`BR-LEGIT-7`, `BR-LEADER-1`–`BR-LEADER-11` |
+| [`…/legitimacy/service/LegitimacyService.java`](../backend/src/main/java/ru/peerflow/legitimacy/service/LegitimacyService.java) | Передача и отзыв доверия, выдвижение по предложению и по задаче, доска (`proposalId`/`taskId`), выбор лидера и обгон при чтении, личная легитимность; `legitimacyOf` — та же форма для другого члена (`BR-LEGIT-8`) | `BR-LEGIT-1`–`BR-LEGIT-8`, `BR-LEADER-1`–`BR-LEADER-11` |
 | [`…/legitimacy/web/LegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/LegitimacyController.java), [`TaskLegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/TaskLegitimacyController.java), [`MyLegitimacyController.java`](../backend/src/main/java/ru/peerflow/legitimacy/web/MyLegitimacyController.java) | `GET/POST/DELETE /api/proposals/{id}/legitimacy`, `POST …/candidates`, то же для `/api/tasks/{id}/legitimacy`, `GET /api/me/legitimacy` | `BR-LEGIT-2`–`BR-LEGIT-7`, `BR-REP-2` |
 | [`…/legitimacy/repo/`](../backend/src/main/java/ru/peerflow/legitimacy/repo) | Журнал по задаче и сразу по нескольким задачам, кандидатуры предложения, кандидаты задачи, мандаты | `BR-LEGIT-3` |
 | [`…/reputation/domain/ReputationEntry.java`](../backend/src/main/java/ru/peerflow/reputation/domain/ReputationEntry.java), [`ReputationService.java`](../backend/src/main/java/ru/peerflow/reputation/service/ReputationService.java) | Журнал репутации и её сумма; причина `TASK_CLOSED`, начисление на `task_id` | `BR-REP-1`, `BR-REP-2`, `BR-REP-4` |
@@ -837,10 +906,10 @@ Get-ChildItem backend\src,web\src,android\app\src -Recurse -Include *.java,*.ts,
 Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageOrder.java -Pattern "BR-"
 ```
 
-Правило работает, потому что 113 из 114 требований упомянуты хотя бы одной
+Правило работает, потому что 120 из 121 требования упомянуты хотя бы одной
 ссылкой — в коде, тестах или конфигурации развёртывания (`BR-ENV-1` живёт в
 [`backend/compose.prod.yaml`](../backend/compose.prod.yaml)), а ссылок на
-требования — около 2100. Единственное исключение — `BR-SPAM-2`: это правило о
+требования — около 2300. Единственное исключение — `BR-SPAM-2`: это правило о
 том, чего в системе намеренно нет, и ссылаться в коде ему не на что. Ссылка на
 требование — часть определения «сделано»: код без неё не считается реализацией
 правила.
@@ -849,9 +918,9 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 
 Единственное, что запросом не получить, — правила, которых в системе намеренно
 нет. Их немного, и они перечислены здесь, чтобы отсутствие кода не выглядело
-забывчивостью. У трёх из них есть javadoc-упоминание — но именно как «намеренно
-не делаем», а не как реализация; `BR-SPAM-2` не упомянут нигде, кроме этой
-таблицы:
+забывчивостью. У четырёх из них есть javadoc-упоминание — но именно как
+«намеренно не делаем», а не как реализация; `BR-SPAM-2` не упомянут нигде, кроме
+этой таблицы:
 
 | Требование | Что именно отсутствует и почему |
 |---|---|
@@ -859,6 +928,7 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 | `BR-BUDGET-6` | Реальных денег, платёжной интеграции и эскроу нет — бюджет только учётный |
 | `BR-RISK-1` | Кворум не требуется — решение проходит большинством проголосовавших |
 | `BR-LIMIT-4` | Пороги не меняются через предложение — они конфигурация сервера |
+| `BR-LIMIT-8` | Настройки видимости голосования и передач доверия нет — они открыты всегда; настройка возможна только отдельным изменением поведения |
 
 Основание — спека [`product-baseline`](../openspec/specs/product-baseline/spec.md).
 

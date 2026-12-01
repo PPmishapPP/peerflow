@@ -266,6 +266,74 @@ export interface MyOverview {
   leaderTasks: MyLeaderTask[];
 }
 
+/**
+ * Краткая карточка члена сообщества в списке (`BR-JOIN-8`, `BR-JOIN-9`).
+ *
+ * <p>Краткая карточка не повторяет профиль: голоса и передачи доверия живут
+ * только в `MemberProfile` (`BR-JOIN-9`). `reputation` и `joinedAt` считает
+ * сервер (`BR-WEB-5`); клиент по `BR-WEB-14` их только упорядочивает.
+ */
+export interface MemberSummary {
+  id: string;
+  displayName: string;
+  about: string | null;
+  avatarPath: string | null;
+  /** Есть ли фото (`BR-WEB-12`); решает сервер. */
+  hasAvatar: boolean;
+  /** Дата вступления — значение сервера, клиент её не выводит (`BR-WEB-14`). */
+  joinedAt: string;
+  reputation: number;
+}
+
+/**
+ * Голос человека по предложению — как его видит сообщество (`BR-VOTE-16`).
+ *
+ * <p>Отличие от `MyOpenVote`: здесь и голоса по уже решённым предложениям, и
+ * поэтому нет остатка срока. `stage` и `votingStatus` — подписи сервера
+ * (`BR-WEB-5`); `taskId` ведёт туда, где решение живёт дальше (`BR-TASK-1`).
+ */
+export interface MemberVote {
+  proposalId: string;
+  title: string;
+  stage: string;
+  inFavor: boolean;
+  castAt: string;
+  votesFor: number;
+  votesAgainst: number;
+  votingStatus: string;
+  taskId: string | null;
+}
+
+/**
+ * Профиль другого члена сообщества одним ответом (`BR-JOIN-9`, `BR-WEB-13`).
+ *
+ * <p>`votes` и `delegations` приходят из того же ответа, что карточка: экран
+ * показывает один момент времени. `reputation` дублирует `member.reputation`
+ * осознанно — так же, как в `MyOverview`.
+ */
+export interface MemberProfile {
+  member: MemberSummary;
+  /**
+   * Когда человек зарегистрировал аккаунт (`BR-JOIN-9`).
+   *
+   * <p>Отдельно от `member.joinedAt`: регистрация — появление в системе,
+   * вступление — приём в сообщество. Профиль показывает обе даты, потому что
+   * только он и различает их; строка списка несёт одну дату вступления.
+   */
+  registeredAt: string;
+  reputation: number;
+  votes: MemberVote[];
+  delegations: Delegation[];
+}
+
+/**
+ * Порядок списка членов выбирает человек (`BR-WEB-14`).
+ *
+ * <p>Это единственный список, который клиент сортирует сам (`BR-WEB-5`):
+ * значения для порядка по-прежнему считает сервер.
+ */
+export type MemberSort = 'name' | 'joined' | 'reputation';
+
 export interface Attachment {
   id: string;
   fileName: string;

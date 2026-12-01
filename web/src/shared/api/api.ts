@@ -4,6 +4,8 @@ import type {
   ClosureState,
   JoinRequest,
   LegitimacyBoard,
+  MemberProfile,
+  MemberSummary,
   MessageSort,
   MyLegitimacy,
   MyOverview,
@@ -57,6 +59,17 @@ export interface Api {
   submitJoinRequest(form: FormData): Promise<JoinRequest>;
   pendingJoinRequests(): Promise<JoinRequest[]>;
   voteJoinRequest(id: string, accept: boolean): Promise<JoinRequest>;
+
+  /**
+   * Действующие члены сообщества (`BR-JOIN-8`): краткие карточки в порядке,
+   * присланном сервером. Порядок на экране выбирает человек (`BR-WEB-14`).
+   */
+  members(): Promise<MemberSummary[]>;
+  /**
+   * Чужой профиль одним ответом (`BR-JOIN-9`, `BR-WEB-13`): карточка,
+   * репутация, голоса и передачи доверия из одного момента времени.
+   */
+  memberOverview(userId: string): Promise<MemberProfile>;
 
   proposals(sort: ProposalSort, taskSort: TaskSort): Promise<ProposalList>;
   proposal(id: string): Promise<Proposal>;
@@ -132,6 +145,13 @@ export function createApi(client: ApiClient): Api {
     pendingJoinRequests: () => client.get<JoinRequest[]>('/api/join-requests'),
     voteJoinRequest: (id, accept) =>
       client.post<JoinRequest>(`/api/join-requests/${id}/votes`, { accept }),
+
+    // Состав сообщества и чужой профиль (`BR-JOIN-8`, `BR-JOIN-9`). Порядок
+    // списка выбирает человек на клиенте (`BR-WEB-14`), а значения считает
+    // сервер (`BR-WEB-5`).
+    members: () => client.get<MemberSummary[]>('/api/members'),
+    memberOverview: (userId) =>
+      client.get<MemberProfile>(`/api/members/${userId}/overview`),
 
     // Две сортировки в одном запросе: у разделов свои шкалы, и сервер должен
     // посчитать оба списка в один момент времени (`BR-RANK-4`, `BR-WEB-8`).

@@ -16,7 +16,7 @@ import {
 } from '../../shared/ui/components';
 import { formatDateTime, formatMoney, formatSpan } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
-import { PersonAvatar } from '../../shared/ui/PersonAvatar';
+import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { useAvatarUrl } from '../../shared/ui/useAvatarUrl';
 
 /**
@@ -308,9 +308,17 @@ export function ProfileScreen() {
                         />
                       )}
                       <span>
-                        {delegation.recipientName
-                          ? `передано: ${delegation.recipientName}`
-                          : 'доверие у себя'}
+                        {delegation.recipientName ? (
+                          <>
+                            передано:{' '}
+                            <PersonName
+                              userId={delegation.recipientId}
+                              name={delegation.recipientName}
+                            />
+                          </>
+                        ) : (
+                          'доверие у себя'
+                        )}
                         {delegation.closureOpen ? ' · идёт голосование о закрытии' : ''}
                       </span>
                     </span>

@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
-import { PersonAvatar } from '../../shared/ui/PersonAvatar';
+import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { formatDateTime, formatMoney, formatSize } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { ReportComment, ReportEntry, Task } from '../../shared/api/types';
@@ -77,7 +77,9 @@ export function TaskScreen() {
                 name={data.leaderName}
                 hasAvatar={data.leaderHasAvatar}
               />
-              <span>лидер {data.leaderName}</span>
+              <span>
+                лидер <PersonName userId={data.leaderId} name={data.leaderName} />
+              </span>
             </span>
           ) : (
             <span className="small muted">лидера нет — ждём кандидата</span>
@@ -202,7 +204,8 @@ function TaskReportSection({ task }: { task: Task }) {
                     hasAvatar={expense.memberHasAvatar}
                   />
                   <span>
-                    {expense.memberName} · {formatDateTime(expense.createdAt)}
+                    <PersonName userId={expense.memberId} name={expense.memberName} /> ·{' '}
+                    {formatDateTime(expense.createdAt)}
                   </span>
                 </span>
               </li>
@@ -438,7 +441,9 @@ function ReportBlock({
           name={entry.authorName}
           hasAvatar={entry.authorHasAvatar}
         />
-        <strong>{entry.authorName}</strong>
+        <strong>
+          <PersonName userId={entry.authorId} name={entry.authorName} />
+        </strong>
         <span className="small muted">{formatDateTime(entry.createdAt)}</span>
         <span className="spacer" />
         <span className="mark-group">
@@ -557,7 +562,9 @@ function CommentBlock({
           name={comment.authorName}
           hasAvatar={comment.authorHasAvatar}
         />
-        <span>{comment.authorName}</span>
+        <span>
+          <PersonName userId={comment.authorId} name={comment.authorName} />
+        </span>
         <span className="small muted">{formatDateTime(comment.createdAt)}</span>
       </div>
       <p className="message-text">{comment.body}</p>
@@ -602,7 +609,9 @@ function CommentBlock({
               hasAvatar={comment.reply.authorHasAvatar}
               size="sm"
             />
-            <span>{comment.reply.authorName}</span>
+            <span>
+              <PersonName userId={comment.reply.authorId} name={comment.reply.authorName} />
+            </span>
             <span className="badge">лидер</span>
             <span className="small muted">{formatDateTime(comment.reply.createdAt)}</span>
           </div>

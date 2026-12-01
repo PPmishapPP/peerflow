@@ -18,6 +18,7 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.community.service.MemberNotFoundException;
 import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.legitimacy.domain.LegitimacyEvent;
 import ru.peerflow.legitimacy.domain.LegitimacyStanding;
@@ -25,6 +26,8 @@ import ru.peerflow.legitimacy.domain.LegitimacyEventKind;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
 import ru.peerflow.legitimacy.service.CandidateNotFoundException;
 import ru.peerflow.legitimacy.service.LegitimacyService;
+import ru.peerflow.legitimacy.web.dto.DelegationResponse;
+import ru.peerflow.legitimacy.web.dto.MyLegitimacyResponse;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.proposal.service.ProposalService;
@@ -223,6 +226,114 @@ class LegitimacyServiceTest extends PostgresTestBase {
         assertThat(standing(proposalId).totalDelegated()).isZero();
         assertThat(standing(otherProposalId)
                 .recipientOf(anna.getId())).isEqualTo(veronika.getId());
+    }
+
+    @Test
+    @DisplayName("Чужие передачи доверия видны сообществу (BR-LEGIT-8)")
+    void showsAnotherMembersDelegation() {
+        legitimacyService.delegate(anna.getId(), proposalId, boris.getId());
+
+        MyLegitimacyResponse seenByVeronika =
+                legitimacyService.legitimacyOf(veronika.getId(), anna.getId());
+
+        assertThat(seenByVeronika.delegations()).hasSize(1);
+        DelegationResponse row = seenByVeronika.delegations().get(0);
+        assertThat(row.proposalId()).isEqualTo(proposalId);
+        assertThat(row.recipientId()).isEqualTo(boris.getId());
+        assertThat(row.recipientName()).isEqualTo("Борис");
+        assertThat(row.stage())
+                .as("стадия приходит подписью с сервера (BR-WEB-5)")
+                .isEqualTo("На обсуждении");
+        assertThat(row.closureOpen()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Доверие осталось у себя: строка есть, получателя нет (BR-LEGIT-8)")
+    void keepsRowWhenTrustStayedWithMember() {
+        MyLegitimacyResponse seenByVeronika =
+                legitimacyService.legitimacyOf(veronika.getId(), anna.getId());
+
+        assertThat(seenByVeronika.delegations())
+                .as("«не передавал» — состояние, а не отсутствие данных")
+                .hasSize(1)
+                .allSatisfy(row -> {
+                    assertThat(row.recipientId()).isNull();
+                    assertThat(row.recipientName()).isNull();
+                    assertThat(row.stage()).isEqualTo("На обсуждении");
+                });
+        assertThat(seenByVeronika.reputation())
+                .as("репутация — того человека, чей профиль открыт")
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("Решённый предмет уходит из передач доверия (BR-LEGIT-8)")
+    void hidesDelegationOfDecidedSubject() {
+        legitimacyService.delegate(anna.getId(), proposalId, boris.getId());
+        // Досрочное закрытие «не делаем»: два голоса против из трёх членов — и
+        // предложение отклоняется без задачи (BR-VOTE-11, BR-LIFE-4).
+        proposalService.vote(anna.getId(), proposalId, false);
+        proposalService.vote(boris.getId(), proposalId, false);
+
+        assertThat(legitimacyService.legitimacyOf(veronika.getId(), anna.getId())
+                .delegations())
+                .as("по отклонённому предложению доверие ничего не значит")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("После создания задачи доверие видно по задаче (BR-LEGIT-7)")
+    void delegationMovesToTaskAfterAcceptance() {
+        legitimacyService.delegate(anna.getId(), proposalId, boris.getId());
+        proposalService.vote(anna.getId(), proposalId, true);
+        proposalService.vote(boris.getId(), proposalId, true);
+
+        List<DelegationResponse> delegations =
+                legitimacyService.legitimacyOf(veronika.getId(), anna.getId()).delegations();
+
+        assertThat(delegations).hasSize(1);
+        DelegationResponse row = delegations.get(0);
+        assertThat(row.taskId())
+                .as("работа — это задача, обсуждение — предложение")
+                .isNotNull();
+        assertThat(row.proposalId()).isNull();
+        assertThat(row.stage()).isEqualTo("В работе");
+        assertThat(row.recipientId()).isEqualTo(boris.getId());
+    }
+
+    @Test
+    @DisplayName("Свой профиль и чужой отвечают одинаково (BR-LEGIT-7)")
+    void ownAndForeignProfileAgree() {
+        legitimacyService.delegate(anna.getId(), proposalId, boris.getId());
+
+        MyLegitimacyResponse mine = legitimacyService.myLegitimacy(anna.getId());
+        MyLegitimacyResponse seen = legitimacyService.legitimacyOf(veronika.getId(), anna.getId());
+
+        assertThat(seen.delegations())
+                .as("чужие стадии и состояния закрытия — то же самое, что у себя")
+                .usingRecursiveComparison()
+                .isEqualTo(mine.delegations());
+        assertThat(seen.reputation()).isEqualTo(mine.reputation());
+    }
+
+    @Test
+    @DisplayName("Чужой профиль закрыт для непринятых и чужих сообществ (BR-PRIV-1)")
+    void foreignProfileRejectsOutsiders() {
+        Community other = communityRepository.save(Community.create("Другой"));
+        User stranger = User.register("stranger", "hash", "Чужой");
+        stranger.join(other);
+        userRepository.save(stranger);
+        User pending = userRepository.save(User.register("pending", "hash", "Ожидающий"));
+
+        assertThatThrownBy(() -> legitimacyService.legitimacyOf(anna.getId(), stranger.getId()))
+                .as("человек из другого сообщества не подтверждает существование")
+                .isInstanceOf(MemberNotFoundException.class);
+        assertThatThrownBy(() -> legitimacyService.legitimacyOf(anna.getId(), pending.getId()))
+                .as("непринятый аккаунт в составе сообщества не участвует")
+                .isInstanceOf(MemberNotFoundException.class);
+        assertThatThrownBy(() -> legitimacyService.legitimacyOf(pending.getId(), anna.getId()))
+                .as("спрашивать чужие передачи может только действующий член")
+                .isInstanceOf(MembershipRequiredException.class);
     }
 
     @Test

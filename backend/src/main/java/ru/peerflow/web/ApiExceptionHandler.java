@@ -16,6 +16,7 @@ import ru.peerflow.auth.service.InvalidCredentialsException;
 import ru.peerflow.auth.service.LoginAlreadyTakenException;
 import ru.peerflow.community.service.JoinRequestAlreadySubmittedException;
 import ru.peerflow.community.service.JoinRequestNotFoundException;
+import ru.peerflow.community.service.MemberNotFoundException;
 import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.discussion.service.MessageNotFoundException;
 import ru.peerflow.legitimacy.service.CandidateNotFoundException;
@@ -199,6 +200,18 @@ public class ApiExceptionHandler {
     @ExceptionHandler(CandidateNotFoundException.class)
     public ProblemDetail onCandidateNotFound(CandidateNotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "Кандидат не найден", e.getMessage());
+    }
+
+    /**
+     * Член сообщества не найден: его нет, он удалён или состоит в другом
+     * сообществе ({@code BR-PRIV-1}, {@code BR-JOIN-8}).
+     *
+     * <p>Оба случая неразличимы осознанно: сервер не подтверждает даже
+     * существование человека из другого сообщества.
+     */
+    @ExceptionHandler(MemberNotFoundException.class)
+    public ProblemDetail onMemberNotFound(MemberNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Член сообщества не найден", e.getMessage());
     }
 
     /**

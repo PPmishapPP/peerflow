@@ -109,7 +109,8 @@ describe('страница задачи', () => {
 
     expect(await screen.findByText('А где фото?')).toBeInTheDocument();
     expect(screen.getByText('Фото в файле')).toBeInTheDocument();
-    expect(screen.getByText('лидер')).toBeInTheDocument();
+    // Метка лидера в ответе, а не слово «лидер» в шапке задачи.
+    expect(screen.getByText('лидер', { selector: '.badge' })).toBeInTheDocument();
   });
 
   it('кнопки отчёта и закрытия видит только лидер', async () => {
@@ -129,7 +130,11 @@ describe('страница задачи', () => {
       closure: { leaderId: 'u2' },
     });
 
-    expect(await screen.findByText(/лидер Борис/)).toBeInTheDocument();
+    expect(await screen.findByText(/лидер/, { selector: 'span > *' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Борис' })).toHaveAttribute(
+      'href',
+      '/members/u2',
+    );
     expect(screen.queryByRole('heading', { name: 'Опубликовать отчёт' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Запустить закрытие' })).not.toBeInTheDocument();
     expect(
@@ -233,5 +238,37 @@ describe('страница задачи', () => {
     // Лидер назван дважды: в шапке задачи и в журнале трат — оба раза с фото.
     await waitFor(() => expect(container.querySelectorAll('img.avatar-image')).toHaveLength(2));
     expect(avatar).toHaveBeenCalledOnce();
+  });
+
+  it('имена шапки задачи, отчётов и комментариев ведут в профиль (BR-WEB-13)', async () => {
+    renderTask({
+      task: { leaderId: 'u2', leaderName: 'Борис' },
+      report: {
+        reports: [
+          makeReportEntry({
+            id: 'r1',
+            body: 'Зал забронирован',
+            authorId: 'u3',
+            authorName: 'Вера',
+            comments: [
+              makeReportComment({ id: 'c1', authorId: 'u4', authorName: 'Глеб' }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    expect(await screen.findByRole('link', { name: 'Борис' })).toHaveAttribute(
+      'href',
+      '/members/u2',
+    );
+    expect(await screen.findByRole('link', { name: 'Вера' })).toHaveAttribute(
+      'href',
+      '/members/u3',
+    );
+    expect(await screen.findByRole('link', { name: 'Глеб' })).toHaveAttribute(
+      'href',
+      '/members/u4',
+    );
   });
 });

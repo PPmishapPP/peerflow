@@ -103,8 +103,22 @@ describe('обсуждение', () => {
     expect(screen.getAllByRole('button', { name: 'По делу: 5' })[0]).toBeEnabled();
   });
 
-  it('фото автора показывается, и два его сообщения дают один запрос (BR-WEB-12)', async () => {
-    const avatar = vi.fn().mockResolvedValue(new Blob(['кадр'], { type: 'image/png' }));
+  it('имя автора — ссылка в его профиль (BR-WEB-13)', async () => {
+    renderScreen(<DiscussionSection proposalId="p1" />, {
+      api: {
+        thread: vi.fn().mockResolvedValue(
+          makeThread([
+            makeMessage({ id: 'm1', body: 'Аргумент', authorId: 'u2', authorName: 'Борис' }),
+          ]),
+        ),
+      },
+    });
+
+    const link = await screen.findByRole('link', { name: 'Борис' });
+    expect(link).toHaveAttribute('href', '/members/u2');
+  });
+
+  it('фото автора показывается, и два его сообщения дают один запрос (BR-WEB-12)', async () => {    const avatar = vi.fn().mockResolvedValue(new Blob(['кадр'], { type: 'image/png' }));
 
     const { container } = renderScreen(<DiscussionSection proposalId="p1" />, {
       api: {

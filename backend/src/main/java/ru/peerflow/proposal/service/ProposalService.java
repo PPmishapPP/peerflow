@@ -24,6 +24,7 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.domain.UserStatus;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.community.service.MemberNotFoundException;
 import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.config.PeerflowThresholds;
 import ru.peerflow.discussion.repo.MessageRepository;
@@ -41,6 +42,7 @@ import ru.peerflow.proposal.domain.VotingOutcome;
 import ru.peerflow.proposal.domain.VotingRules;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
+import ru.peerflow.proposal.web.dto.MemberVoteResponse;
 import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
 import ru.peerflow.proposal.web.dto.MyVote;
 import ru.peerflow.proposal.web.dto.ProposalListResponse;
@@ -85,6 +87,17 @@ public class ProposalService {
 
     /** Стадии предложения, которые показываются в разделе «Предложения». */
     private static final Set<ProposalStage> LISTED_STAGES = Set.of(ProposalStage.DISCUSSION);
+
+    /**
+     * Все стадии предложения — для чужого профиля: решение не прячет голос
+     * ({@code BR-VOTE-16}).
+     */
+    private static final Set<ProposalStage> ALL_STAGES =
+            Set.of(ProposalStage.DISCUSSION, ProposalStage.ACCEPTED, ProposalStage.REJECTED);
+
+    /** Стадии задачи: чужой профиль показывает, где живёт решение. */
+    private static final Set<TaskStage> ALL_TASK_STAGES =
+            Set.of(TaskStage.IN_WORK, TaskStage.CLOSED);
 
     private final ProposalRepository proposalRepository;
     private final TaskRepository taskRepository;
@@ -257,6 +270,83 @@ public class ProposalService {
                     decideAt,
                     secondsRemaining));
         }
+        return votes;
+    }
+
+    /**
+     * Голоса другого человека по предложениям сообщества ({@code BR-VOTE-16}).
+     *
+     * <p>Отличие от {@link #myOpenVotes(UUID)}: здесь спрашивают о чужом участии и
+     * показывают его целиком — и по предложениям на обсуждении, и по уже
+     * решённым ({@code BR-VOTE-16}). Строка есть только там, где человек
+     * голосовал: профиль отвечает на вопрос «за что он голосовал», а не
+     * «какие есть обсуждения».
+     *
+     * <p>Истёкшие голосования закрываются здесь же: иначе профиль показывал бы
+     * предложение открытым, а его карточка — уже решённым
+     * ({@code BR-VOTE-9}).
+     *
+     * <p>Голоса по заявкам и по закрытию задачи сюда не попадают: этим
+     * требованием открываются только голоса по предложениям
+     * ({@code BR-VOTE-16}).
+     *
+     * @param memberId       аккаунт из токена
+     * @param targetMemberId чей профиль смотрят
+     * @return голоса, сначала последние по времени
+     * @throws MembershipRequiredException если спрашивающий не действующий член
+     * @throws ru.peerflow.community.service.MemberNotFoundException если названный
+     *                                     аккаунт не действующий член этого
+     *                                     сообщества
+     */
+    @Transactional
+    public List<MemberVoteResponse> memberVotes(UUID memberId, UUID targetMemberId) {
+        User member = loadActiveMember(memberId);
+        User target = loadVisibleMember(member, targetMemberId);
+        Community community = member.getCommunity();
+
+        List<Proposal> proposals = new ArrayList<>(
+                proposalRepository.findAllForCommunity(community, ALL_STAGES));
+        long members = countMembers(community);
+        closeExpired(proposals, members);
+
+        // Задачи нужны, чтобы строка вела туда, где решение живёт дальше
+        // (BR-TASK-1): у принятого предложения это задача, у отклонённого —
+        // сама карточка предложения.
+        Map<UUID, UUID> taskByProposal = tasksByProposal(
+                taskRepository.findAllForCommunity(community, ALL_TASK_STAGES));
+
+        Instant now = clock.instant();
+        VotingRules rules = rules();
+        List<MemberVoteResponse> votes = new ArrayList<>();
+        for (Proposal proposal : proposals) {
+            DecisionVote vote = proposal.voteOf(target);
+            if (vote == null) {
+                continue;
+            }
+            DecisionTally tally = proposal.tally();
+            boolean open = proposal.getStage() == ProposalStage.DISCUSSION;
+            votes.add(new MemberVoteResponse(
+                    proposal.getId(),
+                    proposal.getTitle(),
+                    proposal.getStage().label(),
+                    vote.isInFavor(),
+                    vote.getUpdatedAt(),
+                    tally.votesFor(),
+                    tally.votesAgainst(),
+                    // BR-WEB-5: состояние голосования — текст сервера, а не
+                    // вывод клиента из счётчиков.
+                    open
+                            ? VotingOutcome.evaluate(tally, rules, members,
+                                    proposal.getVotingOpenedAt(), now).reason()
+                            : closedReason(proposal.getStage()),
+                    taskByProposal.get(proposal.getId())));
+        }
+
+        // Порядок задаёт сервер (BR-WEB-5): свежие голоса выше старых, при
+        // равенстве — по названию, чтобы список не «прыгал» между запросами.
+        votes.sort(Comparator
+                .comparing(MemberVoteResponse::castAt).reversed()
+                .thenComparing(MemberVoteResponse::title));
         return votes;
     }
 
@@ -621,5 +711,20 @@ public class ProposalService {
                     "действие доступно только действующему члену сообщества");
         }
         return user;
+    }
+
+    /**
+     * Аккаунт, о котором можно рассказывать: только действующий член этого же
+     * сообщества ({@code BR-JOIN-8}, {@code BR-PRIV-1}).
+     *
+     * <p>Непринятый, удалённый и чужой аккаунт дают один ответ: сервер не
+     * подтверждает даже существование человека из другого сообщества.
+     */
+    private User loadVisibleMember(User viewer, UUID targetId) {
+        Objects.requireNonNull(targetId, "член сообщества обязателен");
+        return userRepository.findById(targetId)
+                .filter(target -> target.isActiveMember()
+                        && Objects.equals(target.getCommunity(), viewer.getCommunity()))
+                .orElseThrow(() -> new MemberNotFoundException(targetId));
     }
 }

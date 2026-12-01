@@ -16,6 +16,7 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.community.service.MemberNotFoundException;
 import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.proposal.domain.ProposalStage;
 import ru.peerflow.proposal.repo.ProposalRepository;
@@ -233,6 +234,76 @@ class ProposalServiceTest extends PostgresTestBase {
         assertThatThrownBy(() -> proposalService.list(
                 outsider.getId(), ProposalSort.RELEVANT, TaskSort.PRICE))
                 .isInstanceOf(MembershipRequiredException.class);
+    }
+
+    @Test
+    @DisplayName("Голос другого члена: смена стороны даёт одну строку (BR-VOTE-16, BR-VOTE-13)")
+    void memberVotesShowLatestSideOnly() {
+        ProposalResponse proposal = create(anna, "Вода", 2000);
+        vote(boris, proposal.id(), true);
+        vote(boris, proposal.id(), false);
+
+        assertThat(proposalService.memberVotes(anna.getId(), boris.getId()))
+                .as("голос один на пару «предложение + человек», меняется сторона")
+                .hasSize(1)
+                .allSatisfy(vote -> {
+                    assertThat(vote.proposalId()).isEqualTo(proposal.id());
+                    assertThat(vote.inFavor())
+                            .as("сообществу показывается последняя сторона")
+                            .isFalse();
+                    assertThat(vote.stage()).isEqualTo("На обсуждении");
+                    assertThat(vote.votesFor()).isZero();
+                    assertThat(vote.votesAgainst()).isEqualTo(1);
+                    assertThat(vote.votingStatus()).isNotBlank();
+                });
+    }
+
+    @Test
+    @DisplayName("Голос по решённому предложению остаётся виден (BR-VOTE-16)")
+    void memberVotesKeepDecidedProposals() {
+        ProposalResponse proposal = create(anna, "Дверь", 4500);
+        vote(anna, proposal.id(), true);
+        vote(boris, proposal.id(), true);
+
+        assertThat(proposalService.memberVotes(vera.getId(), boris.getId()))
+                .as("решение не прячет голос")
+                .hasSize(1)
+                .allSatisfy(vote -> {
+                    assertThat(vote.stage()).isEqualTo("Принято");
+                    assertThat(vote.votingStatus()).isEqualTo("сообщество решило: делаем");
+                    assertThat(vote.taskId())
+                            .as("строка ведёт туда, где решение живёт дальше")
+                            .isNotNull();
+                });
+    }
+
+    @Test
+    @DisplayName("Тот, кто не голосовал, имеет пустой список, а не ошибку (BR-VOTE-16)")
+    void memberVotesAreEmptyForNonVoter() {
+        create(anna, "Вода", 2000);
+
+        assertThat(proposalService.memberVotes(anna.getId(), vera.getId())).isEmpty();
+        assertThat(proposalService.memberVotes(anna.getId(), anna.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Чужой профиль не подтверждает существование (BR-PRIV-1, BR-JOIN-8)")
+    void memberVotesRejectForeignOrPendingAccount() {
+        ProposalResponse proposal = create(anna, "Вода", 2000);
+        vote(anna, proposal.id(), true);
+
+        Community other = communityRepository.save(Community.create("Другой"));
+        User stranger = User.register("stranger", "hash", "Чужой");
+        stranger.join(other);
+        userRepository.save(stranger);
+        User pending = userRepository.save(User.register("petr", "hash", "Пётр"));
+
+        assertThatThrownBy(() -> proposalService.memberVotes(anna.getId(), stranger.getId()))
+                .isInstanceOf(MemberNotFoundException.class);
+        assertThatThrownBy(() -> proposalService.memberVotes(anna.getId(), pending.getId()))
+                .isInstanceOf(MemberNotFoundException.class);
+        assertThatThrownBy(() -> proposalService.memberVotes(anna.getId(), UUID.randomUUID()))
+                .isInstanceOf(MemberNotFoundException.class);
     }
 
     private ProposalResponse create(User author, String title, long budget) {

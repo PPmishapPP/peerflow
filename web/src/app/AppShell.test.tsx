@@ -27,7 +27,29 @@ describe('адаптивная оболочка', () => {
     for (const nav of navs) {
       expect(within(nav).getByRole('link', { name: /Предложения/ })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: /Заявки/ })).toBeInTheDocument();
+      expect(within(nav).getByRole('link', { name: /Члены/ })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: /Профиль/ })).toBeInTheDocument();
+    }
+  });
+
+  it('пункт «Члены» ведёт в раздел состава сообщества (BR-WEB-13)', async () => {
+    renderScreen(<Root />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue(makeList()),
+        pendingJoinRequests: vi.fn().mockResolvedValue([]),
+        members: vi.fn().mockResolvedValue([]),
+      },
+      route: '/members',
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Члены' })).toBeInTheDocument();
+
+    const navs = screen.getAllByRole('navigation', { name: 'Разделы сообщества' });
+    for (const nav of navs) {
+      expect(within(nav).getByRole('link', { name: /Члены/ })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
     }
   });
 

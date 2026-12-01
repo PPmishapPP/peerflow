@@ -57,7 +57,11 @@ describe('профиль', () => {
     expect(link).toHaveAttribute('href', '/tasks/t7');
     // Стадия — ответ сервера (`BR-WEB-5`), а не вывод из дат.
     expect(screen.getByText('В работе')).toBeInTheDocument();
-    expect(screen.getByText(/передано: Борис/)).toBeInTheDocument();
+    expect(screen.getByText(/передано:/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Борис' })).toHaveAttribute(
+      'href',
+      '/members/u2',
+    );
     expect(screen.getByText(/идёт голосование о закрытии/)).toBeInTheDocument();
     expect(screen.queryByText(/доверие осталось у вас/)).not.toBeInTheDocument();
   });

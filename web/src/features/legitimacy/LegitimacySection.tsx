@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSession } from '../../shared/session/SessionProvider';
 import { Alert, Button, ErrorState, Skeleton } from '../../shared/ui/components';
-import { PersonAvatar } from '../../shared/ui/PersonAvatar';
+import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { formatMoney, plural } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { LegitimacyBoard, Proposal, Task } from '../../shared/api/types';
@@ -128,7 +128,9 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
               name={leader.displayName}
               hasAvatar={leader.hasAvatar}
             />
-            <strong>{leader.displayName}</strong>
+            <strong>
+              <PersonName userId={leader.memberId} name={leader.displayName} />
+            </strong>
             <span className="badge badge-accent">лидер</span>
             <span className="spacer" />
             {leader.taskBudget > 0 && (
@@ -171,7 +173,9 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
                 name={candidate.displayName}
                 hasAvatar={candidate.hasAvatar}
               />
-              <strong>{candidate.displayName}</strong>
+              <strong>
+                <PersonName userId={candidate.memberId} name={candidate.displayName} />
+              </strong>
               {candidate.me && <span className="badge">это вы</span>}
               <span className="spacer" />
               <span className="small muted">{formatMoney(candidate.price)}</span>

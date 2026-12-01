@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, Button, Chip, EmptyState, ErrorState, Skeleton, TextArea } from '../../shared/ui/components';
-import { PersonAvatar } from '../../shared/ui/PersonAvatar';
+import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { formatDateTime } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { Message, MessageSort } from '../../shared/api/types';
@@ -87,7 +87,8 @@ export function DiscussionSection({
         {error && <Alert tone="error">{error}</Alert>}
         {replyTo && (
           <div className="row small muted">
-            Ответ на сообщение {replyTo.authorName}
+            Ответ на сообщение
+            <PersonName userId={replyTo.authorId} name={replyTo.authorName} />
             <Button variant="ghost" small onClick={() => setReplyTo(null)}>
               Отменить ответ
             </Button>
@@ -173,7 +174,8 @@ function MessageNode({
       />
       <div className="message-body stack" style={{ gap: 6 }}>
         <div className="message-meta">
-          <span>{message.authorName}</span>
+          {/* Имя ведёт в профиль автора (`BR-WEB-13`). */}
+          <PersonName userId={message.authorId} name={message.authorName} />
           <span>{formatDateTime(message.createdAt)}</span>
           {message.waitingForReview && <span className="badge badge-warning">Ждёт оценки</span>}
         </div>

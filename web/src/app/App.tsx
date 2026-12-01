@@ -10,6 +10,8 @@ import { JoinRequestsScreen } from '../features/membership/JoinRequestsScreen';
 import { ProposalListScreen } from '../features/proposal/ProposalListScreen';
 import { NewProposalScreen } from '../features/proposal/NewProposalScreen';
 import { ProposalDetailScreen } from '../features/proposal/ProposalDetailScreen';
+import { MembersScreen } from '../features/members/MembersScreen';
+import { MemberProfileScreen } from '../features/members/MemberProfileScreen';
 import { TaskScreen } from '../features/task/TaskScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
 import { Skeleton } from '../shared/ui/components';
@@ -90,6 +92,8 @@ export function Root() {
         <Route path="/proposals/new" element={<NewProposalScreen />} />
         <Route path="/proposals/:proposalId" element={<ProposalDetailScreen />} />
         <Route path="/tasks/:taskId" element={<TaskScreen />} />
+        <Route path="/members" element={<MembersScreen />} />
+        <Route path="/members/:userId" element={<MemberProfileScreen />} />
         <Route path="/join-requests" element={<JoinRequestsScreen />} />
         <Route path="/profile" element={<ProfileScreen />} />
         <Route path="/login" element={<Navigate to="/" replace />} />

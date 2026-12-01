@@ -180,6 +180,54 @@ class UserRepositoryTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Список членов: удалённый и непринятый не попадают (BR-JOIN-8)")
+    void listsOnlyActiveMembersOfCommunity() {
+        User ivan = User.register("ivan", "hash", "Иван");
+        ivan.join(community);
+        ivan.updateProfile("Иван", "Рассказ о себе");
+        userRepository.save(ivan);
+
+        User petr = User.register("petr", "hash", "Пётр");
+        petr.join(community);
+        userRepository.save(petr);
+
+        User pending = User.register("anna", "hash", "Анна");
+        userRepository.save(pending);
+
+        Community other = communityRepository.save(Community.create("Другое"));
+        User stranger = User.register("olga", "hash", "Ольга");
+        stranger.join(other);
+        userRepository.save(stranger);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(userRepository.findAllForCommunity(community, UserStatus.ACTIVE))
+                .as("только принятые в это сообщество")
+                .extracting(User::getLogin)
+                .containsExactly("ivan", "petr")
+                .doesNotContain("anna", "olga");
+
+        User reloaded = userRepository.findByLogin("ivan").orElseThrow();
+        assertThat(reloaded.getAbout()).isEqualTo("Рассказ о себе");
+        assertThat(reloaded.getJoinedAt())
+                .as("дата вступления для сортировки и профиля приходит из строки")
+                .isNotNull();
+
+        petr.markDeleted();
+        userRepository.save(petr);
+        entityManager.flush();
+
+        assertThat(userRepository.findAllForCommunity(community, UserStatus.ACTIVE))
+                .as("удалённый аккаунт из состава уходит, история остаётся в базе")
+                .extracting(User::getLogin)
+                .containsExactly("ivan");
+        assertThat(userRepository.findByLogin("petr"))
+                .as("удаление — пометка, а не физическое удаление (BR-PRIV-2)")
+                .isPresent();
+    }
+
+    @Test
     @DisplayName("Сообщество сервера находится без знания идентификатора (BR-JOIN-2)")
     void returnsSingleCommunity() {
         entityManager.flush();

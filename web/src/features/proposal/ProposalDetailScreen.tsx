@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, ErrorState, Skeleton } from '../../shared/ui/components';
-import { PersonAvatar } from '../../shared/ui/PersonAvatar';
+import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { formatDateTime, formatDeadline, formatMoney } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import { DiscussionSection } from '../discussion/DiscussionSection';
@@ -90,7 +90,8 @@ export function ProposalDetailScreen() {
                   hasAvatar={item.authorHasAvatar}
                 />
                 <span>
-                  {item.authorName} · внесено {formatDateTime(item.createdAt)}
+                  <PersonName userId={item.authorId} name={item.authorName} /> · внесено{' '}
+                  {formatDateTime(item.createdAt)}
                 </span>
               </p>
             </div>

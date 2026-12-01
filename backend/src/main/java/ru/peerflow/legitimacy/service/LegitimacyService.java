@@ -23,6 +23,7 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.domain.UserStatus;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.community.service.MemberNotFoundException;
 import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.legitimacy.domain.Candidacy;
 import ru.peerflow.legitimacy.domain.Candidate;
@@ -258,6 +259,34 @@ public class LegitimacyService {
     @Transactional(readOnly = true)
     public MyLegitimacyResponse myLegitimacy(UUID memberId) {
         User member = loadActiveMember(memberId);
+        return legitimacyOf(member, member);
+    }
+
+    /**
+     * Кому другой член передал доверие и какая у него репутация
+     * ({@code BR-LEGIT-8}).
+     *
+     * <p>Тот же ответ, что {@link #myLegitimacy(UUID)}, но про названного
+     * человека: сообщество видит участие друг друга, а не только своё
+     * ({@code BR-LEGIT-8}). Отдельный метод, а не параметр у «своего»: у двух
+     * вопросов разные права доступа — свой профиль доступен и непринятому, а
+     * чужой только действующему члену этого же сообщества.
+     *
+     * @param memberId       аккаунт из токена
+     * @param targetMemberId чей профиль смотрят
+     * @return репутация и передачи по активным задачам и обсуждениям
+     * @throws MembershipRequiredException если спрашивающий не действующий член
+     * @throws ru.peerflow.community.service.MemberNotFoundException если названный
+     *                                     аккаунт не действующий член этого
+     *                                     сообщества
+     */
+    @Transactional(readOnly = true)
+    public MyLegitimacyResponse legitimacyOf(UUID memberId, UUID targetMemberId) {
+        User member = loadActiveMember(memberId);
+        return legitimacyOf(member, loadVisibleMember(member, targetMemberId));
+    }
+
+    private MyLegitimacyResponse legitimacyOf(User viewer, User member) {
         List<Proposal> proposals = proposalRepository.findAllForCommunity(
                 member.getCommunity(), List.of(ProposalStage.DISCUSSION));
         List<Task> tasks = taskRepository.findAllForCommunity(
@@ -680,5 +709,21 @@ public class LegitimacyService {
                     "действие доступно только действующему члену сообщества");
         }
         return user;
+    }
+
+    /**
+     * Аккаунт, о котором можно рассказывать: только действующий член этого же
+     * сообщества ({@code BR-JOIN-8}, {@code BR-LEGIT-8}).
+     *
+     * <p>Непринятый, удалённый и чужой неотличимы от несуществующего: сервер не
+     * подтверждает даже существование человека из другого сообщества
+     * ({@code BR-PRIV-1}).
+     */
+    private User loadVisibleMember(User viewer, UUID targetId) {
+        Objects.requireNonNull(targetId, "член сообщества обязателен");
+        return userRepository.findById(targetId)
+                .filter(target -> target.isActiveMember()
+                        && Objects.equals(target.getCommunity(), viewer.getCommunity()))
+                .orElseThrow(() -> new MemberNotFoundException(targetId));
     }
 }

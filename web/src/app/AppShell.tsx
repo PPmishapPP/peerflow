@@ -39,6 +39,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     ...(isMember
       ? [{ to: '/join-requests', label: 'Заявки', icon: '＋', badge: pending.data?.length }]
       : [{ to: '/join', label: 'Вступление', icon: '＋' }]),
+    // BR-WEB-13: четвёртый пункт наравне с прочими; в нижней панели и в
+    // боковой колонке показывается один и тот же набор.
+    { to: '/members', label: 'Члены', icon: '☺' },
     { to: '/profile', label: 'Профиль', icon: '◎' },
   ];
 

@@ -5,6 +5,9 @@ import type {
   Delegation,
   JoinRequest,
   LegitimacyBoard,
+  MemberProfile,
+  MemberSummary,
+  MemberVote,
   Message,
   MyLeaderTask,
   MyOpenVote,
@@ -299,6 +302,46 @@ export function makeMyOverview(overrides: Partial<MyOverview> = {}): MyOverview 
     delegations: [],
     openVotes: [],
     leaderTasks: [],
+    ...overrides,
+  };
+}
+
+export function makeMemberSummary(overrides: Partial<MemberSummary> = {}): MemberSummary {
+  return {
+    id: 'u2',
+    displayName: 'Борис',
+    about: 'Делаю мебель',
+    avatarPath: null,
+    hasAvatar: false,
+    joinedAt: '2026-11-01T10:00:00Z',
+    reputation: 0,
+    ...overrides,
+  };
+}
+
+export function makeMemberVote(overrides: Partial<MemberVote> = {}): MemberVote {
+  return {
+    proposalId: 'p1',
+    title: 'Аренда помещения для лекции',
+    stage: 'На обсуждении',
+    inFavor: true,
+    castAt: '2026-11-02T10:00:00Z',
+    votesFor: 2,
+    votesAgainst: 1,
+    votingStatus: 'ждём голоса сообщества',
+    taskId: null,
+    ...overrides,
+  };
+}
+
+export function makeMemberProfile(overrides: Partial<MemberProfile> = {}): MemberProfile {
+  return {
+    member: makeMemberSummary(),
+    // Регистрация раньше вступления: так эти две даты и различимы.
+    registeredAt: '2026-09-12T10:00:00Z',
+    reputation: 0,
+    votes: [],
+    delegations: [],
     ...overrides,
   };
 }

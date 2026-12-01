@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, Chip, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
-import { PersonAvatar } from '../../shared/ui/PersonAvatar';
+import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { formatDateTime, formatDeadline, formatMoney, plural } from '../../shared/format';
 import type { Proposal, ProposalSort, Task, TaskSort } from '../../shared/api/types';
 import { ProposalMarks, voteIsClosed } from './ProposalParts';
@@ -179,7 +179,13 @@ function TaskCard({ task }: { task: Task }) {
           />
         )}
         <span className="small muted">
-          {task.leaderName ? `лидер ${task.leaderName}` : 'ждёт поддержанного кандидата'}
+          {task.leaderName ? (
+            <>
+              лидер <PersonName userId={task.leaderId} name={task.leaderName} />
+            </>
+          ) : (
+            'ждёт поддержанного кандидата'
+          )}
         </span>
         {task.closureOpen && <span className="badge badge-warning">идёт закрытие</span>}
       </div>
@@ -199,6 +205,8 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
             name={proposal.authorName}
             hasAvatar={proposal.authorHasAvatar}
           />
+          {/* Вся карточка — ссылка в предложение, поэтому имя здесь текстом:
+              вложенные ссылки недопустимы. */}
           <span>
             {proposal.authorName} · {formatDateTime(proposal.createdAt)}
           </span>
