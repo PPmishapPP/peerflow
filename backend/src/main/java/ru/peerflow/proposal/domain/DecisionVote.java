@@ -15,9 +15,12 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Голос члена сообщества «делаем / не делаем» ({@code BR-VOTE-4}).
@@ -34,7 +37,9 @@ import ru.peerflow.community.domain.User;
  */
 @Entity
 @Table(name = "proposal_decision_vote")
-public class DecisionVote {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class DecisionVote extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -61,9 +66,6 @@ public class DecisionVote {
     /** Когда голос последний раз меняли ({@code BR-VOTE-13}). */
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    protected DecisionVote() {
-    }
 
     DecisionVote(Proposal proposal, User voter, boolean inFavor) {
         this.proposal = Objects.requireNonNull(proposal, "предложение обязательно");
@@ -94,58 +96,6 @@ public class DecisionVote {
      */
     public boolean isCastBy(User candidate) {
         return voter.equals(candidate);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public Proposal getProposal() {
-        return proposal;
-    }
-
-    public User getVoter() {
-        return voter;
-    }
-
-    public boolean isInFavor() {
-        return inFavor;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        DecisionVote other = (DecisionVote) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

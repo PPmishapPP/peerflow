@@ -3,6 +3,8 @@ package ru.peerflow.auth.service;
 import java.io.IOException;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -13,6 +15,7 @@ import ru.peerflow.auth.web.dto.AuthResponse;
 import ru.peerflow.auth.web.dto.LoginRequest;
 import ru.peerflow.auth.web.dto.ProfileResponse;
 import ru.peerflow.auth.web.dto.RegisterRequest;
+import ru.peerflow.auth.web.mapper.AuthMapper;
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
@@ -33,6 +36,7 @@ import ru.peerflow.community.service.AvatarStorage;
  * ({@code BR-JOIN-4}, {@code BR-JOIN-5}).
  */
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
     /** Имя сообщества, которое создаётся первым зарегистрировавшимся. */
@@ -43,18 +47,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
     private final AvatarStorage avatarStorage;
-
-    public AuthService(UserRepository userRepository,
-                       CommunityRepository communityRepository,
-                       PasswordEncoder passwordEncoder,
-                       TokenService tokenService,
-                       AvatarStorage avatarStorage) {
-        this.userRepository = userRepository;
-        this.communityRepository = communityRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.tokenService = tokenService;
-        this.avatarStorage = avatarStorage;
-    }
+    private final AuthMapper authMapper;
 
     /**
      * Регистрирует аккаунт и сразу выдаёт токен.
@@ -137,15 +130,7 @@ public class AuthService {
     public ProfileResponse currentUser(UUID userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AccountNotFoundException(userId));
-        Community community = user.getCommunity();
-        return new ProfileResponse(
-                user.getId(),
-                user.getLogin(),
-                user.getDisplayName(),
-                user.getAbout(),
-                user.getAvatarPath(),
-                user.isActiveMember(),
-                community == null ? null : community.getId());
+        return authMapper.toResponse(user);
     }
 
     /**

@@ -20,10 +20,13 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.relevance.domain.RelevanceMark;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Комментарий под отчётом ({@code BR-REPORT-2}, {@code BR-DISC-8}).
@@ -39,7 +42,9 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  */
 @Entity
 @Table(name = "report_comment")
-public class ReportComment {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class ReportComment extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -69,11 +74,10 @@ public class ReportComment {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /** Геттер пишется руками: наружу отдаётся неизменяемый вид — см. ниже. */
+    @Getter(AccessLevel.NONE)
     @OneToMany(mappedBy = "comment", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ReportCommentReaction> reactions = new LinkedHashSet<>();
-
-    protected ReportComment() {
-    }
 
     private ReportComment(Report report, User author, ReportComment parent,
                           String body, Instant now) {
@@ -208,30 +212,6 @@ public class ReportComment {
                 upCount(), downCount(), createdAt, now, window);
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public Report getReport() {
-        return report;
-    }
-
-    public User getAuthor() {
-        return author;
-    }
-
-    public ReportComment getParent() {
-        return parent;
-    }
-
-    public String getBody() {
-        return body;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
     /**
      * Метки только для чтения.
      *
@@ -239,34 +219,6 @@ public class ReportComment {
      */
     public Set<ReportCommentReaction> getReactions() {
         return Collections.unmodifiableSet(reactions);
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        ReportComment other = (ReportComment) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

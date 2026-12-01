@@ -22,12 +22,15 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.relevance.domain.Relevance;
 import ru.peerflow.relevance.domain.RelevanceMark;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Сообщение дискуссии под предложением ({@code BR-DISC-1}).
@@ -46,7 +49,9 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  */
 @Entity
 @Table(name = "message")
-public class Message {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Message extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -78,11 +83,10 @@ public class Message {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /** Геттер пишется руками: наружу отдаётся неизменяемый вид — см. ниже. */
+    @Getter(AccessLevel.NONE)
     @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<Reaction> reactions = new LinkedHashSet<>();
-
-    protected Message() {
-    }
 
     private Message(Proposal proposal, User author, Message parent, String body) {
         this.proposal = proposal;
@@ -211,30 +215,6 @@ public class Message {
         return reactions.stream().filter(reaction -> reaction.getKind() == mark).count();
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public Proposal getProposal() {
-        return proposal;
-    }
-
-    public User getAuthor() {
-        return author;
-    }
-
-    public Message getParent() {
-        return parent;
-    }
-
-    public String getBody() {
-        return body;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
     /**
      * Метки только для чтения: менять их можно лишь через
      * {@link #react(User, RelevanceMark)}.
@@ -243,34 +223,6 @@ public class Message {
      */
     public Set<Reaction> getReactions() {
         return Collections.unmodifiableSet(reactions);
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Message other = (Message) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

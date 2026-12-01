@@ -2,6 +2,8 @@ package ru.peerflow.legitimacy.web;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,13 +21,10 @@ import ru.peerflow.legitimacy.web.dto.MyLegitimacyResponse;
  * чтобы нарисовать одну карточку.
  */
 @RestController
+@RequiredArgsConstructor
 public class MyLegitimacyController {
 
     private final LegitimacyService legitimacyService;
-
-    public MyLegitimacyController(LegitimacyService legitimacyService) {
-        this.legitimacyService = legitimacyService;
-    }
 
     /**
      * Кому текущий человек передал легитимность и какой у него репутация.

@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,13 +29,10 @@ import ru.peerflow.task.domain.Task;
  * несколько, и отдельный запрос на каждого — это N+1 на самом видном месте.
  */
 @Service
+@RequiredArgsConstructor
 public class ReputationService {
 
     private final ReputationEntryRepository repository;
-
-    public ReputationService(ReputationEntryRepository repository) {
-        this.repository = repository;
-    }
 
     /**
      * Репутация одного человека.

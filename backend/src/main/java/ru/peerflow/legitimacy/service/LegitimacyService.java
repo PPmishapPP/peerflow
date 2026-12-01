@@ -13,6 +13,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -75,6 +77,7 @@ import ru.peerflow.task.service.TaskNotFoundException;
  * достаточно.
  */
 @Service
+@RequiredArgsConstructor
 public class LegitimacyService {
 
     private final LegitimacyEventRepository eventRepository;
@@ -86,26 +89,6 @@ public class LegitimacyService {
     private final UserRepository userRepository;
     private final ReputationService reputationService;
     private final java.time.Clock clock;
-
-    public LegitimacyService(LegitimacyEventRepository eventRepository,
-                             CandidacyRepository candidacyRepository,
-                             CandidateRepository candidateRepository,
-                             LeaderMandateRepository mandateRepository,
-                             ProposalRepository proposalRepository,
-                             TaskRepository taskRepository,
-                             UserRepository userRepository,
-                             ReputationService reputationService,
-                             java.time.Clock clock) {
-        this.eventRepository = eventRepository;
-        this.candidacyRepository = candidacyRepository;
-        this.candidateRepository = candidateRepository;
-        this.mandateRepository = mandateRepository;
-        this.proposalRepository = proposalRepository;
-        this.taskRepository = taskRepository;
-        this.userRepository = userRepository;
-        this.reputationService = reputationService;
-        this.clock = clock;
-    }
 
     // ---------------------------------------------------------------
     // Доверие: одинаково работает по предложению и по задаче

@@ -16,10 +16,13 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
+import ru.peerflow.shared.domain.BaseEntity;
 import ru.peerflow.task.domain.Task;
 
 /**
@@ -44,7 +47,9 @@ import ru.peerflow.task.domain.Task;
  */
 @Entity
 @Table(name = "budget_expense")
-public class BudgetExpense {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class BudgetExpense extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -82,9 +87,6 @@ public class BudgetExpense {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    protected BudgetExpense() {
-    }
-
     private BudgetExpense(Task task, LeaderMandate mandate, User member, long amount,
                           String note, Instant now) {
         this.task = task;
@@ -118,67 +120,6 @@ public class BudgetExpense {
         }
         String trimmed = note == null || note.isBlank() ? null : note.trim();
         return new BudgetExpense(task, mandate, member, amount, trimmed, now);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public Task getTask() {
-        return task;
-    }
-
-    /**
-     * Мандат, в рамках которого сделана трата ({@code BR-BUDGET-7}).
-     *
-     * @return мандат лидера
-     */
-    public LeaderMandate getMandate() {
-        return mandate;
-    }
-
-    public User getMember() {
-        return member;
-    }
-
-    public long getAmount() {
-        return amount;
-    }
-
-    public String getNote() {
-        return note;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        BudgetExpense other = (BudgetExpense) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

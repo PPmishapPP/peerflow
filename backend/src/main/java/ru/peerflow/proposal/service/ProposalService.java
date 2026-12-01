@@ -14,6 +14,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,6 +79,7 @@ import ru.peerflow.task.web.dto.TaskResponse;
  * по часам, но не нужен отдельный процесс, который может упасть.
  */
 @Service
+@RequiredArgsConstructor
 public class ProposalService {
 
     /** Стадии предложения, которые показываются в разделе «Предложения». */
@@ -94,32 +97,6 @@ public class ProposalService {
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
     private final Clock clock;
-
-    public ProposalService(ProposalRepository proposalRepository,
-                           TaskRepository taskRepository,
-                           CandidacyRepository candidacyRepository,
-                           CandidateRepository candidateRepository,
-                           UserRepository userRepository,
-                           MessageRepository messageRepository,
-                           LegitimacyService legitimacyService,
-                           ClosureService closureService,
-                           TaskService taskService,
-                           EventPublisher events,
-                           PeerflowThresholds thresholds,
-                           Clock clock) {
-        this.proposalRepository = proposalRepository;
-        this.taskRepository = taskRepository;
-        this.candidacyRepository = candidacyRepository;
-        this.candidateRepository = candidateRepository;
-        this.userRepository = userRepository;
-        this.messageRepository = messageRepository;
-        this.legitimacyService = legitimacyService;
-        this.closureService = closureService;
-        this.taskService = taskService;
-        this.events = events;
-        this.thresholds = thresholds;
-        this.clock = clock;
-    }
 
     /**
      * Вносит предложение ({@code BR-OVER-2}, {@code BR-LIFE-1}).

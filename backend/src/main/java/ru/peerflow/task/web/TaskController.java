@@ -2,6 +2,8 @@ package ru.peerflow.task.web;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,13 +27,10 @@ import ru.peerflow.task.web.dto.TaskResponse;
  */
 @RestController
 @RequestMapping("/api/tasks")
+@RequiredArgsConstructor
 public class TaskController {
 
     private final TaskService taskService;
-
-    public TaskController(TaskService taskService) {
-        this.taskService = taskService;
-    }
 
     /**
      * Карточка задачи: тема, потолок, цена лидера, стадия и его мандат

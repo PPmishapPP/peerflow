@@ -3,6 +3,8 @@ package ru.peerflow.auth.service;
 import java.time.Duration;
 import java.time.Instant;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -28,6 +30,7 @@ import ru.peerflow.config.JwtProperties;
  * (в задачах 6+): токен не должен становиться «пропуском навсегда».
  */
 @Service
+@RequiredArgsConstructor
 public class TokenService {
 
     /** Кто выпустил токен: наш сервер. */
@@ -47,11 +50,6 @@ public class TokenService {
 
     private final JwtEncoder jwtEncoder;
     private final JwtProperties properties;
-
-    public TokenService(JwtEncoder jwtEncoder, JwtProperties properties) {
-        this.jwtEncoder = jwtEncoder;
-        this.properties = properties;
-    }
 
     /**
      * Выпускает токен для аккаунта.

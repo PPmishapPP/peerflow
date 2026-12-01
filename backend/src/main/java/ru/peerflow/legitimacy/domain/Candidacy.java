@@ -16,10 +16,13 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Кандидатура по предложению до решения «делаем» ({@code BR-LEADER-1},
@@ -36,7 +39,9 @@ import ru.peerflow.proposal.domain.Proposal;
  */
 @Entity
 @Table(name = "candidacy")
-public class Candidacy {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Candidacy extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -66,9 +71,6 @@ public class Candidacy {
     @Positive
     @Column(name = "price", nullable = false)
     private long price;
-
-    protected Candidacy() {
-    }
 
     private Candidacy(Proposal proposal, User member, long price, Instant now) {
         this.proposal = proposal;
@@ -145,59 +147,6 @@ public class Candidacy {
      */
     public boolean isOf(UUID candidateId) {
         return Objects.equals(member.getId(), candidateId);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public Proposal getProposal() {
-        return proposal;
-    }
-
-    public User getMember() {
-        return member;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    /**
-     * Цена, за которую кандидат выполнит задачу ({@code BR-BUDGET-8}).
-     *
-     * @return сумма в рублях; больше нуля
-     */
-    public long getPrice() {
-        return price;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Candidacy other = (Candidacy) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

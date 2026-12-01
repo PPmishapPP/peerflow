@@ -6,6 +6,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +49,7 @@ import ru.peerflow.task.web.dto.MyClosureVote;
  * планировщика в MVP нет.
  */
 @Service
+@RequiredArgsConstructor
 public class ClosureService {
 
     /**
@@ -69,30 +72,6 @@ public class ClosureService {
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
     private final Clock clock;
-
-    public ClosureService(TaskRepository taskRepository,
-                          ClosureVoteRepository closureVoteRepository,
-                          LeaderMandateRepository mandateRepository,
-                          LegitimacyService legitimacyService,
-                          ReputationService reputationService,
-                          ReputationEntryRepository reputationRepository,
-                          MessageRepository messageRepository,
-                          UserRepository userRepository,
-                          EventPublisher events,
-                          PeerflowThresholds thresholds,
-                          Clock clock) {
-        this.taskRepository = taskRepository;
-        this.closureVoteRepository = closureVoteRepository;
-        this.mandateRepository = mandateRepository;
-        this.legitimacyService = legitimacyService;
-        this.reputationService = reputationService;
-        this.reputationRepository = reputationRepository;
-        this.messageRepository = messageRepository;
-        this.userRepository = userRepository;
-        this.events = events;
-        this.thresholds = thresholds;
-        this.clock = clock;
-    }
 
     /**
      * Лидер запускает процедуру закрытия ({@code BR-LIFE-8}).

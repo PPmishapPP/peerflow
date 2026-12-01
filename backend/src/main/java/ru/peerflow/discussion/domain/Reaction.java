@@ -17,10 +17,13 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.relevance.domain.RelevanceMark;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Метка члена сообщества на сообщение ({@code BR-REL-1}, {@code BR-VOTE-6}).
@@ -36,7 +39,9 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  */
 @Entity
 @Table(name = "message_reaction")
-public class Reaction {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Reaction extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -64,9 +69,6 @@ public class Reaction {
     /** Когда метку последний раз меняли. */
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    protected Reaction() {
-    }
 
     Reaction(Message message, User member, RelevanceMark kind) {
         this.message = Objects.requireNonNull(message, "сообщение обязательно");
@@ -99,58 +101,6 @@ public class Reaction {
      */
     public boolean isMadeBy(User candidate) {
         return member.equals(candidate);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public Message getMessage() {
-        return message;
-    }
-
-    public User getMember() {
-        return member;
-    }
-
-    public RelevanceMark getKind() {
-        return kind;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Reaction other = (Reaction) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

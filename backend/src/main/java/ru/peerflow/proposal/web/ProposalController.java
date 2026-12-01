@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,13 +37,10 @@ import ru.peerflow.task.service.TaskSort;
  */
 @RestController
 @RequestMapping("/api/proposals")
+@RequiredArgsConstructor
 public class ProposalController {
 
     private final ProposalService proposalService;
-
-    public ProposalController(ProposalService proposalService) {
-        this.proposalService = proposalService;
-    }
 
     /**
      * Список двумя разделами: «Задачи» и «Предложения» ({@code BR-RANK-5}).

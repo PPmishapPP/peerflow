@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,13 +37,10 @@ import ru.peerflow.task.web.dto.ClosureVoteRequest;
  */
 @RestController
 @RequestMapping("/api/tasks/{taskId}/closure")
+@RequiredArgsConstructor
 public class ClosureController {
 
     private final ClosureService closureService;
-
-    public ClosureController(ClosureService closureService) {
-        this.closureService = closureService;
-    }
 
     /**
      * Состояние голосования по выполнению.

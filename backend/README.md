@@ -299,6 +299,33 @@ data: {"type":"MESSAGE_POSTED","proposalId":"…","at":"2026-11-20T10:00:00Z"}
 | `peerflow.thresholds.proposal-early-close-ratio` | `0.30` | `BR-LIMIT-6` |
 | `peerflow.thresholds.proposal-early-close-lead` | `2` | `BR-VOTE-11` |
 
+## Описание API и типы для веб-клиента
+
+Описание API собирается springdoc из контроллеров и DTO во время работы —
+вручную его никто не ведёт, поэтому оно не может разойтись с кодом.
+
+| Адрес | Что это |
+|---|---|
+| `/swagger-ui/index.html` | Swagger UI: посмотреть ручки и вызвать их с токеном |
+| `/v3/api-docs` | То же в JSON — из него генерируются типы для `web/` |
+
+Оба адреса открыты: они попадают под `GET /**` (`BR-WEB-1`), а не под
+`/api/**`, поэтому токен для них не нужен. Кнопка «Authorize» принимает JWT,
+выданный `POST /api/auth/login`.
+
+Типы для веб-клиента обновляются из **запущенного** сервера:
+
+```powershell
+cd web
+npm run api:types     # openapi-typescript → src/shared/api/generated.ts
+```
+
+Ручные типы в `web/src/shared/api/types.ts` пока остаются: в них записаны
+ссылки на `BR-*`, и ими пользуется весь клиент. `generated.ts` — источник
+сверки: если поле в DTO переименовали, разница видна при чтении, а сборка
+TypeScript ловит несоответствие у тех мест, что уже переведены на
+сгенерированный тип.
+
 ## Развёртывание (Docker)
 
 Сервер собирается и запускается как контейнер: [`Dockerfile`](Dockerfile) +

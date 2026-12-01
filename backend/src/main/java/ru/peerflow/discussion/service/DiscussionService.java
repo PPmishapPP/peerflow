@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +53,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * «сколько скрыто» — все аргументы остаются читаемыми.
  */
 @Service
+@RequiredArgsConstructor
 public class DiscussionService {
 
     private final MessageRepository messageRepository;
@@ -59,20 +62,6 @@ public class DiscussionService {
     private final PeerflowThresholds thresholds;
     private final EventPublisher events;
     private final Clock clock;
-
-    public DiscussionService(MessageRepository messageRepository,
-                             ProposalRepository proposalRepository,
-                             UserRepository userRepository,
-                             PeerflowThresholds thresholds,
-                             EventPublisher events,
-                             Clock clock) {
-        this.messageRepository = messageRepository;
-        this.proposalRepository = proposalRepository;
-        this.userRepository = userRepository;
-        this.thresholds = thresholds;
-        this.events = events;
-        this.clock = clock;
-    }
 
     /**
      * Пишет сообщение или ответ на сообщение ({@code BR-DISC-1},

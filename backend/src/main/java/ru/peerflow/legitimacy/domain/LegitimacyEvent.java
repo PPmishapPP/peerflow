@@ -17,10 +17,13 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Событие журнала легитимности по конкретной задаче ({@code BR-LEGIT-2},
@@ -42,7 +45,9 @@ import ru.peerflow.proposal.domain.Proposal;
  */
 @Entity
 @Table(name = "legitimacy_event")
-public class LegitimacyEvent {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class LegitimacyEvent extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -57,6 +62,7 @@ public class LegitimacyEvent {
      * порядок задаёт монотонный номер, а не часы. Поле только для чтения:
      * {@code GENERATED ALWAYS AS IDENTITY} не принимает вставку извне.
      */
+    @Getter(AccessLevel.NONE)
     @Column(name = "seq", insertable = false, updatable = false)
     private Long seq;
 
@@ -87,9 +93,6 @@ public class LegitimacyEvent {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
-
-    protected LegitimacyEvent() {
-    }
 
     private LegitimacyEvent(Proposal proposal, User member, User candidate,
                             LegitimacyEventKind kind, Instant now) {
@@ -176,30 +179,6 @@ public class LegitimacyEvent {
         }
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public Proposal getProposal() {
-        return proposal;
-    }
-
-    public User getMember() {
-        return member;
-    }
-
-    public User getCandidate() {
-        return candidate;
-    }
-
-    public LegitimacyEventKind getKind() {
-        return kind;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
     /**
      * Порядковый номер события в журнале.
      *
@@ -207,34 +186,6 @@ public class LegitimacyEvent {
      */
     public Long getSeq() {
         return seq;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        LegitimacyEvent other = (LegitimacyEvent) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

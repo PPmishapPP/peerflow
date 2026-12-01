@@ -23,12 +23,15 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.proposal.domain.ProposalStage;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Задача — работа по принятому предложению ({@code BR-TASK-1}–{@code BR-TASK-5}).
@@ -51,7 +54,9 @@ import ru.peerflow.proposal.domain.ProposalStage;
  */
 @Entity
 @Table(name = "task")
-public class Task {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Task extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -109,10 +114,8 @@ public class Task {
     private Instant closureOpenedAt;
 
     @OneToMany(mappedBy = "task", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Getter(AccessLevel.NONE)
     private Set<ClosureVote> closureVotes = new LinkedHashSet<>();
-
-    protected Task() {
-    }
 
     private Task(Proposal proposal, Instant now) {
         this.proposal = proposal;
@@ -325,31 +328,6 @@ public class Task {
         }
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public Proposal getProposal() {
-        return proposal;
-    }
-
-    public Community getCommunity() {
-        return community;
-    }
-
-    public TaskStage getStage() {
-        return stage;
-    }
-
-    /**
-     * Бюджет задачи — цена действующего лидера ({@code BR-BUDGET-3}).
-     *
-     * @return сумма; {@code null}, пока лидера нет
-     */
-    public Long getTaskBudget() {
-        return taskBudget;
-    }
-
     /**
      * Потолок бюджета, утверждённый сообществом ({@code BR-BUDGET-2}).
      *
@@ -362,23 +340,6 @@ public class Task {
         return proposal.getBudget();
     }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getDecidedAt() {
-        return decidedAt;
-    }
-
-    /**
-     * Когда лидер запустил процедуру закрытия ({@code BR-LIFE-8}).
-     *
-     * @return момент запуска; {@code null} — процедура не запускалась
-     */
-    public Instant getClosureOpenedAt() {
-        return closureOpenedAt;
-    }
-
     /**
      * Голоса «выполнено / не выполнено» только для чтения.
      *
@@ -386,34 +347,6 @@ public class Task {
      */
     public Set<ClosureVote> getClosureVotes() {
         return Collections.unmodifiableSet(closureVotes);
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Task other = (Task) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

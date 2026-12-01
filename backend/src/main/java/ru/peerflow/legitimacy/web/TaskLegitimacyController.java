@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.legitimacy.web.dto.LegitimacyBoardResponse;
 import ru.peerflow.legitimacy.web.dto.NominateRequest;
@@ -40,13 +42,10 @@ import ru.peerflow.legitimacy.web.dto.NominateRequest;
  */
 @RestController
 @RequestMapping("/api/tasks/{taskId}/legitimacy")
+@RequiredArgsConstructor
 public class TaskLegitimacyController {
 
     private final LegitimacyService legitimacyService;
-
-    public TaskLegitimacyController(LegitimacyService legitimacyService) {
-        this.legitimacyService = legitimacyService;
-    }
 
     /**
      * Кандидаты, лидер и текущая передача доверия по задаче.

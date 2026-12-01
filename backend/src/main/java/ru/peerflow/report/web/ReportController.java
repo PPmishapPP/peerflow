@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -54,13 +56,10 @@ import ru.peerflow.report.web.dto.SpendRequest;
  */
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class ReportController {
 
     private final ReportService reportService;
-
-    public ReportController(ReportService reportService) {
-        this.reportService = reportService;
-    }
 
     /**
      * Состояние отчётов задачи: отчёты, комментарии, траты и остаток бюджета.

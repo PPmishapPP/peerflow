@@ -28,12 +28,15 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.relevance.domain.Relevance;
 import ru.peerflow.relevance.domain.RelevanceMark;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Предложение сообщества: вопрос «делаем ли»
@@ -66,7 +69,9 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  */
 @Entity
 @Table(name = "proposal")
-public class Proposal {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Proposal extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -130,6 +135,7 @@ public class Proposal {
      * чтобы пережить перенос данных и не зависеть от правок времени создания.
      */
     @Column(name = "voting_opened_at")
+    @Getter(AccessLevel.NONE)
     private Instant votingOpenedAt;
 
     /** Момент решения — приняли или отклонили; иначе {@code null}. */
@@ -137,6 +143,7 @@ public class Proposal {
     private Instant decidedAt;
 
     @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Getter(AccessLevel.NONE)
     private Set<DecisionVote> votes = new LinkedHashSet<>();
 
     /**
@@ -145,10 +152,8 @@ public class Proposal {
      * {@link #react(User, RelevanceMark)}.
      */
     @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Getter(AccessLevel.NONE)
     private Set<ProposalReaction> reactions = new LinkedHashSet<>();
-
-    protected Proposal() {
-    }
 
     private Proposal(User author, Community community, String title,
                      String description, long budget) {
@@ -439,38 +444,6 @@ public class Proposal {
         this.decidedAt = now;
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public User getAuthor() {
-        return author;
-    }
-
-    public Community getCommunity() {
-        return community;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public String getDescription() {
-        return description;
-    }
-
-    public long getBudget() {
-        return budget;
-    }
-
-    public ProposalStage getStage() {
-        return stage;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
     /**
      * Когда открылось текущее голосование ({@code BR-VOTE-9}).
      *
@@ -478,10 +451,6 @@ public class Proposal {
      */
     public Instant getVotingOpenedAt() {
         return votingOpenedAt == null ? createdAt : votingOpenedAt;
-    }
-
-    public Instant getDecidedAt() {
-        return decidedAt;
     }
 
     /**
@@ -502,34 +471,6 @@ public class Proposal {
      */
     public Set<DecisionVote> getVotes() {
         return Collections.unmodifiableSet(votes);
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Proposal other = (Proposal) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

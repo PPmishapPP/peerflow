@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -36,13 +38,10 @@ import ru.peerflow.discussion.web.dto.ThreadResponse;
  */
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class DiscussionController {
 
     private final DiscussionService discussionService;
-
-    public DiscussionController(DiscussionService discussionService) {
-        this.discussionService = discussionService;
-    }
 
     /**
      * Ветка обсуждения предложения.

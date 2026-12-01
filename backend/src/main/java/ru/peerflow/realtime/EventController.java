@@ -2,6 +2,8 @@ package ru.peerflow.realtime;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,15 +29,11 @@ import ru.peerflow.community.service.MembershipRequiredException;
  * придут.
  */
 @RestController
+@RequiredArgsConstructor
 public class EventController {
 
     private final EventPublisher publisher;
     private final UserRepository userRepository;
-
-    public EventController(EventPublisher publisher, UserRepository userRepository) {
-        this.publisher = publisher;
-        this.userRepository = userRepository;
-    }
 
     /**
      * Открывает поток событий.

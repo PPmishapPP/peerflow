@@ -14,11 +14,31 @@ java {
     }
 }
 
+// Spring Boot BOM не управляет MapStruct — версию задаём сами и меняем в одном
+// месте. Lombok идёт из BOM Spring Boot, у него версия не нужна.
+val mapstructVersion = "1.6.3"
+
+// springdoc тоже вне BOM Spring Boot: версия привязана к мажорной версии Boot.
+val springdocVersion = "2.8.9"
+
 repositories {
     mavenCentral()
 }
 
 dependencies {
+    // Lombok: только то, что убирает механический код (геттеры, конструктор
+    // сервиса, логгер). Доменные правила, инварианты и equals/hashCode сущностей
+    // остаются в явном виде — см. docs/architecture.md.
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor("org.projectlombok:lombok")
+    // MapStruct: маппинг «сущность → плоский DTO». Логика остаётся в сервисах,
+    // маппер копирует только поля. Версия управляется BOM Spring Boot.
+    implementation("org.mapstruct:mapstruct:$mapstructVersion")
+    annotationProcessor("org.mapstruct:mapstruct-processor:$mapstructVersion")
+    // Связка процессоров: без неё MapStruct не видит геттеры, сгенерированные
+    // Lombok, и молча отдаёт пустые поля.
+    annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
+
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-security")
@@ -27,6 +47,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // OpenAPI-описание API, собранное из контроллеров во время работы.
+    // Нужно не людям, а клиенту: `web/` генерирует из него типы
+    // (`npm run api:types`), и расхождение полей ловится сборкой TypeScript,
+    // а не в рантайме. Описание строится по коду, поэтому не может устареть
+    // отдельно от него.
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:$springdocVersion")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")

@@ -20,9 +20,12 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.shared.domain.BaseEntity;
 import ru.peerflow.task.domain.Task;
 
 /**
@@ -43,7 +46,9 @@ import ru.peerflow.task.domain.Task;
  */
 @Entity
 @Table(name = "report")
-public class Report {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Report extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -73,14 +78,14 @@ public class Report {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /** Геттеры пишутся руками: наружу отдаётся неизменяемый вид — см. ниже. */
+    @Getter(AccessLevel.NONE)
     @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ReportReaction> reactions = new LinkedHashSet<>();
 
+    @Getter(AccessLevel.NONE)
     @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ReportComment> comments = new LinkedHashSet<>();
-
-    protected Report() {
-    }
 
     private Report(Task task, User author, String body, Instant now) {
         this.task = task;
@@ -177,26 +182,6 @@ public class Report {
         return reactions.stream().filter(reaction -> reaction.getKind() == mark).count();
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public Task getTask() {
-        return task;
-    }
-
-    public User getAuthor() {
-        return author;
-    }
-
-    public String getBody() {
-        return body;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
     /**
      * Метки только для чтения: менять их можно лишь через
      * {@link #react(User, ru.peerflow.relevance.domain.RelevanceMark)}.
@@ -228,34 +213,6 @@ public class Report {
     void addComment(ReportComment comment) {
         Objects.requireNonNull(comment, "комментарий обязателен");
         comments.add(comment);
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Report other = (Report) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

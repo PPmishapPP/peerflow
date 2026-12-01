@@ -188,8 +188,19 @@ push-уведомления, офлайн-режим, защита от сгов
 ### Соглашения веб-клиента
 
 - **Серверные данные** — TanStack Query: кэш, перезапрос при возврате фокуса,
-  инвалидация по SSE. Формы — локальный `useState`; правило «что показать»
-  остаётся на сервере.
+  инвалидация по SSE. Правило «что показать» остаётся на сервере.
+- **Формы** — `react-hook-form` + `zod` (`@hookform/resolvers`). Поля становятся
+  неуправляемыми, поэтому `TextInput` и `TextArea` пробрасывают `ref`. Правила
+  полей описаны схемой `zod` рядом с экраном: подписи полей рисуются из неё,
+  а не из состояния — в экране нет `useState` на каждое поле.
+  Клиентская схема **повторяет** серверную валидацию и не заменяет её:
+  окончательное слово за сервером.
+- **Типы API** — `npm run api:types` генерирует `src/shared/api/generated.ts`
+  из живого OpenAPI-описания сервера (`/v3/api-docs`). Генерация требует
+  запущенного `bootRun`; файл нужен, чтобы расхождение полей ловила сборка
+  TypeScript. Ручные типы в `types.ts` пока остаются: в них живут комментарии с
+  ID требований и ими пользуется весь клиент, поэтому замена — отдельный шаг,
+  а не побочный эффект.
 - **Ошибки** — один класс на ответ сервера: человеку показывается `detail`,
   сеть и `401` различаются, поэтому «нет связи» не выглядит как «нет прав».
 - **Сессия** — единая точка: ни один экран не решает сам, что делать при
@@ -214,7 +225,10 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`backend/build.gradle.kts`](../backend/build.gradle.kts) | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper) | Инфраструктура |
+| [`backend/build.gradle.kts`](../backend/build.gradle.kts) | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper); Lombok, MapStruct, springdoc | Инфраструктура |
+| [`backend/…/shared/domain/BaseEntity.java`](../backend/src/main/java/ru/peerflow/shared/domain/BaseEntity.java) | `@MappedSuperclass`: `id` и единственные в проекте `equals`/`hashCode` — по идентификатору и с поправкой на прокси Hibernate | — |
+| [`backend/…/shared/mapper/BaseMapperConfig.java`](../backend/src/main/java/ru/peerflow/shared/mapper/BaseMapperConfig.java) | Общие настройки MapStruct: `spring`, `unmappedTargetPolicy = ERROR` | — |
+| [`backend/…/config/OpenApiConfig.java`](../backend/src/main/java/ru/peerflow/config/OpenApiConfig.java) | Описание API из контроллеров; `/v3/api-docs` — источник типов для `web/` | — |
 | [`backend/…/PeerflowApplication.java`](../backend/src/main/java/ru/peerflow/PeerflowApplication.java) | Точка входа, `@ConfigurationPropertiesScan` | — |
 | [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ, включая окно ожидания оценки `relevanceWindow` | `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7` |
 | [`backend/…/config/ClockConfig.java`](../backend/src/main/java/ru/peerflow/config/ClockConfig.java) | Бин `Clock`: единственный источник «сейчас» | `BR-VOTE-9` |
@@ -226,6 +240,35 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`backend/src/main/resources/application-local.yml.example`](../backend/src/main/resources/application-local.yml.example) | Шаблон локального переопределения настроек БД | — |
 | [`backend/…/support/PostgresTestBase.java`](../backend/src/test/java/ru/peerflow/support/PostgresTestBase.java) | База интеграционных тестов: настоящий PostgreSQL в контейнере, настройки подставляет `@ServiceConnection` | — |
 | `backend/README.md` | Как настроить локальный PostgreSQL и запустить сервер | — |
+
+### Соглашения кода сервера
+
+Правило одно: **строка кода должна говорить о поведении**. Всё, что ничего не
+сообщает о домене — конструкторы, геттеры, перенос полей, — отдаётся
+генерации.
+
+- **Lombok в сущностях** — `@Getter`, `@Setter`, `@NoArgsConstructor(PROTECTED)`.
+  Никаких `@Data`, `@Builder`, `@EqualsAndHashCode`: `equals`/`hashCode`
+  унаследованы от [`BaseEntity`](../backend/src/main/java/ru/peerflow/shared/domain/BaseEntity.java),
+  иначе ломается работа с прокси Hibernate. Геттер, за которым стоит правило
+  (`isActiveMember()`, `remainingBudget()`), пишется руками и закрывает
+  сгенерированный через `@Getter(AccessLevel.NONE)` на этом поле — тогда
+  видно, что поле вычисляется, а не хранится.
+- **Lombok в сервисах и контроллерах** — только `@RequiredArgsConstructor` на
+  `final`-полях. Внедрение через конструктор остаётся, но 12 строк присваивания
+  не пишутся.
+- **MapStruct** — для ответов, где поля просто переносятся
+  ([`AuthMapper`](../backend/src/main/java/ru/peerflow/auth/web/mapper/AuthMapper.java),
+  [`ReportMapper`](../backend/src/main/java/ru/peerflow/report/web/mapper/ReportMapper.java)).
+  Если ответ требует вычисления (`BR-*`: «может ли смотреть отчёт», «сколько
+  осталось бюджета», «по делу ли метка»), он собирается в сервисе вручную:
+  маппер с `if` прячет правило от того, кто ищет его по спеке.
+  `unmappedTargetPolicy = ERROR` в [`BaseMapperConfig`](../backend/src/main/java/ru/peerflow/shared/mapper/BaseMapperConfig.java)
+  не даёт новому полю ответа молча приехать клиенту как `null`.
+- **DTO — `record`.** Неизменяемы, без геттеров, с `jakarta.validation` на
+  компонентах. Lombok для них не нужен и не применяется.
+- **OpenAPI** — не пишется руками. `/v3/api-docs` собирается из контроллеров
+  и DTO, поэтому не может устареть отдельно от кода; `web/` берёт из него типы.
 
 ### Домен `auth`
 
@@ -606,6 +649,13 @@ Flyway накатывает неприменённое до старта кон�
   наследник `IOException` — и битый JSON отдавал бы `500`. От этого защищает
   отдельный обработчик `HttpMessageNotReadableException` → `400`, объявленный
   явно.
+- **Бойлерплейт генерируется, правило пишется руками.** Геттеры/сеттеры и
+  конструкторы — Lombok; перенос полей в плоский ответ — MapStruct; описание
+  API — springdoc. Если поле ответа требует вычисления, маппер не
+  используется: правило остаётся видимым в сервисе рядом с `BR-*`.
+- **`equals`/`hashCode` — только в `BaseEntity`.** Сущность не переопределяет
+  их сама: сравнение идёт по `id`, а класс берётся с учётом прокси Hibernate —
+  иначе `Set`/`Map` с ленивыми связями работают непредсказуемо.
 
 ---
 
@@ -662,8 +712,8 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 | Часть | Технологии |
 |---|---|
 | Клиент Android | Android (compileSdk 37, minSdk 26), Kotlin 2.3, Jetpack Compose (Material 3), Hilt, Navigation Compose, Retrofit 3 + OkHttp 5 + kotlinx-serialization |
-| Веб-клиент | React 18 + TypeScript, Vite 6, TanStack Query, React Router; сборка — статика, раздаётся сервером |
-| Сервер | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper), Spring Security 6 (stateless JWT HS256) |
+| Веб-клиент | React 18 + TypeScript, Vite 6, TanStack Query, React Router, `react-hook-form` + `zod` (`@hookform/resolvers`) для форм; `openapi-typescript` для типов из `/v3/api-docs`; сборка — статика, раздаётся сервером |
+| Сервер | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper), Spring Security 6 (stateless JWT HS256), Lombok (геттеры, конструкторы), MapStruct 1.6 (плоские ответы), springdoc-openapi 2.8 (`/v3/api-docs`, Swagger UI) |
 | Данные | PostgreSQL (локальная установка), Flyway, JPA/Hibernate |
 | Тесты | Бэкенд: JUnit 5, Testcontainers с PostgreSQL 16 (`PostgresTestBase`). Android: JUnit 4, kotlinx-coroutines-test, фейки репозиториев. Веб: Vitest, Testing Library, jsdom на фейковом `fetch` |
 | Realtime | SSE (односторонний поток «сервер → клиент»): Spring `SseEmitter`; Android — OkHttp с построчным разбором, веб — `fetch` + `ReadableStream` |

@@ -17,9 +17,12 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.shared.domain.BaseEntity;
 import ru.peerflow.task.domain.Task;
 
 /**
@@ -39,7 +42,9 @@ import ru.peerflow.task.domain.Task;
  */
 @Entity
 @Table(name = "reputation_ledger")
-public class ReputationEntry {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class ReputationEntry extends BaseEntity {
 
     /** За что начислена репутация. */
     public enum Reason {
@@ -74,9 +79,6 @@ public class ReputationEntry {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    protected ReputationEntry() {
-    }
-
     private ReputationEntry(User member, Task task, long points,
                             Reason reason, Instant now) {
         this.member = member;
@@ -109,58 +111,6 @@ public class ReputationEntry {
             throw new IllegalArgumentException("репутация начисляется только положительная");
         }
         return new ReputationEntry(member, task, points, Reason.TASK_CLOSED, now);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public User getMember() {
-        return member;
-    }
-
-    public Task getTask() {
-        return task;
-    }
-
-    public long getPoints() {
-        return points;
-    }
-
-    public Reason getReason() {
-        return reason;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        ReputationEntry other = (ReputationEntry) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

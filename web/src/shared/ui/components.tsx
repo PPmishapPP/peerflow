@@ -1,3 +1,4 @@
+import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
 import { initials } from '../format';
 
@@ -68,33 +69,38 @@ export function Field({ id, label, hint, error, children }: FieldProps) {
   );
 }
 
-export function TextInput({
-  invalid = false,
-  className = '',
-  ...rest
-}: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
+/**
+ * Поля пропускают `ref` к нативному элементу: формы используют
+ * `react-hook-form`, а он читает значение из самого `input`, а не из
+ * состояния React.
+ */
+export const TextInput = forwardRef<
+  HTMLInputElement,
+  InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }
+>(function TextInput({ invalid = false, className = '', ...rest }, ref) {
   return (
     <input
+      ref={ref}
       className={`input ${className}`.trim()}
       aria-invalid={invalid ? 'true' : undefined}
       {...rest}
     />
   );
-}
+});
 
-export function TextArea({
-  invalid = false,
-  className = '',
-  ...rest
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }) {
+export const TextArea = forwardRef<
+  HTMLTextAreaElement,
+  TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }
+>(function TextArea({ invalid = false, className = '', ...rest }, ref) {
   return (
     <textarea
+      ref={ref}
       className={`textarea ${className}`.trim()}
       aria-invalid={invalid ? 'true' : undefined}
       {...rest}
     />
   );
-}
+});
 
 export function Alert({
   children,

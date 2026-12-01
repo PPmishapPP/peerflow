@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -37,13 +39,10 @@ import ru.peerflow.community.web.dto.SubmitJoinRequestRequest;
  */
 @RestController
 @RequestMapping("/api/join-requests")
+@RequiredArgsConstructor
 public class JoinRequestController {
 
     private final JoinRequestService joinRequestService;
-
-    public JoinRequestController(JoinRequestService joinRequestService) {
-        this.joinRequestService = joinRequestService;
-    }
 
     /**
      * Подаёт заявку на вступление.

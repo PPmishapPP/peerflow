@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
+import { z } from 'zod';
 import { useSession } from '../../shared/session/SessionProvider';
 import { Alert, Button, Field, TextArea, TextInput } from '../../shared/ui/components';
 import { ApiError } from '../../shared/api/client';
@@ -8,26 +11,50 @@ import { ApiError } from '../../shared/api/client';
  * Клиентские подсказки тех же правил, что проверяет сервер
  * (`RegisterRequest`): ошибку видно до отправки, но окончательное слово —
  * за сервером.
+ *
+ * <p>Правила записаны один раз — схемой ниже. Форма берёт из неё живую
+ * проверку по каждому полю, а `validateRegistration` — тот же ответ строкой
+ * для мест, где форма не нужна. Тексты совпадают с серверными: человек не
+ * должен видеть две разные формулировки одного правила.
  */
+export const registrationSchema = z.object({
+  login: z
+    .string()
+    .refine((value) => {
+      const trimmed = value.trim();
+      return trimmed.length >= 3 && trimmed.length <= 64;
+    }, 'Логин должен быть от 3 до 64 символов')
+    .refine(
+      (value) => /^[A-Za-z0-9._-]+$/.test(value.trim()),
+      'Логин может содержать только латиницу, цифры, точку, дефис и подчёркивание',
+    ),
+  password: z
+    .string()
+    .refine(
+      (value) => value.length >= 8 && value.length <= 72,
+      'Пароль должен быть от 8 до 72 символов',
+    ),
+  displayName: z
+    .string()
+    .refine((value) => value.trim().length > 0, 'Укажите имя — его видят другие члены сообщества'),
+  /** Необязательно: пустая строка и `null` для сервера — одно и то же. */
+  about: z.string().optional(),
+});
+
+/** Значения полей формы — выводятся из схемы, а не пишутся второй раз. */
+export type RegistrationForm = z.infer<typeof registrationSchema>;
+
+/** Тот же разбор, что делает форма, но ответом строкой: первая ошибка или `null`. */
 export function validateRegistration(input: {
   login: string;
   password: string;
   displayName: string;
 }): string | null {
-  const login = input.login.trim();
-  if (login.length < 3 || login.length > 64) {
-    return 'Логин должен быть от 3 до 64 символов';
+  const result = registrationSchema.safeParse(input);
+  if (result.success) {
+    return null;
   }
-  if (!/^[A-Za-z0-9._-]+$/.test(login)) {
-    return 'Логин может содержать только латиницу, цифры, точку, дефис и подчёркивание';
-  }
-  if (input.password.length < 8 || input.password.length > 72) {
-    return 'Пароль должен быть от 8 до 72 символов';
-  }
-  if (!input.displayName.trim()) {
-    return 'Укажите имя — его видят другие члены сообщества';
-  }
-  return null;
+  return result.error.issues[0]?.message ?? 'Проверьте поля формы';
 }
 
 /**
@@ -40,32 +67,31 @@ export function validateRegistration(input: {
 export function RegisterScreen() {
   const { api, signedIn } = useSession();
   const navigate = useNavigate();
-  const [login, setLogin] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [about, setAbout] = useState('');
+  // Файл не входит в правила полей: он либо выбран, либо нет. Держим его
+  // отдельно от формы, чтобы схема осталась описанием того, что проверяется.
   const [avatar, setAvatar] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<RegistrationForm>({
+    resolver: zodResolver(registrationSchema),
+    defaultValues: { login: '', password: '', displayName: '', about: '' },
+  });
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-    const problem = validateRegistration({ login, password, displayName });
-    if (problem) {
-      setError(problem);
-      return;
-    }
+  const submit = handleSubmit(async (values) => {
+    setServerError(null);
     const form = new FormData();
     form.append(
       'request',
       new Blob(
         [
           JSON.stringify({
-            login: login.trim(),
-            password,
-            displayName: displayName.trim(),
-            about: about.trim() || null,
+            login: values.login.trim(),
+            password: values.password,
+            displayName: values.displayName.trim(),
+            about: values.about?.trim() || null,
           }),
         ],
         { type: 'application/json' },
@@ -74,69 +100,70 @@ export function RegisterScreen() {
     if (avatar) {
       form.append('avatar', avatar, avatar.name);
     }
-    setBusy(true);
     try {
       const auth = await api.register(form);
       await signedIn(auth.token);
       navigate('/', { replace: true });
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Не удалось зарегистрироваться.');
-    } finally {
-      setBusy(false);
+      setServerError(
+        caught instanceof ApiError ? caught.message : 'Не удалось зарегистрироваться.',
+      );
     }
-  }
+  });
 
   return (
     <div className="center-screen">
       <div className="card auth-card stack">
         <h1>Регистрация</h1>
         <form className="stack" onSubmit={submit} noValidate>
-          {error && <Alert tone="error">{error}</Alert>}
-          <Field id="reg-login" label="Логин" hint="Латиница, цифры, точка, дефис, подчёркивание">
+          {serverError && <Alert tone="error">{serverError}</Alert>}
+          <Field
+            id="reg-login"
+            label="Логин"
+            hint="Латиница, цифры, точка, дефис, подчёркивание"
+            error={errors.login?.message}
+          >
             {({ id, describedBy }) => (
               <TextInput
                 id={id}
-                name="login"
                 autoComplete="username"
                 aria-describedby={describedBy}
-                value={login}
-                onChange={(event) => setLogin(event.target.value)}
+                invalid={Boolean(errors.login)}
+                {...register('login')}
               />
             )}
           </Field>
-          <Field id="reg-password" label="Пароль" hint="От 8 символов">
+          <Field
+            id="reg-password"
+            label="Пароль"
+            hint="От 8 символов"
+            error={errors.password?.message}
+          >
             {({ id, describedBy }) => (
               <TextInput
                 id={id}
-                name="password"
                 type="password"
                 autoComplete="new-password"
                 aria-describedby={describedBy}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                invalid={Boolean(errors.password)}
+                {...register('password')}
               />
             )}
           </Field>
-          <Field id="reg-name" label="Имя">
-            {({ id }) => (
+          <Field id="reg-name" label="Имя" error={errors.displayName?.message}>
+            {({ id, describedBy }) => (
               <TextInput
                 id={id}
-                name="displayName"
                 autoComplete="name"
-                value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
+                aria-describedby={describedBy}
+                invalid={Boolean(errors.displayName)}
+                {...register('displayName')}
               />
             )}
           </Field>
           <Field id="reg-about" label="О себе" hint="Это увидит сообщество при рассмотрении заявки">
             {({ id, describedBy }) => (
-              <TextArea
-                id={id}
-                name="about"
-                aria-describedby={describedBy}
-                value={about}
-                onChange={(event) => setAbout(event.target.value)}
-              />
+              <TextArea id={id} aria-describedby={describedBy} {...register('about')} />
             )}
           </Field>
           <Field id="reg-avatar" label="Фото" hint="Необязательно: png, jpg или webp до 5 МБ">
@@ -151,8 +178,8 @@ export function RegisterScreen() {
               />
             )}
           </Field>
-          <Button type="submit" variant="primary" block disabled={busy}>
-            {busy ? 'Создаём аккаунт…' : 'Зарегистрироваться'}
+          <Button type="submit" variant="primary" block disabled={isSubmitting}>
+            {isSubmitting ? 'Создаём аккаунт…' : 'Зарегистрироваться'}
           </Button>
         </form>
         <p className="small muted">

@@ -17,9 +17,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Файл, приложенный к отчёту ({@code BR-LIFE-7}).
@@ -34,7 +37,9 @@ import ru.peerflow.community.domain.User;
  */
 @Entity
 @Table(name = "attachment")
-public class Attachment {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Attachment extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -73,9 +78,6 @@ public class Attachment {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
-
-    protected Attachment() {
-    }
 
     private Attachment(Report report, User author, String path, String fileName,
                        String contentType, long sizeBytes, Instant now) {
@@ -126,66 +128,6 @@ public class Attachment {
                         : contentType,
                 sizeBytes,
                 now);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public Report getReport() {
-        return report;
-    }
-
-    public User getAuthor() {
-        return author;
-    }
-
-    public String getPath() {
-        return path;
-    }
-
-    public String getFileName() {
-        return fileName;
-    }
-
-    public String getContentType() {
-        return contentType;
-    }
-
-    public long getSizeBytes() {
-        return sizeBytes;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        Attachment other = (Attachment) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

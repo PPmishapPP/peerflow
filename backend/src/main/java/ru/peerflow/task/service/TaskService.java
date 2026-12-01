@@ -3,6 +3,8 @@ package ru.peerflow.task.service;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +34,7 @@ import ru.peerflow.task.web.dto.TaskResponse;
  * по голосам лидера, которого уже обошли.
  */
 @Service
+@RequiredArgsConstructor
 public class TaskService {
 
     private final TaskRepository taskRepository;
@@ -39,18 +42,6 @@ public class TaskService {
     private final LegitimacyService legitimacyService;
     private final ClosureService closureService;
     private final UserRepository userRepository;
-
-    public TaskService(TaskRepository taskRepository,
-                       LeaderMandateRepository mandateRepository,
-                       LegitimacyService legitimacyService,
-                       ClosureService closureService,
-                       UserRepository userRepository) {
-        this.taskRepository = taskRepository;
-        this.mandateRepository = mandateRepository;
-        this.legitimacyService = legitimacyService;
-        this.closureService = closureService;
-        this.userRepository = userRepository;
-    }
 
     /**
      * Карточка задачи глазами члена сообщества ({@code BR-TASK-3},

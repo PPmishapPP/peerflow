@@ -22,7 +22,11 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import ru.peerflow.shared.domain.BaseEntity;
 
 /**
  * Заявка на вступление в сообщество ({@code BR-JOIN-4}).
@@ -42,7 +46,9 @@ import org.hibernate.proxy.HibernateProxy;
  */
 @Entity
 @Table(name = "join_request")
-public class JoinRequest {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class JoinRequest extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -84,11 +90,10 @@ public class JoinRequest {
     @Column(name = "decided_at")
     private Instant decidedAt;
 
+    /** Геттер пишется руками: наружу отдаётся неизменяемый вид — см. ниже. */
+    @Getter(AccessLevel.NONE)
     @OneToMany(mappedBy = "joinRequest", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<JoinVote> votes = new LinkedHashSet<>();
-
-    protected JoinRequest() {
-    }
 
     private JoinRequest(User applicant, Community community, String about, String avatarPath) {
         this.applicant = applicant;
@@ -217,38 +222,6 @@ public class JoinRequest {
         this.decidedAt = Instant.now();
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public User getApplicant() {
-        return applicant;
-    }
-
-    public Community getCommunity() {
-        return community;
-    }
-
-    public String getAbout() {
-        return about;
-    }
-
-    public String getAvatarPath() {
-        return avatarPath;
-    }
-
-    public JoinRequestStatus getStatus() {
-        return status;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getDecidedAt() {
-        return decidedAt;
-    }
-
     /**
      * Голоса по заявке только для чтения: менять их можно лишь через
      * {@link #vote(User, boolean)}, чтобы не обойти проверки домена.
@@ -257,34 +230,6 @@ public class JoinRequest {
      */
     public Set<JoinVote> getVotes() {
         return Collections.unmodifiableSet(votes);
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        JoinRequest other = (JoinRequest) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override

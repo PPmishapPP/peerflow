@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +47,7 @@ import ru.peerflow.config.PeerflowThresholds;
  * дать порог, заявка отклоняется сразу, а не висит «в ожидании чуда».
  */
 @Service
+@RequiredArgsConstructor
 public class JoinRequestService {
 
     private final UserRepository userRepository;
@@ -52,18 +55,6 @@ public class JoinRequestService {
     private final JoinRequestRepository joinRequestRepository;
     private final AvatarStorage avatarStorage;
     private final PeerflowThresholds thresholds;
-
-    public JoinRequestService(UserRepository userRepository,
-                              CommunityRepository communityRepository,
-                              JoinRequestRepository joinRequestRepository,
-                              AvatarStorage avatarStorage,
-                              PeerflowThresholds thresholds) {
-        this.userRepository = userRepository;
-        this.communityRepository = communityRepository;
-        this.joinRequestRepository = joinRequestRepository;
-        this.avatarStorage = avatarStorage;
-        this.thresholds = thresholds;
-    }
 
     /**
      * Подаёт заявку на вступление ({@code BR-JOIN-4}).

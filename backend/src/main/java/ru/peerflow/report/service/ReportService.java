@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -44,6 +46,7 @@ import ru.peerflow.report.web.dto.CommentRequest;
 import ru.peerflow.report.web.dto.ReportCommentResponse;
 import ru.peerflow.report.web.dto.ReportEntry;
 import ru.peerflow.report.web.dto.ReportResponse;
+import ru.peerflow.report.web.mapper.ReportMapper;
 import ru.peerflow.task.domain.Task;
 import ru.peerflow.task.domain.TaskStage;
 import ru.peerflow.task.repo.TaskRepository;
@@ -78,6 +81,7 @@ import ru.peerflow.task.service.TaskNotFoundException;
  * комментарии, метки и траты в неё не принимаются.
  */
 @Service
+@RequiredArgsConstructor
 public class ReportService {
 
     private final ReportRepository reportRepository;
@@ -91,30 +95,7 @@ public class ReportService {
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
     private final Clock clock;
-
-    public ReportService(ReportRepository reportRepository,
-                         ReportCommentRepository commentRepository,
-                         AttachmentRepository attachmentRepository,
-                         BudgetExpenseRepository expenseRepository,
-                         TaskRepository taskRepository,
-                         UserRepository userRepository,
-                         LeaderMandateRepository mandateRepository,
-                         ReportStorage storage,
-                         EventPublisher events,
-                         PeerflowThresholds thresholds,
-                         Clock clock) {
-        this.reportRepository = reportRepository;
-        this.commentRepository = commentRepository;
-        this.attachmentRepository = attachmentRepository;
-        this.expenseRepository = expenseRepository;
-        this.taskRepository = taskRepository;
-        this.userRepository = userRepository;
-        this.mandateRepository = mandateRepository;
-        this.storage = storage;
-        this.events = events;
-        this.thresholds = thresholds;
-        this.clock = clock;
-    }
+    private final ReportMapper reportMapper;
 
     /**
      * Публикует отчёт: текст, файл или оба ({@code BR-LIFE-7}).
@@ -340,13 +321,7 @@ public class ReportService {
 
         List<BudgetExpenseResponse> expenses = new ArrayList<>();
         for (BudgetExpense expense : expenseRepository.findAllForTask(task)) {
-            expenses.add(new BudgetExpenseResponse(
-                    expense.getId(),
-                    expense.getMember().getId(),
-                    expense.getMember().getDisplayName(),
-                    expense.getAmount(),
-                    expense.getNote(),
-                    expense.getCreatedAt()));
+            expenses.add(reportMapper.toResponse(expense));
         }
 
         long spent = spentOf(task);
@@ -385,15 +360,7 @@ public class ReportService {
         List<AttachmentResponse> files = new ArrayList<>();
         for (Attachment attachment
                 : filesByReport.getOrDefault(report.getId(), List.of())) {
-            files.add(new AttachmentResponse(
-                    attachment.getId(),
-                    attachment.getFileName(),
-                    attachment.getContentType(),
-                    attachment.getSizeBytes(),
-                    attachment.getAuthor().getId(),
-                    attachment.getAuthor().getDisplayName(),
-                    attachment.getCreatedAt(),
-                    "/api/attachments/" + attachment.getId()));
+            files.add(reportMapper.toResponse(attachment));
         }
 
         ReportReaction mine = report.reactionOf(viewer);

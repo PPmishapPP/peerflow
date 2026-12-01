@@ -18,9 +18,12 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
-import org.hibernate.proxy.HibernateProxy;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.shared.domain.BaseEntity;
 import ru.peerflow.task.domain.Task;
 
 /**
@@ -38,7 +41,9 @@ import ru.peerflow.task.domain.Task;
  */
 @Entity
 @Table(name = "leader_mandate")
-public class LeaderMandate {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class LeaderMandate extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -69,9 +74,6 @@ public class LeaderMandate {
     @Enumerated(EnumType.STRING)
     @Column(name = "end_reason", length = 32)
     private MandateEndReason endReason;
-
-    protected LeaderMandate() {
-    }
 
     private LeaderMandate(Task task, User leader, long initialSupport, Instant now) {
         this.task = task;
@@ -134,62 +136,6 @@ public class LeaderMandate {
      */
     public Optional<MandateEndReason> endedReason() {
         return Optional.ofNullable(endReason);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public Task getTask() {
-        return task;
-    }
-
-    public User getLeader() {
-        return leader;
-    }
-
-    public long getInitialSupport() {
-        return initialSupport;
-    }
-
-    public Instant getStartedAt() {
-        return startedAt;
-    }
-
-    public Instant getEndedAt() {
-        return endedAt;
-    }
-
-    public MandateEndReason getEndReason() {
-        return endReason;
-    }
-
-    @Override
-    public final boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null) {
-            return false;
-        }
-        Class<?> objectEffectiveClass = o instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
-        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass()
-                : this.getClass();
-        if (thisEffectiveClass != objectEffectiveClass) {
-            return false;
-        }
-        LeaderMandate other = (LeaderMandate) o;
-        return getId() != null && Objects.equals(getId(), other.getId());
-    }
-
-    @Override
-    public final int hashCode() {
-        return this instanceof HibernateProxy proxy
-                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode()
-                : getClass().hashCode();
     }
 
     @Override
