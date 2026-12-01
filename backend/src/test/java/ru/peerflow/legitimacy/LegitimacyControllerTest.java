@@ -168,6 +168,26 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Доска: у кандидата виден признак фото (BR-WEB-12)")
+    void candidateCarriesAvatarFlag() throws Exception {
+        boris.updateAvatarPath("avatars/boris-1.png");
+        userRepository.save(boris);
+
+        JsonNode board = json(mockMvc.perform(
+                        post("/api/proposals/{id}/legitimacy/candidates", proposalId)
+                                .header("Authorization", bearer(boris))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"price\": 9000}"))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse());
+
+        assertThat(board.path("candidates").get(0).path("hasAvatar").asBoolean())
+                .as("фото показывается рядом с именем кандидата, а не инициалами")
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("Выдвижение без цены — 400 (BR-BUDGET-8)")
     void nominateRequiresPrice() throws Exception {
         mockMvc.perform(post("/api/proposals/{id}/legitimacy/candidates", proposalId)
@@ -273,6 +293,26 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Доска: у лидера виден признак фото (BR-WEB-12)")
+    void leaderCarriesAvatarFlag() throws Exception {
+        boris.updateAvatarPath("avatars/boris-1.png");
+        userRepository.save(boris);
+        nominate(boris);
+        acceptProposal();
+
+        JsonNode board = json(mockMvc.perform(
+                        post("/api/tasks/{id}/legitimacy/{candidate}", taskId(), boris.getId())
+                                .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        assertThat(board.path("leader").path("hasAvatar").asBoolean())
+                .as("фото лидера показывается рядом с именем")
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("Выдвижение по задаче: 201 и кандидат в ответе (BR-LEADER-1)")
     void nominateByTaskAddsCandidate() throws Exception {
         nominate(boris);
@@ -325,7 +365,7 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Профиль: передачи доверия и репутация (BR-LEGIT-3, BR-REP-2)")
+    @DisplayName("Профиль: передачи доверия и репутация (BR-LEGIT-2, BR-REP-2)")
     void myLegitimacyShowsDelegationsAndReputation() throws Exception {
         nominate(boris);
         delegate(anna, boris);
@@ -408,6 +448,69 @@ class LegitimacyControllerTest extends PostgresTestBase {
         assertThat(byProposal.get(otherProposal.toString()))
                 .as("по другой задаче доверие осталось у себя")
                 .isEmpty();
+    }
+
+    @Test
+    @DisplayName("Профиль: у передачи по предложению видна стадия обсуждения (BR-LEGIT-7)")
+    void myLegitimacyCarriesProposalStage() throws Exception {
+        JsonNode profile = json(mockMvc.perform(get("/api/me/legitimacy")
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        JsonNode row = profile.path("delegations").get(0);
+        assertThat(row.path("stage").asText())
+                .as("подпись приходит с сервера — клиент её не выводит (BR-WEB-5)")
+                .isEqualTo("На обсуждении");
+        assertThat(row.path("closureOpen").asBoolean())
+                .as("у предложения закрытия работы не бывает")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Профиль: у передачи по задаче в работе видна её стадия (BR-LEGIT-7)")
+    void myLegitimacyCarriesTaskStage() throws Exception {
+        nominate(boris);
+        delegate(anna, boris);
+        acceptProposal();
+
+        JsonNode profile = json(mockMvc.perform(get("/api/me/legitimacy")
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        assertThat(profile.path("delegations")).hasSize(1);
+        JsonNode row = profile.path("delegations").get(0);
+        assertThat(row.path("taskId").asText()).isEqualTo(taskId().toString());
+        assertThat(row.path("stage").asText()).isEqualTo("В работе");
+        assertThat(row.path("closureOpen").asBoolean())
+                .as("закрытие ещё не запускали")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Профиль: идущее закрытие видно в строке задачи (BR-LEGIT-7, BR-LIFE-8)")
+    void myLegitimacyShowsOpenClosure() throws Exception {
+        nominate(boris);
+        delegate(anna, boris);
+        acceptProposal();
+        mockMvc.perform(post("/api/tasks/{id}/closure", taskId())
+                        .header("Authorization", bearer(boris)))
+                .andExpect(status().isCreated());
+
+        JsonNode profile = json(mockMvc.perform(get("/api/me/legitimacy")
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        JsonNode row = profile.path("delegations").get(0);
+        assertThat(row.path("stage").asText())
+                .as("работа ещё идёт — сообщество только голосует о закрытии")
+                .isEqualTo("В работе");
+        assertThat(row.path("closureOpen").asBoolean()).isTrue();
     }
 
     @Test

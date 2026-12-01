@@ -102,6 +102,7 @@ describe('карточка предложения', () => {
               id: 'm1',
               authorId: 'u2',
               authorName: 'Борис',
+              authorHasAvatar: false,
               body: 'Зал уже искали',
               createdAt: '2026-11-01T10:00:00Z',
               up: 1,

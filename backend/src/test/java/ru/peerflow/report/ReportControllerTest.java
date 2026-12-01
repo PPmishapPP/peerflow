@@ -196,6 +196,25 @@ class ReportControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Отчёт: у автора виден признак фото (BR-WEB-12)")
+    void reportCarriesAuthorAvatarFlag() throws Exception {
+        User leader = electLeader();
+        leader.updateAvatarPath("avatars/leader-1.png");
+        userRepository.save(leader);
+
+        JsonNode report = json(mockMvc.perform(multipart("/api/tasks/{id}/reports", taskId())
+                        .param("text", "С фото")
+                        .header("Authorization", bearer(leader)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse());
+
+        assertThat(report.path("reports").get(0).path("authorHasAvatar").asBoolean())
+                .as("отчёт показывает фото лидера рядом с именем")
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("Пустой отчёт — 400 (BR-LIFE-7)")
     void emptyReportIsBadRequest() throws Exception {
         User leader = electLeader();
@@ -274,6 +293,31 @@ class ReportControllerTest extends PostgresTestBase {
         assertThat(report.path("remaining").asLong())
                 .as("бюджет задачи — цена лидера (10000), а не потолок")
                 .isEqualTo(7500L);
+        assertThat(report.path("expenses").get(0).path("memberHasAvatar").asBoolean())
+                .as("в журнале трат человек тоже назван — фото идёт рядом с именем")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Трата: у потратившего виден признак фото (BR-WEB-12)")
+    void expenseCarriesMemberAvatarFlag() throws Exception {
+        User leader = electLeader();
+        leader.updateAvatarPath("avatars/leader-2.png");
+        userRepository.save(leader);
+
+        JsonNode report = json(mockMvc.perform(post("/api/tasks/{id}/expenses", taskId())
+                        .header("Authorization", bearer(leader))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"amount": 1000, "note": "Печать"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse());
+
+        assertThat(report.path("expenses").get(0).path("memberHasAvatar").asBoolean())
+                .as("фото потратившего показывается в журнале трат")
+                .isTrue();
     }
 
     @Test

@@ -14,6 +14,7 @@ import java.util.UUID;
  * @param displayName отображаемое имя
  * @param about       рассказ о себе
  * @param avatarPath  путь к аватару внутри каталога вложений; может быть {@code null}
+ * @param hasAvatar   есть ли у аккаунта фото ({@code BR-WEB-12})
  * @param member      является ли аккаунт действующим членом сообщества
  * @param communityId сообщество аккаунта; {@code null}, пока не принят
  */
@@ -23,6 +24,7 @@ public record ProfileResponse(
         String displayName,
         String about,
         String avatarPath,
+        boolean hasAvatar,
         boolean member,
         UUID communityId
 ) {

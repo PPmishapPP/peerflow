@@ -22,6 +22,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param id         отчёт
  * @param authorId   кто опубликовал — действующий лидер на момент отчёта
  * @param authorName имя автора
+ * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
  * @param body       текст; пустая строка, если отчёт состоит из файлов
  * @param createdAt  когда опубликован — по этому полю задан порядок
  *                   ({@code BR-REPORT-1})
@@ -37,6 +38,7 @@ public record ReportEntry(
         UUID id,
         UUID authorId,
         String authorName,
+        boolean authorHasAvatar,
         String body,
         Instant createdAt,
         long up,

@@ -31,7 +31,7 @@ public record RegisterRequest(
         @Size(max = 100, message = "имя не длиннее 100 символов")
         String displayName,
 
-        @Size(max = 2000, message = "«о себе» не длиннее 2000 символов")
+        @Size(max = 1000, message = "«о себе» не длиннее 1000 символов")
         String about
 ) {
 }

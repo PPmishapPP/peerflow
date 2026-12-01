@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { useSession } from '../../shared/session/SessionProvider';
 import { Alert, Button, Field, TextArea, TextInput } from '../../shared/ui/components';
+import { AvatarPicker } from '../../shared/ui/AvatarPicker';
 import { ApiError } from '../../shared/api/client';
 
 /**
@@ -62,7 +63,8 @@ export function validateRegistration(input: {
  *
  * <p>Фото необязательно и уходит вместе с текстом одной multipart-формой:
  * аккаунт не должен остаться без аватара из-за второго неудачного вызова.
- * Пока сервер не отдаёт файл аватара, в карточках показываются инициалы.
+ * Область на фото выбирается до отправки (`BR-WEB-9`), поэтому на сервер
+ * приходит уже кадр, а не исходный снимок.
  */
 export function RegisterScreen() {
   const { api, signedIn } = useSession();
@@ -166,18 +168,7 @@ export function RegisterScreen() {
               <TextArea id={id} aria-describedby={describedBy} {...register('about')} />
             )}
           </Field>
-          <Field id="reg-avatar" label="Фото" hint="Необязательно: png, jpg или webp до 5 МБ">
-            {({ id, describedBy }) => (
-              <TextInput
-                id={id}
-                name="avatar"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                aria-describedby={describedBy}
-                onChange={(event) => setAvatar(event.target.files?.[0] ?? null)}
-              />
-            )}
-          </Field>
+          <AvatarPicker onChange={setAvatar} disabled={isSubmitting} />
           <Button type="submit" variant="primary" block disabled={isSubmitting}>
             {isSubmitting ? 'Создаём аккаунт…' : 'Зарегистрироваться'}
           </Button>

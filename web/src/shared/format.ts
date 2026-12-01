@@ -27,7 +27,32 @@ export function formatDateTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : dateTime.format(date);
 }
 
-/** «через 3 ч 20 мин» или «срок истёк» — подпись к сроку голосования. */
+/**
+ * «через 3 ч 20 мин» или «срок истёк» — подпись к сроку.
+ *
+ * <p>Принимает уже посчитанное сервером число секунд (`BR-WEB-5`): клиент не
+ * решает сам, когда истекает срок, — иначе его ответ разошёлся бы с ответом
+ * сервера на границе.
+ */
+export function formatSpan(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return 'срок истёк';
+  }
+  const minutes = Math.floor(totalSeconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) {
+    const restHours = hours % 24;
+    return restHours > 0 ? `через ${days} д ${restHours} ч` : `через ${days} д`;
+  }
+  if (hours > 0) {
+    const rest = minutes % 60;
+    return rest > 0 ? `через ${hours} ч ${rest} мин` : `через ${hours} ч`;
+  }
+  return `через ${minutes} мин`;
+}
+
+/** Та же подпись, но от момента, присланного сервером датой. */
 export function formatDeadline(iso: string | null, now = Date.now()): string {
   if (!iso) {
     return '';
@@ -36,17 +61,7 @@ export function formatDeadline(iso: string | null, now = Date.now()): string {
   if (Number.isNaN(target)) {
     return '';
   }
-  const diff = target - now;
-  if (diff <= 0) {
-    return 'срок истёк';
-  }
-  const minutes = Math.floor(diff / 60000);
-  const hours = Math.floor(minutes / 60);
-  if (hours > 0) {
-    const rest = minutes % 60;
-    return rest > 0 ? `через ${hours} ч ${rest} мин` : `через ${hours} ч`;
-  }
-  return `через ${minutes} мин`;
+  return formatSpan((target - now) / 1000);
 }
 
 /** Размер файла для человека: мелочь не должна выглядеть как «0 КБ». */

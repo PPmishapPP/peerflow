@@ -6,6 +6,7 @@ import type {
   LegitimacyBoard,
   MessageSort,
   MyLegitimacy,
+  MyOverview,
   Profile,
   Proposal,
   ProposalList,
@@ -32,6 +33,25 @@ export interface Api {
   login(login: string, password: string): Promise<AuthResponse>;
   register(form: FormData): Promise<AuthResponse>;
   me(): Promise<Profile>;
+
+  /**
+   * Сводка профиля одним ответом (`BR-WEB-11`): профиль, репутация, передачи
+   * доверия, свои открытые голоса и задачи с мандатом лидера в один момент
+   * времени. Отдельные запросы по блокам дали бы разные моменты.
+   */
+  myOverview(): Promise<MyOverview>;
+  /** Правка имени и описания (`BR-JOIN-6`); отсутствующее поле не меняется. */
+  updateProfile(input: { displayName?: string; about?: string }): Promise<Profile>;
+  /** Замена фото профиля уже обрезанным квадратом (`BR-JOIN-7`). */
+  uploadAvatar(file: Blob, fileName: string): Promise<Profile>;
+  deleteAvatar(): Promise<Profile>;
+  /** Файл фото: скачивается с токеном, а не открывается ссылкой (`BR-PRIV-1`). */
+  avatar(userId: string): Promise<Blob>;
+  /**
+   * Фото из заявки до приёма: профиля ещё нет, поэтому у файла свой адрес
+   * (`BR-WEB-12`).
+   */
+  joinRequestAvatar(requestId: string): Promise<Blob>;
 
   myJoinRequest(): Promise<JoinRequest | null>;
   submitJoinRequest(form: FormData): Promise<JoinRequest>;
@@ -86,6 +106,22 @@ export function createApi(client: ApiClient): Api {
     login: (login, password) => client.post<AuthResponse>('/api/auth/login', { login, password }),
     register: (form) => client.postForm<AuthResponse>('/api/auth/register', form),
     me: () => client.get<Profile>('/api/auth/me'),
+
+    // Один запрос на весь экран профиля: блоки должны относиться к одному
+    // моменту времени (`BR-WEB-11`), а не к четырём разным.
+    myOverview: () => client.get<MyOverview>('/api/me/overview'),
+    // Тело частичное: сервер меняет только присланные поля (`BR-JOIN-6`).
+    updateProfile: (input) => client.patch<Profile>('/api/auth/me', input),
+    uploadAvatar: (file, fileName) => {
+      const form = new FormData();
+      // Имя важно: сервер берёт из него расширение и отдаёт файл с типом.
+      form.append('avatar', file, fileName);
+      return client.postForm<Profile>('/api/me/avatar', form);
+    },
+    deleteAvatar: () => client.delete<Profile>('/api/me/avatar'),
+    avatar: (userId) => client.blob(`/api/avatars/${userId}`),
+    joinRequestAvatar: (requestId) =>
+      client.blob(`/api/join-requests/${requestId}/avatar`),
 
     // Сервер отвечает `204` без тела, когда заявок не было (`BR-JOIN-4`).
     myJoinRequest: () =>

@@ -41,6 +41,7 @@ import ru.peerflow.proposal.domain.VotingOutcome;
 import ru.peerflow.proposal.domain.VotingRules;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
+import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
 import ru.peerflow.proposal.web.dto.MyVote;
 import ru.peerflow.proposal.web.dto.ProposalListResponse;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
@@ -192,6 +193,71 @@ public class ProposalService {
                 .toList();
 
         return new ProposalListResponse(taskSection, proposalSection);
+    }
+
+    /**
+     * Свои голоса по предложениям, которые ещё не решены ({@code BR-VOTE-14},
+     * {@code BR-VOTE-15}).
+     *
+     * <p>Истёкшие голосования закрываются здесь же: решённое предложение не
+     * должно висеть в профиле как «жду решения». Это та же сверка, что и в
+     * списке, — иначе профиль показывал бы вчерашний день.
+     *
+     * <p>Строка есть только там, где человек голосовал: профиль отвечает на
+     * вопрос «за что я голосовал», а не «какие есть обсуждения».
+     *
+     * @param memberId аккаунт из токена
+     * @return голоса по открытым обсуждениям в порядке, прочитанном из базы
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     */
+    @Transactional
+    public List<MyOpenVoteResponse> myOpenVotes(UUID memberId) {
+        User member = loadActiveMember(memberId);
+        List<Proposal> proposals = new ArrayList<>(
+                proposalRepository.findAllForCommunity(
+                        member.getCommunity(), LISTED_STAGES));
+
+        long members = countMembers(member.getCommunity());
+        closeExpired(proposals, members);
+
+        Instant now = clock.instant();
+        VotingRules rules = rules();
+        List<MyOpenVoteResponse> votes = new ArrayList<>();
+        for (Proposal proposal : proposals) {
+            // Решённое в этом запросе предложение уже не обсуждение: его
+            // голос ушёл вместе с решением (BR-VOTE-14).
+            if (proposal.getStage() != ProposalStage.DISCUSSION) {
+                continue;
+            }
+            DecisionVote mine = proposal.voteOf(member);
+            if (mine == null) {
+                continue;
+            }
+            DecisionTally tally = proposal.tally();
+            // BR-VOTE-9: срок считается от открытия голосования, а не от
+            // создания предложения — иначе после переноса данных дедлайн
+            // «поехал» бы, а вместе с ним и весь оставшийся срок.
+            Instant decideAt = rules.deadlineFor(proposal.getVotingOpenedAt());
+            // BR-VOTE-15: отрицательного остатка не бывает. Ноль означает
+            // «ждём ближайшего чтения» — сервер закроет голосование сам.
+            long secondsRemaining =
+                    Math.max(0, Duration.between(now, decideAt).toSeconds());
+            votes.add(new MyOpenVoteResponse(
+                    proposal.getId(),
+                    proposal.getTitle(),
+                    proposal.getStage().label(),
+                    mine.isInFavor(),
+                    mine.getUpdatedAt(),
+                    tally.votesFor(),
+                    tally.votesAgainst(),
+                    // BR-WEB-5: причина исхода — текст сервера, клиент его не
+                    // выводит из счётчиков сам.
+                    VotingOutcome.evaluate(tally, rules, members,
+                            proposal.getVotingOpenedAt(), now).reason(),
+                    decideAt,
+                    secondsRemaining));
+        }
+        return votes;
     }
 
     /**
@@ -500,6 +566,7 @@ public class ProposalService {
                 proposal.getDescription(),
                 proposal.getAuthor().getId(),
                 proposal.getAuthor().getDisplayName(),
+                proposal.getAuthor().hasAvatar(),
                 proposal.getBudget(),
                 proposal.getStage(),
                 tally.votesFor(),

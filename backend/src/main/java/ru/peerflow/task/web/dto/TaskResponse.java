@@ -34,6 +34,7 @@ import ru.peerflow.task.domain.TaskStage;
  * @param leaderId    действующий лидер; {@code null} — лидера нет
  *                    ({@code BR-TASK-4})
  * @param leaderName  имя лидера для человека; {@code null} — лидера нет
+ * @param leaderHasAvatar есть ли у лидера фото ({@code BR-WEB-12})
  * @param createdAt   когда сообщество сказало «делаем»
  * @param decidedAt   когда задачу закрыли; {@code null} — ещё в работе
  * @param closureOpen идёт ли голосование «выполнено / не выполнено»
@@ -51,6 +52,7 @@ public record TaskResponse(
         TaskStage stage,
         UUID leaderId,
         String leaderName,
+        boolean leaderHasAvatar,
         Instant createdAt,
         Instant decidedAt,
         boolean closureOpen,

@@ -1,6 +1,7 @@
 package ru.peerflow.community.web;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.UUID;
 
@@ -8,8 +9,14 @@ import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +28,8 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import ru.peerflow.auth.service.AvatarNotFoundException;
+import ru.peerflow.community.service.AvatarStorage;
 import ru.peerflow.community.service.JoinRequestService;
 import ru.peerflow.community.web.dto.JoinRequestResponse;
 import ru.peerflow.community.web.dto.JoinVoteRequest;
@@ -107,5 +116,36 @@ public class JoinRequestController {
                                     Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
         return joinRequestService.vote(userId, requestId, request.accept());
+    }
+
+    /**
+     * Отдаёт фото из заявки для карточки ({@code BR-WEB-12}).
+     *
+     * <p>До приёма фото принадлежит заявке, а не профилю, поэтому у него свой
+     * адрес. Ответ не кэшируется и не становится публичным — те же правила,
+     * что у фото профиля ({@code BR-PRIV-1}).
+     *
+     * @param requestId      заявка
+     * @param authentication текущая аутентификация из JWT-фильтра
+     * @return файл или {@code 404}, если фото нет или заявка чужая
+     * @throws IOException если файл не читается
+     */
+    @GetMapping("/{requestId}/avatar")
+    public ResponseEntity<Resource> avatar(@PathVariable UUID requestId,
+                                           Authentication authentication) throws IOException {
+        UUID userId = UUID.fromString(authentication.getName());
+        AvatarStorage.StoredAvatar avatar = joinRequestService.avatar(userId, requestId);
+        Resource resource = new FileSystemResource(avatar.path());
+        if (!resource.exists()) {
+            throw new AvatarNotFoundException(requestId);
+        }
+        return ResponseEntity.status(HttpStatus.OK)
+                .contentType(MediaTypeFactory.getMediaType(avatar.fileName())
+                        .orElse(MediaType.APPLICATION_OCTET_STREAM))
+                .contentLength(Files.size(avatar.path()))
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.inline().build().toString())
+                .body(resource);
     }
 }

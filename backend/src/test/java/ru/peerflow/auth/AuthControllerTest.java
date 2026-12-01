@@ -3,6 +3,7 @@ package ru.peerflow.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,6 +26,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
 
 import ru.peerflow.auth.web.dto.LoginRequest;
 import ru.peerflow.auth.web.dto.RegisterRequest;
+import ru.peerflow.auth.web.dto.UpdateProfileRequest;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
@@ -251,6 +253,97 @@ class AuthControllerTest extends PostgresTestBase {
         assertThat(body.path("displayName").asText()).isEqualTo("Иван");
         assertThat(body.path("about").asText()).isEqualTo("Рассказ о себе");
         assertThat(body.path("member").asBoolean()).isTrue();
+        assertThat(body.path("hasAvatar").asBoolean())
+                .as("регистрация с фото даёт признак наличия аватара (BR-WEB-12)")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("Профиль: признак отсутствия фото не роняет маппинг (BR-WEB-12)")
+    void profileWithoutAvatarReportsNoPhoto() throws Exception {
+        String token = register("ivan", "Иван", null).path("token").asText();
+        User user = userRepository.findByLogin("ivan").orElseThrow();
+        user.updateAvatarPath(null);
+        userRepository.save(user);
+
+        MockHttpServletResponse response = mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        JsonNode body = json(response);
+        assertThat(body.path("avatarPath").isNull()).isTrue();
+        assertThat(body.path("hasAvatar").asBoolean())
+                .as("клиент покажет инициалы вместо фото")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Правка профиля: имя и описание меняются (BR-JOIN-6)")
+    void updatesOwnProfile() throws Exception {
+        String token = register("ivan", "Иван", "Старое описание").path("token").asText();
+
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/auth/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(
+                                new UpdateProfileRequest("Иван Петров", "Новое описание")))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        JsonNode body = json(response);
+        assertThat(body.path("displayName").asText()).isEqualTo("Иван Петров");
+        assertThat(body.path("about").asText()).isEqualTo("Новое описание");
+        assertThat(body.path("login").asText())
+                .as("логин остаётся частью входа и через профиль не меняется (BR-JOIN-1)")
+                .isEqualTo("ivan");
+    }
+
+    @Test
+    @DisplayName("Правка профиля: непереданное поле остаётся прежним (BR-JOIN-6)")
+    void keepsFieldsThatWereNotSent() throws Exception {
+        String token = register("ivan", "Иван", "Описание").path("token").asText();
+
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/auth/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Иван Второй\"}")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        JsonNode body = json(response);
+        assertThat(body.path("displayName").asText()).isEqualTo("Иван Второй");
+        assertThat(body.path("about").asText())
+                .as("описание не передали — оно не стирается")
+                .isEqualTo("Описание");
+    }
+
+    @Test
+    @DisplayName("Правка профиля: пустое имя отклоняется с 400 (BR-JOIN-6)")
+    void rejectsBlankDisplayName() throws Exception {
+        String token = register("ivan", "Иван", null).path("token").asText();
+
+        mockMvc.perform(patch("/api/auth/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"   \"}")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+
+        assertThat(userRepository.findByLogin("ivan").orElseThrow().getDisplayName())
+                .as("аккаунт без имени не отличить в голосованиях")
+                .isEqualTo("Иван");
+    }
+
+    @Test
+    @DisplayName("Правка профиля: без токена недоступна (BR-PRIV-1)")
+    void updateProfileRequiresToken() throws Exception {
+        mockMvc.perform(patch("/api/auth/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Кто-то\"}"))
+                .andExpect(status().isUnauthorized());
     }
 
     private void cleanDatabase() {

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import ru.peerflow.auth.service.AccountNotFoundException;
+import ru.peerflow.auth.service.AvatarNotFoundException;
 import ru.peerflow.auth.service.InvalidCredentialsException;
 import ru.peerflow.auth.service.LoginAlreadyTakenException;
 import ru.peerflow.community.service.JoinRequestAlreadySubmittedException;
@@ -221,6 +222,18 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AttachmentNotFoundException.class)
     public ProblemDetail onAttachmentNotFound(AttachmentNotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "Файл не найден", e.getMessage());
+    }
+
+    /**
+     * Фото профиля не найдено или недоступно ({@code BR-PRIV-1},
+     * {@code BR-JOIN-7}).
+     *
+     * <p>Отсутствие снимка и запрет на чужое сообщество дают один ответ:
+     * иначе перебором можно было бы узнать, у кого есть фотография.
+     */
+    @ExceptionHandler(AvatarNotFoundException.class)
+    public ProblemDetail onAvatarNotFound(AvatarNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Фото не найдено", "фото профиля недоступно");
     }
 
     /**

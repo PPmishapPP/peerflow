@@ -18,6 +18,7 @@ import ru.peerflow.community.domain.JoinRequestStatus;
  * @param applicantName  отображаемое имя заявителя
  * @param about          «о себе» из заявки
  * @param avatarPath     путь к фото из заявки
+ * @param hasAvatar      есть ли у заявки фото ({@code BR-WEB-12})
  * @param status         состояние заявки
  * @param createdAt      когда подана
  * @param decidedAt      когда принято решение; {@code null}, пока рассматривается
@@ -32,6 +33,7 @@ public record JoinRequestResponse(
         String applicantName,
         String about,
         String avatarPath,
+        boolean hasAvatar,
         JoinRequestStatus status,
         Instant createdAt,
         Instant decidedAt,

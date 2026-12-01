@@ -48,6 +48,7 @@ public interface ReportMapper {
      */
     @Mapping(target = "memberId", source = "member.id")
     @Mapping(target = "memberName", source = "member.displayName")
+    @Mapping(target = "memberHasAvatar", expression = "java(expense.getMember().hasAvatar())")
     BudgetExpenseResponse toResponse(BudgetExpense expense);
 
     /**

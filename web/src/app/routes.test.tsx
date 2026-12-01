@@ -52,6 +52,7 @@ describe('маршруты по состоянию сессии', () => {
       displayName: 'Гость',
       about: null,
       avatarPath: null,
+      hasAvatar: false,
       member: false,
       communityId: 'c1',
     };

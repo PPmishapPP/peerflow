@@ -1,10 +1,14 @@
 import type { EventListener, RealtimeClient, StatusListener } from '../shared/realtime/realtime';
 import type {
+  BudgetExpense,
   ClosureState,
+  Delegation,
   JoinRequest,
   LegitimacyBoard,
   Message,
-  MyLegitimacy,
+  MyLeaderTask,
+  MyOpenVote,
+  MyOverview,
   Profile,
   Proposal,
   ProposalEvent,
@@ -49,6 +53,7 @@ export const testProfile: Profile = {
   displayName: 'Анна',
   about: null,
   avatarPath: null,
+  hasAvatar: false,
   member: true,
   communityId: 'c1',
 };
@@ -60,6 +65,7 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     description: 'Нужен зал на субботу',
     authorId: 'u2',
     authorName: 'Борис',
+    authorHasAvatar: false,
     budget: 10_000,
     stage: 'DISCUSSION',
     votesFor: 2,
@@ -93,6 +99,7 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     stage: 'IN_WORK',
     leaderId: 'u2',
     leaderName: 'Борис',
+    leaderHasAvatar: false,
     createdAt: '2026-11-03T10:00:00Z',
     decidedAt: null,
     closureOpen: false,
@@ -112,6 +119,7 @@ export function makeJoinRequest(overrides: Partial<JoinRequest> = {}): JoinReque
     applicantName: 'Гость',
     about: 'Хочу участвовать',
     avatarPath: null,
+    hasAvatar: false,
     status: 'PENDING',
     createdAt: '2026-11-01T10:00:00Z',
     decidedAt: null,
@@ -128,6 +136,7 @@ export function makeMessage(overrides: Partial<Message> = {}): Message {
     id: 'm1',
     authorId: 'u2',
     authorName: 'Борис',
+    authorHasAvatar: false,
     body: 'Предлагаю начать в субботу',
     createdAt: '2026-11-01T10:00:00Z',
     up: 2,
@@ -163,6 +172,7 @@ export function makeReportComment(overrides: Partial<ReportComment> = {}): Repor
     id: 'rc1',
     authorId: 'u3',
     authorName: 'Вера',
+    authorHasAvatar: false,
     body: 'А где фото?',
     createdAt: '2026-11-04T10:00:00Z',
     up: 1,
@@ -181,6 +191,7 @@ export function makeReportEntry(overrides: Partial<ReportEntry> = {}): ReportEnt
     id: 'r1',
     authorId: 'u2',
     authorName: 'Борис',
+    authorHasAvatar: false,
     body: 'Зал забронирован',
     createdAt: '2026-11-04T10:00:00Z',
     up: 2,
@@ -206,6 +217,20 @@ export function makeReport(overrides: Partial<Report> = {}): Report {
   };
 }
 
+/** Трата бюджета: в журнале человек тоже назван, поэтому несёт признак фото. */
+export function makeExpense(overrides: Partial<BudgetExpense> = {}): BudgetExpense {
+  return {
+    id: 'e1',
+    memberId: 'u2',
+    memberName: 'Борис',
+    memberHasAvatar: false,
+    amount: 2_500,
+    note: 'Печать',
+    createdAt: '2026-11-04T10:00:00Z',
+    ...overrides,
+  };
+}
+
 export function makeClosure(overrides: Partial<ClosureState> = {}): ClosureState {
   return {
     taskId: 't1',
@@ -223,6 +248,57 @@ export function makeClosure(overrides: Partial<ClosureState> = {}): ClosureState
   };
 }
 
-export function makeMyLegitimacy(overrides: Partial<MyLegitimacy> = {}): MyLegitimacy {
-  return { reputation: 4, delegations: [], ...overrides };
+export function makeDelegation(overrides: Partial<Delegation> = {}): Delegation {
+  return {
+    taskId: 't1',
+    proposalId: null,
+    title: 'Аренда помещения для лекции',
+    recipientId: 'u2',
+    recipientName: 'Борис',
+    recipientHasAvatar: false,
+    stage: 'В работе',
+    closureOpen: false,
+    ...overrides,
+  };
+}
+
+export function makeMyOpenVote(overrides: Partial<MyOpenVote> = {}): MyOpenVote {
+  return {
+    proposalId: 'p1',
+    title: 'Аренда помещения для лекции',
+    stage: 'Обсуждение',
+    inFavor: true,
+    castAt: '2026-11-02T10:00:00Z',
+    votesFor: 2,
+    votesAgainst: 1,
+    votingStatus: 'Идёт обсуждение',
+    decideAt: '2026-11-05T10:00:00Z',
+    secondsRemaining: 172_800,
+    ...overrides,
+  };
+}
+
+export function makeMyLeaderTask(overrides: Partial<MyLeaderTask> = {}): MyLeaderTask {
+  return {
+    taskId: 't1',
+    proposalId: 'p1',
+    title: 'Аренда помещения для лекции',
+    stage: 'В работе',
+    closureOpen: false,
+    support: 3,
+    taskBudget: 9_000,
+    startedAt: '2026-11-03T10:00:00Z',
+    ...overrides,
+  };
+}
+
+export function makeMyOverview(overrides: Partial<MyOverview> = {}): MyOverview {
+  return {
+    profile: testProfile,
+    reputation: 4,
+    delegations: [],
+    openVotes: [],
+    leaderTasks: [],
+    ...overrides,
+  };
 }

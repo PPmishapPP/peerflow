@@ -13,8 +13,8 @@ import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.legitimacy.web.dto.MyLegitimacyResponse;
 
 /**
- * Легитимность и репутация текущего человека ({@code BR-LEGIT-3},
- * {@code BR-REP-2}).
+ * Легитимность и репутация текущего человека ({@code BR-LEGIT-2},
+ * {@code BR-REP-2}, {@code BR-LEGIT-7}).
  *
  * <p>Отдельный путь без задачи: профиль показывает все передачи сразу, и
  * привязка к конкретному предложению заставила бы клиент перебирать задачи,

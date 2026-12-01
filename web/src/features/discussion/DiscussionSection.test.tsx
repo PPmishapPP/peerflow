@@ -102,4 +102,25 @@ describe('обсуждение', () => {
     expect(await screen.findByRole('button', { name: 'По делу: 1' })).toBeDisabled();
     expect(screen.getAllByRole('button', { name: 'По делу: 5' })[0]).toBeEnabled();
   });
+
+  it('фото автора показывается, и два его сообщения дают один запрос (BR-WEB-12)', async () => {
+    const avatar = vi.fn().mockResolvedValue(new Blob(['кадр'], { type: 'image/png' }));
+
+    const { container } = renderScreen(<DiscussionSection proposalId="p1" />, {
+      api: {
+        thread: vi.fn().mockResolvedValue(
+          makeThread([
+            makeMessage({ id: 'm1', body: 'Первое', authorHasAvatar: true }),
+            makeMessage({ id: 'm2', body: 'Второе', authorHasAvatar: true }),
+          ]),
+        ),
+        avatar,
+      },
+    });
+
+    await screen.findByText('Первое');
+    await waitFor(() => expect(container.querySelectorAll('img.avatar-image')).toHaveLength(2));
+    // Склад ссылок общий: ветка не запрашивает один и тот же файл на каждую карточку.
+    expect(avatar).toHaveBeenCalledOnce();
+  });
 });

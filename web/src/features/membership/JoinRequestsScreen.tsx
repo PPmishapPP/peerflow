@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSession } from '../../shared/session/SessionProvider';
-import { Alert, Avatar, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
+import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
+import { ApplicantAvatar } from '../../shared/ui/PersonAvatar';
 import { formatDateTime } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 
@@ -66,7 +67,11 @@ export function JoinRequestsScreen() {
             return (
               <li className="card stack" key={request.id}>
                 <div className="row">
-                  <Avatar name={request.applicantName} />
+                  <ApplicantAvatar
+                    requestId={request.id}
+                    name={request.applicantName}
+                    hasAvatar={request.hasAvatar}
+                  />
                   <div>
                     <div className="card-title">{request.applicantName}</div>
                     <div className="small muted">Подана {formatDateTime(request.createdAt)}</div>

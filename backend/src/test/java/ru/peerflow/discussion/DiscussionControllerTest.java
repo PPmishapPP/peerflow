@@ -95,6 +95,19 @@ class DiscussionControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Сообщение: у автора виден признак фото (BR-WEB-12)")
+    void messageCarriesAuthorAvatarFlag() throws Exception {
+        anna.updateAvatarPath("avatars/anna-1.png");
+        userRepository.save(anna);
+
+        JsonNode thread = postMessage(anna, "С фото", null);
+
+        assertThat(thread.get(0).path("authorHasAvatar").asBoolean())
+                .as("в ветке показывается фото автора, а не только инициалы")
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("Ответ приходит вложенным в своё сообщение (BR-DISC-3)")
     void postsReply() throws Exception {
         UUID rootId = UUID.fromString(postMessage(anna, "Аренда", null)

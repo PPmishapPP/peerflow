@@ -199,6 +199,7 @@ public class DiscussionService {
                 message.getId(),
                 message.getAuthor().getId(),
                 message.getAuthor().getDisplayName(),
+                message.getAuthor().hasAvatar(),
                 message.getBody(),
                 message.getCreatedAt(),
                 message.upCount(),

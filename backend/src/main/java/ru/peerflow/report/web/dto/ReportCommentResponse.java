@@ -21,6 +21,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param id         комментарий
  * @param authorId   автор
  * @param authorName имя автора
+ * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
  * @param body       текст; не пустой
  * @param createdAt  когда написан
  * @param up         сколько меток «вверх» ({@code BR-REL-2})
@@ -35,6 +36,7 @@ public record ReportCommentResponse(
         UUID id,
         UUID authorId,
         String authorName,
+        boolean authorHasAvatar,
         String body,
         Instant createdAt,
         long up,

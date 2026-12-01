@@ -97,6 +97,9 @@ class JoinRequestControllerTest extends PostgresTestBase {
         assertThat(body.path("avatarPath").asText())
                 .as("фото заявки сохранено и доступно клиенту")
                 .startsWith("avatars/");
+        assertThat(body.path("hasAvatar").asBoolean())
+                .as("карточка заявки знает, что фото есть (BR-WEB-12)")
+                .isTrue();
         assertThat(body.path("required").asLong())
                 .as("клиент сразу видит, сколько голосов нужно")
                 .isEqualTo(3);
@@ -111,6 +114,50 @@ class JoinRequestControllerTest extends PostgresTestBase {
 
         assertThat(body.path("status").asText()).isEqualTo("PENDING");
         assertThat(body.path("avatarPath").isNull()).isTrue();
+        assertThat(body.path("hasAvatar").asBoolean())
+                .as("без фото карточка показывает имя, а не пустое место")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Фото заявки: член сообщества получает файл, кэш запрещён (BR-WEB-12)")
+    void servesRequestAvatarToMembers() throws Exception {
+        User applicant = createApplicant("petr", "Пётр");
+        UUID requestId = UUID.fromString(submit(applicant, avatar("photo.png")).path("id").asText());
+
+        MockHttpServletResponse response = mockMvc.perform(
+                        get("/api/join-requests/{id}/avatar", requestId)
+                                .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getContentType()).startsWith(MediaType.IMAGE_PNG_VALUE);
+        assertThat(response.getContentAsByteArray()).containsExactly(1, 2, 3, 4);
+        assertThat(response.getHeader("Cache-Control"))
+                .as("фото заявки — контент сообщества, кэшировать нельзя (BR-PRIV-1)")
+                .contains("no-store");
+    }
+
+    @Test
+    @DisplayName("Фото заявки: без токена — 401 (BR-PRIV-1)")
+    void rejectsRequestAvatarWithoutToken() throws Exception {
+        User applicant = createApplicant("petr", "Пётр");
+        UUID requestId = UUID.fromString(submit(applicant, avatar("photo.png")).path("id").asText());
+
+        mockMvc.perform(get("/api/join-requests/{id}/avatar", requestId))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Фото заявки: заявка без фото даёт 404, а не пустую картинку")
+    void returnsNotFoundForRequestWithoutAvatar() throws Exception {
+        User applicant = createApplicant("petr", "Пётр");
+        UUID requestId = UUID.fromString(submit(applicant, null).path("id").asText());
+
+        mockMvc.perform(get("/api/join-requests/{id}/avatar", requestId)
+                        .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isNotFound());
     }
 
     @Test

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import ru.peerflow.auth.service.AccountNotFoundException;
+import ru.peerflow.auth.service.AvatarNotFoundException;
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.JoinRequest;
 import ru.peerflow.community.domain.JoinRequestStatus;
@@ -250,6 +251,7 @@ public class JoinRequestService {
                 applicant.getDisplayName(),
                 joinRequest.getAbout(),
                 joinRequest.getAvatarPath(),
+                joinRequest.hasAvatar(),
                 joinRequest.getStatus(),
                 joinRequest.getCreatedAt(),
                 joinRequest.getDecidedAt(),
@@ -285,5 +287,35 @@ public class JoinRequestService {
             members--;
         }
         return Math.max(0, members);
+    }
+
+    /**
+     * Файл фото из заявки для показа карточки ({@code BR-WEB-12}).
+     *
+     * <p>До приёма фото заявки не принадлежит профилю, поэтому отдельный
+     * эндпоинт: {@code /api/avatars/{userId}} отдал бы только фото уже
+     * принятого члена. Доступ тот же, что у списка заявок
+     * ({@code BR-PRIV-1}): действующий член сообщества, в которое подана
+     * заявка.
+     *
+     * @param memberId  аккаунт из токена
+     * @param requestId заявка
+     * @return путь к файлу и его имя — по имени определяется тип содержимого
+     * @throws MembershipRequiredException если смотрит не действующий член
+     * @throws JoinRequestNotFoundException если заявки нет в сообществе
+     * @throws AvatarNotFoundException      если фото нет или файл недоступен
+     */
+    @Transactional(readOnly = true)
+    public AvatarStorage.StoredAvatar avatar(UUID memberId, UUID requestId) {
+        User member = loadActiveMember(memberId);
+        JoinRequest joinRequest = joinRequestRepository.findById(requestId)
+                .filter(found -> Objects.equals(found.getCommunity(), member.getCommunity()))
+                .orElseThrow(() -> new JoinRequestNotFoundException(requestId));
+
+        String relativePath = joinRequest.getAvatarPath();
+        if (relativePath == null || relativePath.isBlank()) {
+            throw new AvatarNotFoundException(requestId);
+        }
+        return avatarStorage.stored(relativePath);
     }
 }

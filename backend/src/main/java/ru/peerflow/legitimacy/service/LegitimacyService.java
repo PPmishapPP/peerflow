@@ -286,16 +286,24 @@ public class LegitimacyService {
             }
         }
 
-        Map<UUID, String> names = namesOf(recipientIds);
+        Map<UUID, User> recipientsById = usersOf(recipientIds);
 
         List<DelegationResponse> delegations = new ArrayList<>();
         for (Task task : tasks) {
+            // BR-LEGIT-7: строка про задачу несёт стадию задачи и признак
+            // идущего закрытия. Стадия берётся у задачи, а не у предложения:
+            // после решения предложение навсегда «принято», и по нему нельзя
+            // ответить, идёт ли ещё работа.
             delegations.add(delegation(task.getId(), null, task.getProposal(),
-                    recipients, names));
+                    task.getStage().label(), task.isClosureOpen(),
+                    recipients, recipientsById));
         }
         for (Proposal proposal : proposals) {
+            // BR-LEGIT-7: по предложению на обсуждении стадия своя —
+            // ProposalStage. Закрытия у предложения нет.
             delegations.add(delegation(null, proposal.getId(), proposal,
-                    recipients, names));
+                    proposal.getStage().label(), false,
+                    recipients, recipientsById));
         }
 
         return new MyLegitimacyResponse(
@@ -529,6 +537,7 @@ public class LegitimacyService {
                     .map(candidacy -> new CandidateResponse(
                             candidacy.getMember().getId(),
                             candidacy.getMember().getDisplayName(),
+                            candidacy.getMember().hasAvatar(),
                             standing.supportersOf(candidacy.getMember().getId()),
                             reputation.getOrDefault(candidacy.getMember().getId(), 0L),
                             candidacy.getPrice(),
@@ -542,6 +551,7 @@ public class LegitimacyService {
                     .map(candidate -> new CandidateResponse(
                             candidate.getMember().getId(),
                             candidate.getMember().getDisplayName(),
+                            candidate.getMember().hasAvatar(),
                             standing.supportersOf(candidate.getMember().getId()),
                             reputation.getOrDefault(candidate.getMember().getId(), 0L),
                             candidate.getPrice(),
@@ -592,6 +602,7 @@ public class LegitimacyService {
         return new LeaderResponse(
                 mandate.getLeader().getId(),
                 mandate.getLeader().getDisplayName(),
+                mandate.getLeader().hasAvatar(),
                 support,
                 mandate.getInitialSupport(),
                 budget == null ? 0 : budget,
@@ -601,26 +612,31 @@ public class LegitimacyService {
     }
 
     private DelegationResponse delegation(UUID taskId, UUID proposalId, Proposal proposal,
+                                          String stage, boolean closureOpen,
                                           Map<UUID, UUID> recipients,
-                                          Map<UUID, String> names) {
+                                          Map<UUID, User> recipientsById) {
         UUID recipientId = recipients.get(proposal.getId());
+        User recipient = recipientId == null ? null : recipientsById.get(recipientId);
         return new DelegationResponse(
                 taskId,
                 proposalId,
                 proposal.getTitle(),
                 recipientId,
-                recipientId == null ? null : names.get(recipientId));
+                recipient == null ? null : recipient.getDisplayName(),
+                recipient != null && recipient.hasAvatar(),
+                stage,
+                closureOpen);
     }
 
-    private Map<UUID, String> namesOf(Set<UUID> memberIds) {
+    private Map<UUID, User> usersOf(Set<UUID> memberIds) {
         if (memberIds.isEmpty()) {
             return Map.of();
         }
-        Map<UUID, String> names = new HashMap<>();
+        Map<UUID, User> users = new HashMap<>();
         for (User user : userRepository.findAllById(memberIds)) {
-            names.put(user.getId(), user.getDisplayName());
+            users.put(user.getId(), user);
         }
-        return names;
+        return users;
     }
 
     private long countMembers(Community community) {

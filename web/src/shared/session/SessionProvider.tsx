@@ -10,6 +10,7 @@ import type { TokenStore } from '../api/tokenStore';
 import type { Profile } from '../api/types';
 import { createRealtimeClient } from '../realtime/realtime';
 import type { RealtimeClient } from '../realtime/realtime';
+import { clearAvatarCache } from '../ui/avatarCache';
 
 /**
  * Сессия человека (`BR-WEB-4`).
@@ -35,6 +36,13 @@ export interface SessionContextValue {
   endedReason: string | null;
   /** Токен появился (после входа или регистрации) — читаем профиль. */
   signedIn(token: string): Promise<void>;
+  /**
+   * Перечитать профиль после правки (`BR-WEB-10`).
+   *
+   * <p>Имя и фото видны в шапке и в карточках, поэтому обновляется не только
+   * экран профиля: сессия — единственное место, откуда берётся профиль.
+   */
+  refreshProfile(): Promise<void>;
   signOut(): void;
 }
 
@@ -103,6 +111,8 @@ export function SessionProvider({
       // Кэш запросов — тоже часть сессии: иначе следующий вошедший на секунду
       // увидел бы список прошлого человека, пока не придёт свой ответ.
       queryClient.clear();
+      // Загруженные фото — тоже данные прошлого человека (`BR-WEB-4`).
+      clearAvatarCache();
       setEndedReason(reason);
       setState({ status: 'anonymous' });
     },
@@ -148,6 +158,25 @@ export function SessionProvider({
     [loadProfile, tokenStore],
   );
 
+  /**
+   * Повторное чтение профиля без ухода в «загрузку»: экран не должен
+   * схлопываться в скелет из-за правки имени или фото (`BR-WEB-10`).
+   */
+  const refreshProfile = useCallback(async () => {
+    if (state.status !== 'authenticated') {
+      return;
+    }
+    try {
+      const profile = await api.me();
+      if (profile) {
+        setState({ status: 'authenticated', profile });
+      }
+    } catch {
+      // Профиль уже показан — оставляем его. Ошибку назовёт тот, кто правил:
+      // у него есть текст отказа и место, куда его вывести.
+    }
+  }, [api, state.status]);
+
   // Профиль читается один раз при старте: наличие токена ещё не значит, что
   // он действителен, — это решает сервер.
   useEffect(() => {
@@ -173,8 +202,8 @@ export function SessionProvider({
   }, [state, realtime]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ state, api, realtime, endedReason, signedIn, signOut }),
-    [state, api, realtime, endedReason, signedIn, signOut],
+    () => ({ state, api, realtime, endedReason, signedIn, refreshProfile, signOut }),
+    [state, api, realtime, endedReason, signedIn, refreshProfile, signOut],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

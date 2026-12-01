@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Alert, Avatar, Button, Chip, Field, TextInput } from './components';
@@ -59,6 +59,60 @@ describe('элементы интерфейса', () => {
 
     expect(screen.getByText('АП')).toBeInTheDocument();
     expect(screen.getByText('АП').closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('размер аватара задаётся местом показа, а не самым мелким вариантом', () => {
+    // `BR-WEB-12`: фото должно быть различимым — 40 px в карточке, 32 px в
+    // плотной строке и 72 px в шапке профиля.
+    const { rerender } = render(<Avatar name="Анна Петрова" />);
+    expect(screen.getByText('АП').className).toBe('avatar');
+
+    rerender(<Avatar name="Анна Петрова" size="sm" />);
+    expect(screen.getByText('АП').className).toBe('avatar avatar-sm');
+
+    rerender(<Avatar name="Анна Петрова" size="lg" />);
+    expect(screen.getByText('АП').className).toBe('avatar avatar-lg');
+  });
+
+  it('фото показывается на любой ступени размера', () => {
+    const { rerender } = render(<Avatar name="Анна Петрова" src="blob:avatar" size="lg" />);
+    expect(document.querySelector('.avatar.avatar-lg .avatar-image')).not.toBeNull();
+
+    rerender(<Avatar name="Анна Петрова" src="blob:avatar" size="sm" />);
+    expect(document.querySelector('.avatar.avatar-sm .avatar-image')).not.toBeNull();
+  });
+
+  it('фото есть — аватар показывает снимок вместо инициалов', () => {
+    render(<Avatar name="Анна Петрова" src="blob:avatar" />);
+
+    const image = document.querySelector('.avatar-image');
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute('src')).toBe('blob:avatar');
+    // Подпись пустая: имя рядом читает диктор, дублировать его не нужно.
+    expect(image?.getAttribute('alt')).toBe('');
+    expect(screen.queryByText('АП')).toBeNull();
+  });
+
+  it('фото не прочиталось — аватар откатывается на инициалы', () => {
+    render(<Avatar name="Анна Петрова" src="blob:broken" />);
+
+    const image = document.querySelector('.avatar-image');
+    expect(image).not.toBeNull();
+    fireEvent.error(image as Element);
+
+    expect(screen.queryByText('АП')).not.toBeNull();
+    expect(document.querySelector('.avatar-image')).toBeNull();
+  });
+
+  it('сменилось фото — прежний отказ не переносится на новую ссылку', () => {
+    const { rerender } = render(<Avatar name="Анна Петрова" src="blob:broken" />);
+
+    fireEvent.error(document.querySelector('.avatar-image') as Element);
+    expect(document.querySelector('.avatar-image')).toBeNull();
+
+    rerender(<Avatar name="Анна Петрова" src="blob:fresh" />);
+
+    expect(document.querySelector('.avatar-image')?.getAttribute('src')).toBe('blob:fresh');
   });
 
   it('ошибка объявлена как `alert`, сообщение — как `status`', () => {

@@ -24,12 +24,15 @@ public interface AuthMapper {
      * <p>{@code member} — это {@code isActiveMember()}: «действующий член»,
      * а не «статус ACTIVE» ({@code BR-JOIN-4}). {@code communityId} берётся
      * через {@code community} и остаётся {@code null}, пока человека не
-     * приняли.
+     * приняли. {@code hasAvatar} считается из {@code avatarPath}: клиенту нужен
+     * простой признак, чтобы выбрать между фото и инициалами
+     * ({@code BR-WEB-12}).
      *
      * @param user аккаунт
      * @return профиль для клиента
      */
     @Mapping(target = "member", source = "activeMember")
     @Mapping(target = "communityId", source = "community.id")
+    @Mapping(target = "hasAvatar", expression = "java(user.hasAvatar())")
     ProfileResponse toResponse(User user);
 }

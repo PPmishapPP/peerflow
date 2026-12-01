@@ -37,6 +37,7 @@ export function renderScreen(
 ): {
   tokenStore: ReturnType<typeof createMemoryTokenStore>;
   realtime: MemoryRealtime;
+  container: HTMLElement;
   unmount: () => void;
 } {
   const tokenStore = createMemoryTokenStore(token);
@@ -49,7 +50,7 @@ export function renderScreen(
   } as unknown as Api;
   const realtime = createMemoryRealtime();
 
-  const { unmount } = render(
+  const { unmount, container } = render(
     <QueryClientProvider client={queryClient}>
       <SessionProvider tokenStore={tokenStore} apiOverride={fullApi} realtime={realtime}>
         <MemoryRouter initialEntries={[route]}>
@@ -65,5 +66,5 @@ export function renderScreen(
     </QueryClientProvider>,
   );
 
-  return { tokenStore, realtime, unmount };
+  return { tokenStore, realtime, container, unmount };
 }

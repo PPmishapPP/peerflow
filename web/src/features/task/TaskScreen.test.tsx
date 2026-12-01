@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
 import {
   makeClosure,
+  makeExpense,
   makeLegitimacyBoard,
   makeReport,
   makeReportComment,
@@ -218,5 +219,19 @@ describe('страница задачи', () => {
     expect(await screen.findByText(/лидера нет — ждём кандидата/)).toBeInTheDocument();
     expect(screen.getByText(/В работе/)).toBeInTheDocument();
     expect(await screen.findByText(/Лидер ещё не выбран/)).toBeInTheDocument();
+  });
+
+  it('лидер в шапке и потративший в журнале показываются с фото (BR-WEB-12)', async () => {
+    const avatar = vi.fn().mockResolvedValue(new Blob(['кадр'], { type: 'image/png' }));
+
+    const { container } = renderTask({
+      task: { leaderHasAvatar: true },
+      report: { expenses: [makeExpense({ memberHasAvatar: true })] },
+      api: { avatar },
+    });
+
+    // Лидер назван дважды: в шапке задачи и в журнале трат — оба раза с фото.
+    await waitFor(() => expect(container.querySelectorAll('img.avatar-image')).toHaveLength(2));
+    expect(avatar).toHaveBeenCalledOnce();
   });
 });

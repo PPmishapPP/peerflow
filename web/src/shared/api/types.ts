@@ -52,6 +52,8 @@ export interface Profile {
   displayName: string;
   about: string | null;
   avatarPath: string | null;
+  /** Есть ли фото профиля (`BR-WEB-12`); решает сервер, а не наличие пути. */
+  hasAvatar: boolean;
   member: boolean;
   communityId: string | null;
 }
@@ -67,6 +69,8 @@ export interface Proposal {
   description: string;
   authorId: string;
   authorName: string;
+  /** Есть ли у автора фото (`BR-WEB-12`). */
+  authorHasAvatar: boolean;
   /** Утверждённый потолок бюджета (`BR-BUDGET-2`). */
   budget: number;
   stage: ProposalStage;
@@ -109,6 +113,8 @@ export interface Task {
   stage: TaskStage;
   leaderId: string | null;
   leaderName: string | null;
+  /** Есть ли у лидера фото (`BR-WEB-12`). */
+  leaderHasAvatar: boolean;
   createdAt: string;
   decidedAt: string | null;
   closureOpen: boolean;
@@ -126,6 +132,8 @@ export interface Message {
   id: string;
   authorId: string;
   authorName: string;
+  /** Есть ли у автора фото (`BR-WEB-12`). */
+  authorHasAvatar: boolean;
   body: string;
   createdAt: string;
   up: number;
@@ -144,6 +152,8 @@ export interface Thread {
 export interface Candidate {
   memberId: string;
   displayName: string;
+  /** Есть ли у кандидата фото (`BR-WEB-12`). */
+  hasAvatar: boolean;
   support: number;
   reputation: number;
   price: number;
@@ -153,6 +163,8 @@ export interface Candidate {
 export interface Leader {
   memberId: string;
   displayName: string;
+  /** Есть ли у лидера фото (`BR-WEB-12`). */
+  hasAvatar: boolean;
   support: number;
   initialSupport: number;
   taskBudget: number;
@@ -176,17 +188,82 @@ export interface LegitimacyBoard {
   members: number;
 }
 
+/**
+ * Передача доверия по одной задаче или одному предложению (`BR-LEGIT-2`,
+ * `BR-LEGIT-5`, `BR-LEGIT-7`).
+ *
+ * <p>`stage` — подпись стадии с сервера: у задачи и у предложения свои стадии,
+ * поэтому здесь строка, а не перечисление. Клиент показывает её как есть
+ * (`BR-WEB-5`) и не выводит статус из дат сам.
+ */
 export interface Delegation {
   taskId: string | null;
   proposalId: string | null;
   title: string;
   recipientId: string | null;
   recipientName: string | null;
+  /** Есть ли у получателя фото (`BR-WEB-12`). */
+  recipientHasAvatar: boolean;
+  /** Подпись стадии задачи или предложения (`BR-LEGIT-7`). */
+  stage: string;
+  /** Идёт ли голосование о закрытии задачи (`BR-LIFE-8`). */
+  closureOpen: boolean;
 }
 
 export interface MyLegitimacy {
   reputation: number;
   delegations: Delegation[];
+}
+
+/**
+ * Свой голос по открытому предложению (`BR-VOTE-14`).
+ *
+ * <p>`votingStatus`, `decideAt` и `secondsRemaining` — ответ сервера, а не
+ * расчёт клиента: клиент показывает их как есть (`BR-WEB-5`, `BR-WEB-11`).
+ */
+export interface MyOpenVote {
+  proposalId: string;
+  title: string;
+  /** Подпись стадии предложения с сервера. */
+  stage: string;
+  inFavor: boolean;
+  castAt: string;
+  votesFor: number;
+  votesAgainst: number;
+  /** Подпись состояния голосования: что ждём и когда решится. */
+  votingStatus: string;
+  decideAt: string;
+  secondsRemaining: number;
+}
+
+/**
+ * Задача с действующим мандатом лидера (`BR-LEADER-12`).
+ *
+ * <p>`support` — уже посчитанная легитимность задачи, `taskBudget` — цена
+ * лидера; обе величины приходят с сервера (`BR-WEB-5`).
+ */
+export interface MyLeaderTask {
+  taskId: string;
+  proposalId: string;
+  title: string;
+  /** Подпись стадии задачи с сервера. */
+  stage: string;
+  closureOpen: boolean;
+  support: number;
+  taskBudget: number | null;
+  startedAt: string;
+}
+
+/**
+ * Сводка профиля одним ответом (`BR-WEB-11`): экран — один момент времени,
+ * поэтому все блоки приходят из одного запроса.
+ */
+export interface MyOverview {
+  profile: Profile;
+  reputation: number;
+  delegations: Delegation[];
+  openVotes: MyOpenVote[];
+  leaderTasks: MyLeaderTask[];
 }
 
 export interface Attachment {
@@ -204,6 +281,8 @@ export interface BudgetExpense {
   id: string;
   memberId: string;
   memberName: string;
+  /** Есть ли у потратившего фото (`BR-WEB-12`). */
+  memberHasAvatar: boolean;
   amount: number;
   note: string | null;
   createdAt: string;
@@ -213,6 +292,8 @@ export interface ReportComment {
   id: string;
   authorId: string;
   authorName: string;
+  /** Есть ли у автора фото (`BR-WEB-12`). */
+  authorHasAvatar: boolean;
   body: string;
   createdAt: string;
   up: number;
@@ -230,6 +311,8 @@ export interface ReportEntry {
   id: string;
   authorId: string;
   authorName: string;
+  /** Есть ли у автора фото (`BR-WEB-12`). */
+  authorHasAvatar: boolean;
   body: string;
   createdAt: string;
   up: number;
@@ -278,6 +361,8 @@ export interface JoinRequest {
   applicantName: string;
   about: string | null;
   avatarPath: string | null;
+  /** Есть ли у заявки фото (`BR-WEB-12`). */
+  hasAvatar: boolean;
   status: JoinRequestStatus;
   createdAt: string;
   decidedAt: string | null;

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useSession } from '../shared/session/SessionProvider';
 import { Avatar, Button } from '../shared/ui/components';
+import { useAvatarUrl } from '../shared/ui/useAvatarUrl';
 import { Navigation } from './Navigation';
 import type { NavItem } from './Navigation';
 
@@ -25,6 +26,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     enabled: isMember,
     staleTime: 30_000,
   });
+
+  // Фото в шапке — то же, что в профиле: без файла остаются инициалы (`BR-WEB-12`).
+  const avatarSrc = useAvatarUrl(profile?.id, profile?.hasAvatar ?? false, profile?.avatarPath);
 
   if (!profile) {
     return null;
@@ -51,7 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         <div className="app-header-actions">
           <Link to="/profile" className="row small" aria-label="Открыть профиль">
-            <Avatar name={profile.displayName} small />
+            <Avatar name={profile.displayName} src={avatarSrc} size="sm" />
             <span className="visually-hidden">{profile.displayName}</span>
           </Link>
           <Button variant="ghost" small onClick={signOut}>

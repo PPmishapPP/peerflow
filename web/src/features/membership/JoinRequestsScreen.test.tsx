@@ -74,4 +74,28 @@ describe('очередь заявок', () => {
 
     expect(await screen.findByText(/очередь пуста/)).toBeInTheDocument();
   });
+
+  it('фото заявителя показывается до приёма (BR-WEB-12)', async () => {
+    const joinRequestAvatar = vi
+      .fn()
+      .mockResolvedValue(new Blob(['кадр'], { type: 'image/png' }));
+
+    const { container } = renderScreen(<JoinRequestsScreen />, {
+      api: {
+        pendingJoinRequests: vi
+          .fn()
+          .mockResolvedValue([makeJoinRequest({ hasAvatar: true, applicantName: 'Гость' })]),
+        joinRequestAvatar,
+      },
+    });
+
+    await waitFor(() => expect(joinRequestAvatar).toHaveBeenCalledWith('j1'));
+    const image = await waitFor(() => {
+      const found = container.querySelector('img.avatar-image');
+      expect(found).not.toBeNull();
+      return found as HTMLImageElement;
+    });
+    // Фото заявки — свой адрес: профиля у заявителя ещё нет.
+    expect(image.src).toContain('blob:');
+  });
 });

@@ -9,12 +9,15 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import ru.peerflow.auth.web.dto.AuthResponse;
 import ru.peerflow.auth.web.dto.LoginRequest;
 import ru.peerflow.auth.web.dto.ProfileResponse;
 import ru.peerflow.auth.web.dto.RegisterRequest;
+import ru.peerflow.auth.web.dto.UpdateProfileRequest;
 import ru.peerflow.auth.web.mapper.AuthMapper;
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
@@ -131,6 +134,150 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AccountNotFoundException(userId));
         return authMapper.toResponse(user);
+    }
+
+    /**
+     * Меняет имя и описание своего профиля ({@code BR-JOIN-6}).
+     *
+     * <p>Тело запроса частичное: поле, пришедшее как {@code null}, остаётся
+     * прежним — клиент присылает только изменённое. Пустое имя отклоняется
+     * доменным правилом {@link User#updateProfile(String, String)} и уходит
+     * клиенту как {@code 400} с причиной.
+     *
+     * @param userId  идентификатор аккаунта из токена
+     * @param request новые имя и описание; {@code null} — не менять
+     * @return обновлённый профиль
+     * @throws AccountNotFoundException если аккаунт не найден
+     * @throws IllegalArgumentException если имя пустое или поля слишком длинные
+     */
+    @Transactional
+    public ProfileResponse updateProfile(UUID userId, UpdateProfileRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AccountNotFoundException(userId));
+
+        String displayName = request.displayName() == null
+                ? user.getDisplayName()
+                : request.displayName();
+        String about = request.about() == null
+                ? user.getAbout()
+                : blankToNull(request.about());
+
+        user.updateProfile(displayName, about);
+        return authMapper.toResponse(user);
+    }
+
+    /**
+     * Заменяет своё фото профиля ({@code BR-JOIN-7}).
+     *
+     * <p>Порядок важен (решение D7 в {@code design.md}): сначала новый файл и
+     * только потом удаление старого. Обратный порядок при сбое записи в базу
+     * оставил бы профиль со ссылкой на удалённый файл. Прежний файл удаляется
+     * после фиксации транзакции — если транзакция откатится, ссылка в базе
+     * останется прежней и битой картинки не будет.
+     *
+     * @param userId идентификатор аккаунта из токена
+     * @param avatar новое фото
+     * @return обновлённый профиль
+     * @throws AccountNotFoundException если аккаунт не найден
+     * @throws IllegalArgumentException если файл не принят
+     * @throws IOException              если файл не удалось сохранить
+     */
+    @Transactional
+    public ProfileResponse replaceAvatar(UUID userId, MultipartFile avatar) throws IOException {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AccountNotFoundException(userId));
+
+        String previousPath = user.getAvatarPath();
+        String newPath = avatarStorage.store(avatar, userId);
+        user.updateAvatarPath(newPath);
+        userRepository.save(user);
+
+        deleteAfterCommit(previousPath);
+        return authMapper.toResponse(user);
+    }
+
+    /**
+     * Убирает своё фото профиля ({@code BR-JOIN-7}).
+     *
+     * <p>Повторный вызов — не ошибка: профиль уже без фото, клиент получает
+     * тот же результат. Так кнопка «удалить» не ломается при двойном нажатии.
+     *
+     * @param userId идентификатор аккаунта из токена
+     * @return обновлённый профиль
+     * @throws AccountNotFoundException если аккаунт не найден
+     */
+    @Transactional
+    public ProfileResponse removeAvatar(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AccountNotFoundException(userId));
+
+        String previousPath = user.getAvatarPath();
+        user.updateAvatarPath(null);
+        userRepository.save(user);
+
+        deleteAfterCommit(previousPath);
+        return authMapper.toResponse(user);
+    }
+
+    /**
+     * Отдаёт фото профиля ({@code BR-PRIV-1}, {@code BR-WEB-12}).
+     *
+     * <p>Своё фото доступно всегда, чужое — только члену того же сообщества.
+     * Для всех остальных случаев ответ тот же, что и при отсутствии фото:
+     * клиент не должен по разнице кодов узнавать, есть ли у человека снимок.
+     *
+     * @param requesterId аккаунт из токена
+     * @param ownerId     чей снимок просят
+     * @return путь к файлу
+     * @throws AvatarNotFoundException если снимка нет или он недоступен
+     */
+    @Transactional(readOnly = true)
+    public AvatarStorage.StoredAvatar avatar(UUID requesterId, UUID ownerId) {
+        User owner = userRepository.findById(ownerId)
+                .orElseThrow(() -> new AvatarNotFoundException(ownerId));
+
+        if (!ownerId.equals(requesterId) && !sameCommunity(requesterId, owner)) {
+            throw new AvatarNotFoundException(ownerId);
+        }
+
+        String relativePath = owner.getAvatarPath();
+        if (relativePath == null || relativePath.isBlank()) {
+            throw new AvatarNotFoundException(ownerId);
+        }
+        return avatarStorage.stored(relativePath);
+    }
+
+    /**
+     * Удаляет файл после фиксации транзакции, иначе сразу.
+     *
+     * <p>Файл, на который больше никто не ссылается, — мусор на диске; файл,
+     * на который база ещё ссылается, — потерянная картинка. Поэтому удаление
+     * ждёт коммита.
+     */
+    private void deleteAfterCommit(String relativePath) {
+        if (relativePath == null || relativePath.isBlank()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            avatarStorage.deleteQuietly(relativePath);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                avatarStorage.deleteQuietly(relativePath);
+            }
+        });
+    }
+
+    private boolean sameCommunity(UUID requesterId, User owner) {
+        if (owner.getCommunity() == null) {
+            return false;
+        }
+        return userRepository.findById(requesterId)
+                .map(requester -> requester.getCommunity() != null
+                        && owner.getCommunity().getId().equals(requester.getCommunity().getId()))
+                .orElse(false);
     }
 
     /**

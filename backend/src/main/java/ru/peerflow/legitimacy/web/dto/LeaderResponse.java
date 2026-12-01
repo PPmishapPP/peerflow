@@ -16,6 +16,7 @@ import ru.peerflow.legitimacy.domain.MandateEndReason;
  *
  * @param memberId       аккаунт лидера
  * @param displayName    имя для человека
+ * @param hasAvatar      есть ли у лидера фото ({@code BR-WEB-12})
  * @param support        сколько легитимности у него сейчас
  * @param initialSupport сколько было при выборах
  * @param taskBudget     бюджет, за который он работает ({@code BR-BUDGET-7});
@@ -27,6 +28,7 @@ import ru.peerflow.legitimacy.domain.MandateEndReason;
 public record LeaderResponse(
         UUID memberId,
         String displayName,
+        boolean hasAvatar,
         long support,
         long initialSupport,
         long taskBudget,

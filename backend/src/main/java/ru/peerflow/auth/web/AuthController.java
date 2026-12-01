@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +25,7 @@ import ru.peerflow.auth.web.dto.AuthResponse;
 import ru.peerflow.auth.web.dto.LoginRequest;
 import ru.peerflow.auth.web.dto.ProfileResponse;
 import ru.peerflow.auth.web.dto.RegisterRequest;
+import ru.peerflow.auth.web.dto.UpdateProfileRequest;
 
 /**
  * Регистрация и вход ({@code BR-JOIN-1}).
@@ -92,5 +94,23 @@ public class AuthController {
     public ProfileResponse me(Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
         return authService.currentUser(userId);
+    }
+
+    /**
+     * Меняет своё имя и описание ({@code BR-JOIN-6}).
+     *
+     * <p>Тело частичное: переданное поле меняется, отсутствующее остаётся
+     * прежним. Пустое имя — {@code 400} с причиной. Логин через профиль
+     * не меняется: он часть входа ({@code BR-JOIN-1}).
+     *
+     * @param request        новые имя и описание
+     * @param authentication текущая аутентификация, подставленная фильтром JWT
+     * @return обновлённый профиль
+     */
+    @PatchMapping(path = "/me", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ProfileResponse updateMe(@Valid @RequestBody UpdateProfileRequest request,
+                                    Authentication authentication) {
+        UUID userId = UUID.fromString(authentication.getName());
+        return authService.updateProfile(userId, request);
     }
 }

@@ -1,5 +1,7 @@
 package ru.peerflow.task.service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,7 +17,9 @@ import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.service.LegitimacyService;
+import ru.peerflow.legitimacy.web.dto.MyLeaderTaskResponse;
 import ru.peerflow.task.domain.Task;
+import ru.peerflow.task.domain.TaskStage;
 import ru.peerflow.task.repo.TaskRepository;
 import ru.peerflow.task.web.dto.TaskResponse;
 
@@ -107,6 +111,7 @@ public class TaskService {
                 task.getStage(),
                 mandate == null ? null : mandate.getLeader().getId(),
                 mandate == null ? null : mandate.getLeader().getDisplayName(),
+                mandate != null && mandate.getLeader().hasAvatar(),
                 task.getCreatedAt(),
                 task.getDecidedAt(),
                 task.isClosureOpen(),
@@ -114,6 +119,64 @@ public class TaskService {
                 // лидер. Решает сервер, а не клиент: у клиента нет данных о
                 // мандате, и правило разъехалось бы между экранами.
                 mandate != null && Objects.equals(mandate.getLeader(), viewer));
+    }
+
+    /**
+     * Задачи, где у человека сейчас действует мандат лидера
+     * ({@code BR-LEADER-12}).
+     *
+     * <p>Сверка идёт здесь же, а не в вызывающем коде: легитимность, смена
+     * лидера и конец поддержки — правила задачи, и владелец этих правил —
+     * этот сервис. Профиль читает задачи, предложения и голоса в одном
+     * ответе, и если бы он сам решал, что и в каком порядке пересчитывать,
+     * порядок разъехался бы с карточкой задачи.
+     *
+     * <p>Порядок ровно тот же, что в {@link #get}: сначала легитимность, потом
+     * закрытие. Обратный порядок закрыл бы задачу по голосам лидера, которого
+     * уже обошли.
+     *
+     * <p>Стадия перепроверяется после сверки: задача, закрытая в этом запросе,
+     * лидера уже не имеет права показывать — мандат завершается вместе с ней
+     * ({@code BR-LIFE-9}).
+     *
+     * @param memberId аккаунт из токена
+     * @return задачи под мандатом этого человека, возможно пустой список
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     */
+    @Transactional
+    public List<MyLeaderTaskResponse> myLeaderTasks(UUID memberId) {
+        User member = loadActiveMember(memberId);
+        List<Task> tasks = new ArrayList<>(taskRepository.findAllForCommunity(
+                member.getCommunity(), List.of(TaskStage.IN_WORK)));
+
+        tasks.forEach(this::reconcile);
+
+        List<MyLeaderTaskResponse> leaderTasks = new ArrayList<>();
+        // BR-LEADER-12: спрашиваем про действующие мандаты одним запросом.
+        // Задачи, где человек лидером не был, в ответ не попадают: искать
+        // историю здесь незачем — профиль отвечает на «где я лидер сейчас».
+        for (LeaderMandate mandate : mandateRepository.findActiveFor(tasks)) {
+            if (!Objects.equals(mandate.getLeader().getId(), memberId)) {
+                continue;
+            }
+            Task task = mandate.getTask();
+            if (task.getStage() != TaskStage.IN_WORK) {
+                continue;
+            }
+            leaderTasks.add(new MyLeaderTaskResponse(
+                    task.getId(),
+                    task.getProposal().getId(),
+                    task.getProposal().getTitle(),
+                    task.getStage().label(),
+                    task.isClosureOpen(),
+                    // BR-LEGIT-4: поддержка считается по журналу доверия
+                    // предложения — задача и предложение делят одну единицу
+                    // состояния.
+                    legitimacyService.supporters(task.getProposal(), memberId),
+                    task.getTaskBudget(),
+                    mandate.getStartedAt()));
+        }
+        return leaderTasks;
     }
 
     private Task loadTask(User member, UUID taskId) {

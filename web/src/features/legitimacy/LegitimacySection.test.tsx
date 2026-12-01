@@ -25,6 +25,7 @@ describe('легитимность', () => {
             leader: {
               memberId: 'u2',
               displayName: 'Борис',
+              hasAvatar: false,
               support: 4,
               initialSupport: 6,
               taskBudget: 9_000,
@@ -64,6 +65,7 @@ describe('легитимность', () => {
           {
             memberId: 'u2',
             displayName: 'Борис',
+            hasAvatar: false,
             support: 3,
             reputation: 2,
             price: 8_000,
@@ -80,6 +82,7 @@ describe('легитимность', () => {
               {
                 memberId: 'u2',
                 displayName: 'Борис',
+                hasAvatar: false,
                 support: 2,
                 reputation: 2,
                 price: 8_000,
@@ -108,6 +111,7 @@ describe('легитимность', () => {
           {
             memberId: 'u2',
             displayName: 'Борис',
+            hasAvatar: false,
             support: 3,
             reputation: 2,
             price: 8_000,
@@ -126,6 +130,7 @@ describe('легитимность', () => {
               {
                 memberId: 'u2',
                 displayName: 'Борис',
+                hasAvatar: false,
                 support: 2,
                 reputation: 2,
                 price: 8_000,
@@ -152,6 +157,7 @@ describe('легитимность', () => {
           {
             memberId: 'u2',
             displayName: 'Борис',
+            hasAvatar: false,
             support: 2,
             reputation: 2,
             price: 8_000,
@@ -171,6 +177,7 @@ describe('легитимность', () => {
               {
                 memberId: 'u2',
                 displayName: 'Борис',
+                hasAvatar: false,
                 support: 2,
                 reputation: 2,
                 price: 8_000,

@@ -35,6 +35,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param description    описание
  * @param authorId       автор
  * @param authorName     имя автора
+ * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
  * @param budget         потолок бюджета в рублях ({@code BR-BUDGET-2})
  * @param stage          стадия предложения
  * @param votesFor       сколько голосов «делаем»
@@ -63,6 +64,7 @@ public record ProposalResponse(
         String description,
         UUID authorId,
         String authorName,
+        boolean authorHasAvatar,
         long budget,
         ProposalStage stage,
         long votesFor,

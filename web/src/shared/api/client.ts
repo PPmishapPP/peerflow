@@ -41,6 +41,11 @@ export async function toApiError(response: Response): Promise<ApiError> {
 export interface ApiClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
+  /**
+   * Частичное изменение. Правка профиля передаёт только изменённые поля —
+   * отсутствующее в теле остаётся прежним (`BR-JOIN-6`).
+   */
+  patch<T>(path: string, body?: unknown): Promise<T>;
   postForm<T>(path: string, form: FormData): Promise<T>;
   delete<T>(path: string): Promise<T>;
   /**
@@ -112,6 +117,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }),
     postForm: <T>(path: string, form: FormData) =>
       json<T>(path, { method: 'POST', body: form }),
+    patch: <T>(path: string, body?: unknown) =>
+      json<T>(path, {
+        method: 'PATCH',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
     delete: <T>(path: string) => json<T>(path, { method: 'DELETE' }),
     blob: async (path: string) => {
       const response = await send(path, { method: 'GET' });

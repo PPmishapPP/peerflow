@@ -21,6 +21,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param id              идентификатор сообщения
  * @param authorId        автор
  * @param authorName      имя автора
+ * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
  * @param body            текст аргумента
  * @param createdAt       когда написано
  * @param up              сколько меток «вверх»
@@ -38,6 +39,7 @@ public record MessageResponse(
         UUID id,
         UUID authorId,
         String authorName,
+        boolean authorHasAvatar,
         String body,
         Instant createdAt,
         long up,

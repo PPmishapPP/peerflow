@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
-import { Alert, Avatar, Button, Chip, EmptyState, ErrorState, Skeleton, TextArea } from '../../shared/ui/components';
+import { Alert, Button, Chip, EmptyState, ErrorState, Skeleton, TextArea } from '../../shared/ui/components';
+import { PersonAvatar } from '../../shared/ui/PersonAvatar';
 import { formatDateTime } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { Message, MessageSort } from '../../shared/api/types';
@@ -165,7 +166,11 @@ function MessageNode({
 
   return (
     <article className="message">
-      <Avatar name={message.authorName} small />
+      <PersonAvatar
+        userId={message.authorId}
+        name={message.authorName}
+        hasAvatar={message.authorHasAvatar}
+      />
       <div className="message-body stack" style={{ gap: 6 }}>
         <div className="message-meta">
           <span>{message.authorName}</span>

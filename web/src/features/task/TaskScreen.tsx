@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
-import { Alert, Avatar, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
+import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
+import { PersonAvatar } from '../../shared/ui/PersonAvatar';
 import { formatDateTime, formatMoney, formatSize } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { ReportComment, ReportEntry, Task } from '../../shared/api/types';
@@ -69,9 +70,18 @@ export function TaskScreen() {
             </span>
           )}
           <span className="spacer" />
-          <span className="small muted">
-            {data.leaderName ? `лидер ${data.leaderName}` : 'лидера нет — ждём кандидата'}
-          </span>
+          {data.leaderName ? (
+            <span className="row small muted">
+              <PersonAvatar
+                userId={data.leaderId}
+                name={data.leaderName}
+                hasAvatar={data.leaderHasAvatar}
+              />
+              <span>лидер {data.leaderName}</span>
+            </span>
+          ) : (
+            <span className="small muted">лидера нет — ждём кандидата</span>
+          )}
         </div>
         <div className="row">
           <Link to={`/proposals/${data.proposalId}`} className="btn btn-ghost">
@@ -185,8 +195,15 @@ function TaskReportSection({ task }: { task: Task }) {
               <li className="row" key={expense.id}>
                 <strong>{formatMoney(expense.amount)}</strong>
                 <span>{expense.note ?? '—'}</span>
-                <span className="small muted">
-                  {expense.memberName} · {formatDateTime(expense.createdAt)}
+                <span className="row small muted">
+                  <PersonAvatar
+                    userId={expense.memberId}
+                    name={expense.memberName}
+                    hasAvatar={expense.memberHasAvatar}
+                  />
+                  <span>
+                    {expense.memberName} · {formatDateTime(expense.createdAt)}
+                  </span>
                 </span>
               </li>
             ))}
@@ -416,7 +433,11 @@ function ReportBlock({
   return (
     <article className="card stack" style={{ boxShadow: 'none' }}>
       <div className="row">
-        <Avatar name={entry.authorName} small />
+        <PersonAvatar
+          userId={entry.authorId}
+          name={entry.authorName}
+          hasAvatar={entry.authorHasAvatar}
+        />
         <strong>{entry.authorName}</strong>
         <span className="small muted">{formatDateTime(entry.createdAt)}</span>
         <span className="spacer" />
@@ -531,6 +552,11 @@ function CommentBlock({
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="row">
+        <PersonAvatar
+          userId={comment.authorId}
+          name={comment.authorName}
+          hasAvatar={comment.authorHasAvatar}
+        />
         <span>{comment.authorName}</span>
         <span className="small muted">{formatDateTime(comment.createdAt)}</span>
       </div>
@@ -570,6 +596,12 @@ function CommentBlock({
       {comment.reply && (
         <div className="replies" style={{ paddingLeft: 16 }}>
           <div className="row">
+            <PersonAvatar
+              userId={comment.reply.authorId}
+              name={comment.reply.authorName}
+              hasAvatar={comment.reply.authorHasAvatar}
+              size="sm"
+            />
             <span>{comment.reply.authorName}</span>
             <span className="badge">лидер</span>
             <span className="small muted">{formatDateTime(comment.reply.createdAt)}</span>

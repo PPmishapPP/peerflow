@@ -81,6 +81,7 @@ const testApplicant = {
   displayName: 'Гость',
   about: null,
   avatarPath: null,
+  hasAvatar: false,
   member: false,
   communityId: 'c1',
 } as const;

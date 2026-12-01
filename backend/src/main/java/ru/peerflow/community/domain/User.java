@@ -136,6 +136,63 @@ public class User extends BaseEntity {
     }
 
     /**
+     * Меняет имя и описание в профиле ({@code BR-JOIN-6}).
+     *
+     * <p>Логин здесь не меняется намеренно: это идентификатор для входа, а не
+     * визитка. Пустое имя запрещено — аккаунт без имени не отличить в списках
+     * и голосованиях. Описание можно стереть, передав {@code null}.
+     *
+     * @param displayName новое отображаемое имя; не пустое
+     * @param about       новый рассказ о себе; {@code null} — стереть
+     * @throws IllegalArgumentException если имя пустое или слишком длинное
+     */
+    public void updateProfile(String displayName, String about) {
+        if (displayName == null || displayName.isBlank()) {
+            throw new IllegalArgumentException("имя не может быть пустым");
+        }
+        String trimmedName = displayName.trim();
+        if (trimmedName.length() > 100) {
+            throw new IllegalArgumentException("имя не длиннее 100 символов");
+        }
+        if (about != null && about.length() > 1000) {
+            throw new IllegalArgumentException("описание не длиннее 1000 символов");
+        }
+        this.displayName = trimmedName;
+        this.about = about;
+    }
+
+    /**
+     * Меняет или убирает своё фото ({@code BR-JOIN-7}).
+     *
+     * <p>Хранится путь внутри хранилища, а не сам файл: база остаётся маленькой,
+     * а замена файла не требует правки схемы. Значение {@code null} означает
+     * «фото нет» — клиент покажет инициалы ({@code BR-WEB-12}).
+     *
+     * @param avatarPath путь к файлу или {@code null}, чтобы убрать фото
+     * @throws IllegalArgumentException если путь длиннее колонки
+     */
+    public void updateAvatarPath(String avatarPath) {
+        if (avatarPath != null && avatarPath.length() > 255) {
+            throw new IllegalArgumentException("путь к фото не длиннее 255 символов");
+        }
+        this.avatarPath = avatarPath;
+    }
+
+    /**
+     * Есть ли у аккаунта фото ({@code BR-WEB-12}).
+     *
+     * <p>Признак нужен там, где человека показывают в списке: без него клиент
+     * запрашивал бы файл у каждого автора и узнавал бы «фото нет» только по
+     * ошибке. Пустая строка сюда попасть не может, но проверяем и её: путь
+     * приходит из старых данных, а не только из {@link #updateAvatarPath}.
+     *
+     * @return {@code true}, если фото сохранено
+     */
+    public boolean hasAvatar() {
+        return avatarPath != null && !avatarPath.isBlank();
+    }
+
+    /**
      * Помечает аккаунт удалённым. Физического удаления нет ({@code BR-PRIV-2}).
      */
     public void markDeleted() {

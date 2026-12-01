@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, Chip, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
+import { PersonAvatar } from '../../shared/ui/PersonAvatar';
 import { formatDateTime, formatDeadline, formatMoney, plural } from '../../shared/format';
 import type { Proposal, ProposalSort, Task, TaskSort } from '../../shared/api/types';
 import { ProposalMarks, voteIsClosed } from './ProposalParts';
@@ -170,6 +171,13 @@ function TaskCard({ task }: { task: Task }) {
         </span>
       </Link>
       <div className="row">
+        {task.leaderName && (
+          <PersonAvatar
+            userId={task.leaderId}
+            name={task.leaderName}
+            hasAvatar={task.leaderHasAvatar}
+          />
+        )}
         <span className="small muted">
           {task.leaderName ? `лидер ${task.leaderName}` : 'ждёт поддержанного кандидата'}
         </span>
@@ -185,8 +193,15 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
     <article className="card stack">
       <Link to={`/proposals/${proposal.id}`} className="card-link stack">
         <span className="card-title">{proposal.title}</span>
-        <span className="muted small">
-          {proposal.authorName} · {formatDateTime(proposal.createdAt)}
+        <span className="row muted small">
+          <PersonAvatar
+            userId={proposal.authorId}
+            name={proposal.authorName}
+            hasAvatar={proposal.authorHasAvatar}
+          />
+          <span>
+            {proposal.authorName} · {formatDateTime(proposal.createdAt)}
+          </span>
         </span>
         <span className="row small">
           <span className="badge">{formatMoney(proposal.budget)} потолок</span>

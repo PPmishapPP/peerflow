@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSession } from '../../shared/session/SessionProvider';
-import { Alert, Avatar, Button, ErrorState, Skeleton } from '../../shared/ui/components';
+import { Alert, Button, ErrorState, Skeleton } from '../../shared/ui/components';
+import { PersonAvatar } from '../../shared/ui/PersonAvatar';
 import { formatMoney, plural } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { LegitimacyBoard, Proposal, Task } from '../../shared/api/types';
@@ -122,7 +123,11 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
       {leader && (
         <div className="stack">
           <div className="row">
-            <Avatar name={leader.displayName} small />
+            <PersonAvatar
+              userId={leader.memberId}
+              name={leader.displayName}
+              hasAvatar={leader.hasAvatar}
+            />
             <strong>{leader.displayName}</strong>
             <span className="badge badge-accent">лидер</span>
             <span className="spacer" />
@@ -161,7 +166,11 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
         {data.candidates.map((candidate) => (
           <li className="card stack" key={candidate.memberId} style={{ boxShadow: 'none' }}>
             <div className="row">
-              <Avatar name={candidate.displayName} small />
+              <PersonAvatar
+                userId={candidate.memberId}
+                name={candidate.displayName}
+                hasAvatar={candidate.hasAvatar}
+              />
               <strong>{candidate.displayName}</strong>
               {candidate.me && <span className="badge">это вы</span>}
               <span className="spacer" />

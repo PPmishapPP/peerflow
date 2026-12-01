@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
 import { initials } from '../format';
 
@@ -116,9 +116,54 @@ export function Alert({
   );
 }
 
-export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
+/**
+ * Лицо человека в карточке (`BR-WEB-12`).
+ *
+ * <p>Фото есть — показываем его; файла нет, он не загрузился или не прочитался
+ * — показываем инициалы. Это не запасной вариант «на всякий случай»: аватар
+ * необязателен, и его отсутствие не должно ломать список или оставлять дырку.
+ *
+ * <p>`src` — уже готовая ссылка (`useAvatarUrl`), а не адрес сервера: файл
+ * закрыт токеном, поэтому `<img src="/api/avatars/…">` не сработает.
+ *
+ * <p>`size` — ступень шкалы: `md` (40 px) для карточек и списков, `sm` (32 px)
+ * для плотных строк, `lg` (72 px) для шапки своего профиля. Фото должно быть
+ * различимым, поэтому размер выбирает место показа, а не самый мелкий вариант.
+ */
+export type AvatarSize = 'sm' | 'md' | 'lg';
+
+const AVATAR_SIZE_CLASS: Record<AvatarSize, string> = {
+  sm: 'avatar-sm',
+  md: '',
+  lg: 'avatar-lg',
+};
+
+export function Avatar({
+  name,
+  size = 'md',
+  src = null,
+  className = '',
+}: {
+  name: string;
+  size?: AvatarSize;
+  src?: string | null;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const classes = ['avatar', AVATAR_SIZE_CLASS[size], className].filter(Boolean).join(' ');
+
+  // Сменилась ссылка — значит, сменилось и фото: прежний отказ больше не про это.
+  useEffect(() => setFailed(false), [src]);
+
+  if (src && !failed) {
+    return (
+      <span className={classes}>
+        <img className="avatar-image" src={src} alt="" onError={() => setFailed(true)} />
+      </span>
+    );
+  }
   return (
-    <span className={`avatar ${small ? 'avatar-sm' : ''}`.trim()} aria-hidden="true">
+    <span className={classes} aria-hidden="true">
       {initials(name) || '?'}
     </span>
   );
