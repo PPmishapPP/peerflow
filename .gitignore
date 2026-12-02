@@ -63,3 +63,7 @@ signing.properties
 
 # --- Слайды (бинарные, в репозиторий не кладём) ---
 /presentation/
+
+# AI for OpenIDE — local agent state (chat transcripts, memory, snapshots; may contain secrets).
+.aiforopenide/
+!.aiforopenide/config.json

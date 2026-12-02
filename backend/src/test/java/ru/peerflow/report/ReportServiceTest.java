@@ -464,9 +464,9 @@ class ReportServiceTest extends PostgresTestBase {
 
         assertThatThrownBy(() -> reportService.comment(members.get(1).getId(), reportId,
                 new CommentRequest("Я тоже отвечу", rootId.toString())))
-                .as("отвечать может только действующий лидер")
+                .as("отвечать может только ведущий отчёта")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("только лидер");
+                .hasMessageContaining("только ведущий");
 
         var withReply = reportService.comment(leader.getId(), reportId,
                 new CommentRequest("Фото в файле отчёта", rootId.toString()));

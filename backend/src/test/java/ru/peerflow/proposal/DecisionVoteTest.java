@@ -27,11 +27,11 @@ import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.proposal.domain.ProposalStage;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalService;
+import ru.peerflow.proposal.service.ProposalSort;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 import ru.peerflow.support.PostgresTestBase;
-import ru.peerflow.task.service.TaskSort;
-import ru.peerflow.task.web.dto.TaskResponse;
+import ru.peerflow.task.repo.TaskRepository;
 
 /**
  * Голосование «делаем / не делаем» ({@code BR-VOTE-2}, {@code BR-VOTE-4},
@@ -79,6 +79,9 @@ class DecisionVoteTest extends PostgresTestBase {
 
     @Autowired
     private ProposalRepository proposalRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -274,13 +277,12 @@ class DecisionVoteTest extends PostgresTestBase {
 
         MOVABLE.advance(Duration.ofHours(49));
 
-        assertThat(proposalService.list(anna.getId(),
-                ru.peerflow.proposal.service.ProposalSort.NEW, TaskSort.PRICE).tasks())
-                .extracting(TaskResponse::proposalId)
-                .contains(proposal.id());
-        assertThat(proposalService.list(anna.getId(),
-                ru.peerflow.proposal.service.ProposalSort.NEW, TaskSort.PRICE).proposals())
+        assertThat(proposalService.list(anna.getId(), ProposalSort.NEW))
+                .as("принятое предложение уходит в раздел задач (BR-RANK-5)")
                 .isEmpty();
+        assertThat(taskRepository.findByProposalId(proposal.id()))
+                .as("и там уже стоит задача (BR-TASK-1)")
+                .isPresent();
     }
 
     @Test

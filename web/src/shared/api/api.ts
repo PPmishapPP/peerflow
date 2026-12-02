@@ -11,11 +11,13 @@ import type {
   MyOverview,
   Profile,
   Proposal,
-  ProposalList,
   ProposalSort,
   Report,
   ReportComment,
   ReportEntry,
+  Subtask,
+  SubtaskReport,
+  SubtaskTree,
   Task,
   TaskSort,
   Thread,
@@ -71,13 +73,43 @@ export interface Api {
    */
   memberOverview(userId: string): Promise<MemberProfile>;
 
-  proposals(sort: ProposalSort, taskSort: TaskSort): Promise<ProposalList>;
+  proposals(sort: ProposalSort): Promise<Proposal[]>;
   proposal(id: string): Promise<Proposal>;
   createProposal(input: { title: string; description: string; budget: number }): Promise<Proposal>;
   voteProposal(id: string, inFavor: boolean): Promise<Proposal>;
   markProposal(id: string, kind: 'UP' | 'DOWN'): Promise<Proposal>;
 
+  /**
+   * Задачи в работе (`BR-RANK-4`, `BR-RANK-5`): свой раздел и своя сортировка.
+   * Прогресс ветки и признаки кнопок уже посчитаны сервером (`BR-SUB-8`).
+   */
+  tasks(sort: TaskSort): Promise<Task[]>;
   task(id: string): Promise<Task>;
+
+  /** Дерево подзадач плоским списком с глубиной (`BR-SUB-8`). */
+  subtasks(taskId: string): Promise<SubtaskTree>;
+  subtask(taskId: string, subtaskId: string): Promise<Subtask>;
+  /**
+   * Создаёт подзадачу (`BR-SUB-1`).
+   *
+   * <p>`executorId`, равный `null`, — «исполняет лидер задачи»
+   * (`BR-SUB-3`), а не «исполнителя нет».
+   */
+  createSubtask(
+    taskId: string,
+    input: { parentId?: string | null; title: string; description: string; executorId?: string | null },
+  ): Promise<Subtask>;
+  /** Назначает или снимает исполнителя (`BR-SUB-2`); `null` — снять. */
+  assignSubtaskExecutor(taskId: string, subtaskId: string, executorId: string | null): Promise<Subtask>;
+  /** Исполнитель заявляет готовность (`BR-SUB-5`). */
+  claimSubtask(taskId: string, subtaskId: string): Promise<Subtask>;
+  /** Лидер подтверждает закрытие (`BR-SUB-5`). */
+  closeSubtask(taskId: string, subtaskId: string): Promise<Subtask>;
+  /** Лидер возвращает подзадачу в работу (`BR-SUB-5`). */
+  reopenSubtask(taskId: string, subtaskId: string): Promise<Subtask>;
+  /** Отчёты подзадачи (`BR-SUB-4`): бюджета в них нет (`BR-SUB-6`). */
+  subtaskReport(taskId: string, subtaskId: string): Promise<SubtaskReport>;
+  publishSubtaskReport(taskId: string, subtaskId: string, form: FormData): Promise<unknown>;
 
   thread(proposalId: string, sort: MessageSort): Promise<Thread>;
   postMessage(proposalId: string, body: string, parentId?: string | null): Promise<unknown>;
@@ -153,10 +185,9 @@ export function createApi(client: ApiClient): Api {
     memberOverview: (userId) =>
       client.get<MemberProfile>(`/api/members/${userId}/overview`),
 
-    // Две сортировки в одном запросе: у разделов свои шкалы, и сервер должен
-    // посчитать оба списка в один момент времени (`BR-RANK-4`, `BR-WEB-8`).
-    proposals: (sort, taskSort) =>
-      client.get<ProposalList>(`/api/proposals?sort=${sort}&taskSort=${taskSort}`),
+    // Два раздела — два адреса и две сортировки (`BR-RANK-5`, `BR-WEB-8`):
+    // сервер считает каждый список отдельно, и клиент не смешивает их.
+    proposals: (sort) => client.get<Proposal[]>(`/api/proposals?sort=${sort}`),
     proposal: (id) => client.get<Proposal>(`/api/proposals/${id}`),
     createProposal: (input) => client.post<Proposal>('/api/proposals', input),
     voteProposal: (id, inFavor) =>
@@ -164,7 +195,28 @@ export function createApi(client: ApiClient): Api {
     markProposal: (id, kind) =>
       client.post<Proposal>(`/api/proposals/${id}/marks`, { kind }),
 
+    tasks: (sort) => client.get<Task[]>(`/api/tasks?sort=${sort}`),
     task: (id) => client.get<Task>(`/api/tasks/${id}`),
+
+    // Подзадачи живут по адресу задачи: отдельного «подзадачи без задачи» нет
+    // (`BR-SUB-1`). Порядок и глубина приходят с сервера (`BR-SUB-8`).
+    subtasks: (taskId) => client.get<SubtaskTree>(`/api/tasks/${taskId}/subtasks`),
+    subtask: (taskId, subtaskId) =>
+      client.get<Subtask>(`/api/tasks/${taskId}/subtasks/${subtaskId}`),
+    createSubtask: (taskId, input) =>
+      client.post<Subtask>(`/api/tasks/${taskId}/subtasks`, input),
+    assignSubtaskExecutor: (taskId, subtaskId, executorId) =>
+      client.put<Subtask>(`/api/tasks/${taskId}/subtasks/${subtaskId}/executor`, { executorId }),
+    claimSubtask: (taskId, subtaskId) =>
+      client.post<Subtask>(`/api/tasks/${taskId}/subtasks/${subtaskId}/claim`),
+    closeSubtask: (taskId, subtaskId) =>
+      client.post<Subtask>(`/api/tasks/${taskId}/subtasks/${subtaskId}/close`),
+    reopenSubtask: (taskId, subtaskId) =>
+      client.post<Subtask>(`/api/tasks/${taskId}/subtasks/${subtaskId}/reopen`),
+    subtaskReport: (taskId, subtaskId) =>
+      client.get<SubtaskReport>(`/api/tasks/${taskId}/subtasks/${subtaskId}/report`),
+    publishSubtaskReport: (taskId, subtaskId, form) =>
+      client.postForm(`/api/tasks/${taskId}/subtasks/${subtaskId}/reports`, form),
 
     thread: (proposalId, sort) =>
       client.get<Thread>(`/api/proposals/${proposalId}/messages?sort=${sort}`),

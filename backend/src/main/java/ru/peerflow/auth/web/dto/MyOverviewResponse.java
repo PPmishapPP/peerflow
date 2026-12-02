@@ -5,6 +5,7 @@ import java.util.List;
 import ru.peerflow.legitimacy.web.dto.DelegationResponse;
 import ru.peerflow.legitimacy.web.dto.MyLeaderTaskResponse;
 import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
+import ru.peerflow.subtask.web.dto.MyExecutingSubtaskResponse;
 
 /**
  * Всё, что показывает страница профиля, одним ответом ({@code BR-WEB-11}).
@@ -24,7 +25,9 @@ import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
  *   <li>{@code openVotes} — предложения, где я уже голосовал и решение ещё не
  *       принято ({@code BR-VOTE-14}, {@code BR-VOTE-15});</li>
  *   <li>{@code leaderTasks} — задачи, где мандат лидера сейчас мой
- *       ({@code BR-LEADER-12}), с легитимностью и бюджетом.</li>
+ *       ({@code BR-LEADER-12}), с легитимностью и бюджетом;</li>
+ *   <li>{@code executingSubtasks} — подзадачи, где я исполнитель
+ *       ({@code BR-SUB-11}), с задачей и стадией.</li>
  * </ul>
  *
  * <p>Человек, которого ещё не приняли в сообщество, получает свой профиль и
@@ -36,12 +39,14 @@ import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
  * @param delegations передачи доверия; пустой список, если членства нет
  * @param openVotes   свои голоса по нерешённым предложениям; возможно пусто
  * @param leaderTasks задачи под моим мандатом лидера; возможно пусто
+ * @param executingSubtasks подзадачи, где я исполнитель; возможно пусто
  */
 public record MyOverviewResponse(
         ProfileResponse profile,
         long reputation,
         List<DelegationResponse> delegations,
         List<MyOpenVoteResponse> openVotes,
-        List<MyLeaderTaskResponse> leaderTasks
+        List<MyLeaderTaskResponse> leaderTasks,
+        List<MyExecutingSubtaskResponse> executingSubtasks
 ) {
 }

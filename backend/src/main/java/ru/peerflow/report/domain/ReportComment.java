@@ -101,7 +101,9 @@ public class ReportComment extends BaseEntity {
      * @param author  автор комментария
      * @param parent  комментарий, на который отвечают; {@code null} — верхний уровень
      * @param body    текст; не пустой
-     * @param isLeader является ли автор действующим лидером задачи
+     * @param isLead  является ли автор ведущим отчёта: под задачей — её
+     *                действующий лидер, под подзадачей — исполнитель или
+     *                действующий лидер задачи ({@code BR-DISC-8})
      * @param now     момент написания
      * @return новый комментарий
      * @throws IllegalArgumentException если текст пуст или ответ глубже одного уровня
@@ -109,7 +111,7 @@ public class ReportComment extends BaseEntity {
      *                                  отвечает не лидер
      */
     public static ReportComment create(Report report, User author, ReportComment parent,
-                                       String body, boolean isLeader, Instant now) {
+                                       String body, boolean isLead, Instant now) {
         Objects.requireNonNull(report, "отчёт обязателен");
         Objects.requireNonNull(author, "автор обязателен");
         Objects.requireNonNull(now, "момент написания обязателен");
@@ -117,14 +119,14 @@ public class ReportComment extends BaseEntity {
             throw new IllegalArgumentException("комментарий не может быть пустым");
         }
         if (!author.isActiveMember()
-                || !Objects.equals(author.getCommunity(), report.getTask().getCommunity())) {
+                || !Objects.equals(author.getCommunity(), report.ownerTask().getCommunity())) {
             throw new IllegalStateException(
                     "комментировать может только член сообщества задачи");
         }
         if (parent != null) {
-            if (!isLeader) {
+            if (!isLead) {
                 throw new IllegalStateException(
-                        "отвечать на комментарий может только лидер задачи");
+                        "отвечать на комментарий может только ведущий отчёта");
             }
             if (parent.getParent() != null) {
                 throw new IllegalArgumentException(
@@ -149,7 +151,7 @@ public class ReportComment extends BaseEntity {
         Objects.requireNonNull(mark, "вид метки обязателен");
         if (!member.isActiveMember()
                 || !Objects.equals(member.getCommunity(),
-                        report.getTask().getCommunity())) {
+                        report.ownerTask().getCommunity())) {
             throw new IllegalStateException("оценивать может только член сообщества");
         }
         if (Objects.equals(member, author)) {

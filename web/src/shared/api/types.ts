@@ -18,6 +18,23 @@ export type ProposalStage = 'DISCUSSION' | 'ACCEPTED' | 'REJECTED';
 /** Стадия задачи: в работе или закрыта (`BR-TASK-5`). */
 export type TaskStage = 'IN_WORK' | 'CLOSED';
 
+/**
+ * Стадия подзадачи (`BR-SUB-5`).
+ *
+ * <p>«На проверке» — отдельная стадия, а не флаг: без неё заявление исполнителя
+ * и подтверждение лидера были бы одним действием, и правило «лидер закрывает
+ * только заявленную подзадачу» нечем было бы проверить.
+ */
+export type SubtaskStage = 'IN_WORK' | 'ON_REVIEW' | 'CLOSED';
+
+/**
+ * Кем был автор отчёта в момент публикации (`BR-SUB-4`).
+ *
+ * <p>Снимок, а не текущий мандат: к моменту чтения лидер мог смениться, а
+ * отчёт остаётся отчётом того, кто его написал.
+ */
+export type ReportAuthorRole = 'LEADER' | 'EXECUTOR';
+
 export type ProposalSort = 'relevant' | 'budget' | 'new';
 
 /** Сортировка задач: по цене действующего лидера или по новизне (`BR-RANK-4`). */
@@ -120,12 +137,90 @@ export interface Task {
   closureOpen: boolean;
   /** Действующий лидер смотрит на задачу — кнопки отчёта и закрытия. */
   leader: boolean;
+  /** Сколько подзадач открыто — число считает сервер (`BR-SUB-8`). */
+  openSubtasks: number;
+  /** Сколько подзадач закрыто — число считает сервер (`BR-SUB-8`). */
+  closedSubtasks: number;
+  /** Может ли текущий человек создать подзадачу (`BR-SUB-1`). */
+  canDecompose: boolean;
 }
 
-/** Главный список двумя разделами (`BR-RANK-5`, `BR-WEB-8`). */
-export interface ProposalList {
-  tasks: Task[];
-  proposals: Proposal[];
+/**
+ * Подзадача в дереве задачи (`BR-SUB-1` – `BR-SUB-9`).
+ *
+ * <p>`depth` задаёт отступ: дерево приходит плоским списком в порядке обхода, и
+ * клиент только рисует присланное (`BR-SUB-8`). Вложенных `children` нет —
+ * иначе клиент собирал бы дерево сам, а порядок и вложенность разъехались бы с
+ * серверными.
+ *
+ * <p>`executorId` — конкретный человек: сервер уже сложил «пусто значит лидер»
+ * (`BR-SUB-3`). `executorAssigned` отличает исполняющего лидера от явно
+ * назначенного исполнителя, который оказался тем же лидером.
+ */
+export interface Subtask {
+  id: string;
+  taskId: string;
+  parentId: string | null;
+  /** Глубина в дереве; `0` — верхний уровень. */
+  depth: number;
+  title: string;
+  description: string;
+  stage: SubtaskStage;
+  /** Подпись стадии с сервера (`BR-WEB-5`). */
+  stageLabel: string;
+  executorId: string | null;
+  executorName: string | null;
+  executorHasAvatar: boolean;
+  executorAssigned: boolean;
+  leaderId: string | null;
+  leaderName: string | null;
+  leaderHasAvatar: boolean;
+  createdAt: string;
+  claimedAt: string | null;
+  closedAt: string | null;
+  canReport: boolean;
+  canClaim: boolean;
+  canConfirm: boolean;
+  canReturn: boolean;
+  canAssignExecutor: boolean;
+  canDecompose: boolean;
+  /** Ветка заморожена: задача закрыта (`BR-SUB-9`). */
+  frozen: boolean;
+}
+
+/** Дерево подзадач задачи плоским списком (`BR-SUB-8`). */
+export interface SubtaskTree {
+  taskId: string;
+  subtasks: Subtask[];
+  canDecompose: boolean;
+}
+
+/**
+ * Отчёты подзадачи (`BR-SUB-4`).
+ *
+ * <p>Бюджета и трат здесь нет: у подзадачи их не бывает (`BR-SUB-6`). Бюджет
+ * задачи клиент берёт из отчётов задачи — `taskId` для этого и приходит.
+ */
+export interface SubtaskReport {
+  subtaskId: string;
+  taskId: string;
+  reports: ReportEntry[];
+  canReport: boolean;
+  /** Ветка заморожена: задача закрыта, отчёты и комментарии только читаются (`BR-SUB-9`). */
+  frozen: boolean;
+}
+
+/**
+ * Подзадача, которую человек исполняет, — строка профиля (`BR-SUB-11`).
+ *
+ * <p>`stage` — подпись стадии с сервера (`BR-WEB-5`).
+ */
+export interface MyExecutingSubtask {
+  subtaskId: string;
+  taskId: string;
+  taskTitle: string;
+  title: string;
+  stage: string;
 }
 
 export interface Message {
@@ -264,6 +359,8 @@ export interface MyOverview {
   delegations: Delegation[];
   openVotes: MyOpenVote[];
   leaderTasks: MyLeaderTask[];
+  /** Подзадачи, где человек исполнитель (`BR-SUB-11`). */
+  executingSubtasks: MyExecutingSubtask[];
 }
 
 /**
@@ -383,6 +480,8 @@ export interface ReportEntry {
   authorHasAvatar: boolean;
   body: string;
   createdAt: string;
+  /** Кем был автор в момент публикации (`BR-SUB-4`); снимок, а не мандат. */
+  authorRole: ReportAuthorRole;
   up: number;
   down: number;
   myMark: RelevanceMark | null;

@@ -16,6 +16,8 @@ import ru.peerflow.legitimacy.web.dto.DelegationResponse;
 import ru.peerflow.legitimacy.web.dto.MyLeaderTaskResponse;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
+import ru.peerflow.subtask.service.SubtaskService;
+import ru.peerflow.subtask.web.dto.MyExecutingSubtaskResponse;
 import ru.peerflow.task.service.TaskService;
 
 /**
@@ -49,10 +51,11 @@ public class ProfileOverviewService {
     private final LegitimacyService legitimacyService;
     private final TaskService taskService;
     private final ProposalService proposalService;
+    private final SubtaskService subtaskService;
 
     /**
-     * Профиль, репутация, передачи доверия, свои открытые голоса и свои задачи
-     * под мандатом лидера.
+     * Профиль, репутация, передачи доверия, свои открытые голоса, свои задачи
+     * под мандатом лидера и подзадачи, где я исполнитель.
      *
      * @param userId аккаунт из токена
      * @return сводка профиля
@@ -62,7 +65,8 @@ public class ProfileOverviewService {
     public MyOverviewResponse overview(UUID userId) {
         ProfileResponse profile = authService.currentUser(userId);
         if (!profile.member()) {
-            return new MyOverviewResponse(profile, 0L, List.of(), List.of(), List.of());
+            return new MyOverviewResponse(
+                    profile, 0L, List.of(), List.of(), List.of(), List.of());
         }
 
         // Репутация и передачи приходят вместе (BR-LEGIT-2, BR-REP-2): это один
@@ -70,12 +74,17 @@ public class ProfileOverviewService {
         MyLegitimacyResponse legitimacy = legitimacyService.myLegitimacy(userId);
         List<MyLeaderTaskResponse> leaderTasks = taskService.myLeaderTasks(userId);
         List<MyOpenVoteResponse> openVotes = proposalService.myOpenVotes(userId);
+        // BR-SUB-11: подзадачи исполнителя — отдельный блок того же экрана,
+        // поэтому он приходит тем же ответом, а не своим запросом.
+        List<MyExecutingSubtaskResponse> executingSubtasks =
+                subtaskService.myExecutingSubtasks(userId);
 
         return new MyOverviewResponse(
                 profile,
                 legitimacy.reputation(),
                 legitimacy.delegations(),
                 openVotes,
-                leaderTasks);
+                leaderTasks,
+                executingSubtasks);
     }
 }

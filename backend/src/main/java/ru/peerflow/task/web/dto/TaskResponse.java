@@ -7,7 +7,7 @@ import ru.peerflow.task.domain.TaskStage;
 
 /**
  * Задача в том виде, в каком её видит клиент ({@code BR-TASK-2},
- * {@code BR-TASK-3}, {@code BR-RANK-4}).
+ * {@code BR-TASK-3}, {@code BR-RANK-4}, {@code BR-SUB-8}).
  *
  * <p>Карточка задачи и строка списка — одна форма: и там, и там нужны тема,
  * потолок, цена действующего лидера и стадия. Отдельная «короткая» форма
@@ -15,13 +15,16 @@ import ru.peerflow.task.domain.TaskStage;
  *
  * <p>Отчёты, комментарии, легитимность и состояние закрытия приходят своими
  * запросами. Собирать их здесь значило бы тянуть файлы и голоса на каждую
- * строку списка — тот самый N+1, от которого уходим.
+ * строку списка — тот самый N+1, от которого уходим. Прогресс ветки —
+ * исключение: это два числа, и они считаются одним агрегатным запросом на
+ * весь список ({@code design.md}, решение 9).
  *
  * <p>Что считает сервер, а что клиент: {@code leader} — это ответ на вопрос
  * «я ли лидер этой задачи», и клиент по нему показывает кнопки отчёта и
- * закрытия. Выводить его из {@code leaderId} на клиенте нельзя: там нет
- * идентификатора текущего человека, и правило «кто вправе» разъехалось бы
- * между экранами ({@code BR-WEB-5}).
+ * закрытия. {@code canDecompose} — тот же вопрос про подзадачи.
+ * Выводить их из {@code leaderId} на клиенте нельзя: там нет идентификатора
+ * текущего человека, и правило «кто вправе» разъехалось бы между экранами
+ * ({@code BR-WEB-5}).
  *
  * @param id          задача
  * @param proposalId  предложение, из которого она создана ({@code BR-TASK-2})
@@ -41,6 +44,10 @@ import ru.peerflow.task.domain.TaskStage;
  *                    ({@code BR-LIFE-8})
  * @param leader      является ли текущий человек действующим лидером —
  *                    по этому признаку клиент показывает кнопки
+ * @param openSubtasks сколько подзадач открыто ({@code BR-SUB-8})
+ * @param closedSubtasks сколько подзадач закрыто ({@code BR-SUB-8})
+ * @param canDecompose может ли текущий человек создать подзадачу
+ *                    ({@code BR-SUB-1})
  */
 public record TaskResponse(
         UUID id,
@@ -56,6 +63,9 @@ public record TaskResponse(
         Instant createdAt,
         Instant decidedAt,
         boolean closureOpen,
-        boolean leader
+        boolean leader,
+        long openSubtasks,
+        long closedSubtasks,
+        boolean canDecompose
 ) {
 }

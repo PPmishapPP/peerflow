@@ -9,6 +9,7 @@ import {
   makeReport,
   makeReportComment,
   makeReportEntry,
+  makeSubtaskTree,
   makeTask,
 } from '../../test/fakes';
 import { TaskScreen } from './TaskScreen';
@@ -40,6 +41,10 @@ function renderTask({
       report: vi.fn().mockResolvedValue(makeReport({ taskId: 't1', ...report })),
       taskLegitimacy: vi.fn().mockResolvedValue(board),
       closure: vi.fn().mockResolvedValue(makeClosure({ taskId: 't1', ...closure })),
+      // Дерево подзадач — часть страницы задачи (`BR-TASK-3`): без него экран
+      // показывал бы ошибку второго блока и тест проверял бы не то.
+      subtasks: vi.fn().mockResolvedValue(makeSubtaskTree({ taskId: 't1' })),
+      members: vi.fn().mockResolvedValue([]),
       ...api,
     },
   });

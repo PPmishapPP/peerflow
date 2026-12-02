@@ -69,8 +69,8 @@ export function ProposalDetailScreen() {
   return (
     <div className="screen">
       <header className="screen-header">
-        <Link to="/" className="small">
-          ← К списку
+        <Link to="/proposals" className="small">
+          ← К предложениям
         </Link>
       </header>
 

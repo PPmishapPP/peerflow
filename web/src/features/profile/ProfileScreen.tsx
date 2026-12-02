@@ -364,6 +364,35 @@ export function ProfileScreen() {
       )}
 
       {data && (
+        <section className="card stack" aria-labelledby="executing-subtasks-title">
+          <h2 id="executing-subtasks-title">Подзадачи, где я исполнитель</h2>
+
+          {data.executingSubtasks.length === 0 ? (
+            <p className="muted">Сейчас вы не исполняете ни одной подзадачи.</p>
+          ) : (
+            <ul className="list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              {data.executingSubtasks.map((subtask) => (
+                <li className="stack" key={subtask.subtaskId}>
+                  <div className="row">
+                    {/* Адрес ведёт в саму подзадачу: оттуда — в задачу и её бюджет
+                        (`BR-SUB-6`, `BR-SUB-11`). */}
+                    <Link to={`/tasks/${subtask.taskId}/subtasks/${subtask.subtaskId}`}>
+                      {subtask.title}
+                    </Link>
+                    <span className="spacer" />
+                    <span className="badge">{subtask.stage}</span>
+                  </div>
+                  <span className="small muted">
+                    задача: <Link to={`/tasks/${subtask.taskId}`}>{subtask.taskTitle}</Link>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {data && (
         <section className="card stack" aria-labelledby="leader-tasks-title">
           <h2 id="leader-tasks-title">Задачи, где я лидер</h2>
 

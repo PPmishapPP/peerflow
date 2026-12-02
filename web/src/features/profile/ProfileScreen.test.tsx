@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
 import {
   makeDelegation,
+  makeMyExecutingSubtask,
   makeMyLeaderTask,
   makeMyOpenVote,
   makeMyOverview,
@@ -302,7 +303,7 @@ describe('профиль', () => {
     renderScreen(<ProfileScreen />, {
       api: {
         myOverview: vi.fn().mockResolvedValue(
-          makeMyOverview({ openVotes: [], leaderTasks: [] }),
+          makeMyOverview({ openVotes: [], leaderTasks: [], executingSubtasks: [] }),
         ),
       },
     });
@@ -313,6 +314,44 @@ describe('профиль', () => {
     expect(
       screen.getByText('Сейчас у вас нет действующего мандата лидера.'),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText('Сейчас вы не исполняете ни одной подзадачи.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('подзадачи, где человек исполнитель, ведут в подзадачу и задачу (BR-SUB-11)', async () => {
+    renderScreen(<ProfileScreen />, {
+      api: {
+        myOverview: vi.fn().mockResolvedValue(
+          makeMyOverview({
+            executingSubtasks: [
+              makeMyExecutingSubtask({ subtaskId: 's1', taskId: 't1', stage: 'На проверке' }),
+              makeMyExecutingSubtask({
+                subtaskId: 's2',
+                taskId: 't2',
+                title: 'Помочь с репетицией',
+                taskTitle: 'Вторая задача',
+                stage: 'В работе',
+              }),
+            ],
+          }),
+        ),
+      },
+    });
+
+    // `stage` — подпись сервера, а не вычисленная дата (`BR-WEB-5`).
+    expect(
+      await screen.findByRole('heading', { name: 'Подзадачи, где я исполнитель' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Купить петли' })).toHaveAttribute(
+      'href',
+      '/tasks/t1/subtasks/s1',
+    );
+    expect(screen.getByRole('link', { name: 'Вторая задача' })).toHaveAttribute(
+      'href',
+      '/tasks/t2',
+    );
+    expect(screen.getByText('На проверке')).toBeInTheDocument();
   });
 });

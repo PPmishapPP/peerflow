@@ -46,6 +46,12 @@ export interface ApiClient {
    * отсутствующее в теле остаётся прежним (`BR-JOIN-6`).
    */
   patch<T>(path: string, body?: unknown): Promise<T>;
+  /**
+   * Полная замена части ресурса. Используется назначением исполнителя
+   * подзадачи: `PUT …/executor` присылает всё, что нужно знать этому адресу
+   * (`BR-SUB-2`), а не «измени поле».
+   */
+  put<T>(path: string, body?: unknown): Promise<T>;
   postForm<T>(path: string, form: FormData): Promise<T>;
   delete<T>(path: string): Promise<T>;
   /**
@@ -120,6 +126,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     patch: <T>(path: string, body?: unknown) =>
       json<T>(path, {
         method: 'PATCH',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    put: <T>(path: string, body?: unknown) =>
+      json<T>(path, {
+        method: 'PUT',
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     delete: <T>(path: string) => json<T>(path, { method: 'DELETE' }),

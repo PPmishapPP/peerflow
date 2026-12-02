@@ -299,14 +299,14 @@ class TaskControllerTest extends PostgresTestBase {
      */
     private List<String> taskIdsInList() throws Exception {
         MockHttpServletResponse response = mockMvc.perform(
-                        get("/api/proposals")
+                        get("/api/tasks")
                                 .header("Authorization", bearer(members.get(0))))
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse();
         JsonNode list = objectMapper.readTree(response.getContentAsByteArray());
         List<String> ids = new ArrayList<>();
-        list.path("tasks").forEach(node -> ids.add(node.path("id").asText()));
+        list.forEach(node -> ids.add(node.path("id").asText()));
         return ids;
     }
 

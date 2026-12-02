@@ -13,6 +13,8 @@ import { ProposalDetailScreen } from '../features/proposal/ProposalDetailScreen'
 import { MembersScreen } from '../features/members/MembersScreen';
 import { MemberProfileScreen } from '../features/members/MemberProfileScreen';
 import { TaskScreen } from '../features/task/TaskScreen';
+import { TaskListScreen } from '../features/task/TaskListScreen';
+import { SubtaskScreen } from '../features/subtask/SubtaskScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
 import { Skeleton } from '../shared/ui/components';
 
@@ -88,17 +90,22 @@ export function Root() {
   return (
     <AppShell>
       <Routes>
-        <Route path="/" element={<ProposalListScreen />} />
+        {/* Два раздела — два адреса (`BR-RANK-5`, `BR-WEB-8`). `/` ведёт в
+            «Задачи»: раздел «Задачи» первый в навигации. */}
+        <Route path="/" element={<Navigate to="/tasks" replace />} />
+        <Route path="/tasks" element={<TaskListScreen />} />
+        <Route path="/tasks/:taskId" element={<TaskScreen />} />
+        <Route path="/tasks/:taskId/subtasks/:subtaskId" element={<SubtaskScreen />} />
+        <Route path="/proposals" element={<ProposalListScreen />} />
         <Route path="/proposals/new" element={<NewProposalScreen />} />
         <Route path="/proposals/:proposalId" element={<ProposalDetailScreen />} />
-        <Route path="/tasks/:taskId" element={<TaskScreen />} />
         <Route path="/members" element={<MembersScreen />} />
         <Route path="/members/:userId" element={<MemberProfileScreen />} />
         <Route path="/join-requests" element={<JoinRequestsScreen />} />
         <Route path="/profile" element={<ProfileScreen />} />
-        <Route path="/login" element={<Navigate to="/" replace />} />
-        <Route path="/register" element={<Navigate to="/" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="/login" element={<Navigate to="/tasks" replace />} />
+        <Route path="/register" element={<Navigate to="/tasks" replace />} />
+        <Route path="*" element={<Navigate to="/tasks" replace />} />
       </Routes>
     </AppShell>
   );

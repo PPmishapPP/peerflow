@@ -5,10 +5,11 @@ import java.util.List;
 import java.util.UUID;
 
 import ru.peerflow.relevance.domain.RelevanceMark;
+import ru.peerflow.report.domain.ReportAuthorRole;
 
 /**
- * Отчёт лидера глазами клиента ({@code BR-LIFE-7}, {@code BR-REPORT-1},
- * {@code BR-REPORT-2}).
+ * Отчёт лидера или исполнителя глазами клиента ({@code BR-LIFE-7},
+ * {@code BR-SUB-4}, {@code BR-REPORT-1}, {@code BR-REPORT-2}).
  *
  * <p>Отчёт, его файлы и его комментарии приходят вместе: страница задачи
  * показывает их одним блоком, и отдельные запросы дали бы файлы от одного
@@ -19,13 +20,19 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * {@code canMark} отвечает только на вопрос «можно ли нажать», а не на «куда
  * встанет отчёт».
  *
+ * <p>{@code authorRole} — кем автор был в момент публикации
+ * ({@code BR-SUB-4}). Клиент по нему отличает отчёт исполнителя от отчёта
+ * лидера и не выводит это из текущего мандата: к моменту чтения мандат мог
+ * смениться.
+ *
  * @param id         отчёт
- * @param authorId   кто опубликовал — действующий лидер на момент отчёта
+ * @param authorId   кто опубликовал
  * @param authorName имя автора
  * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
  * @param body       текст; пустая строка, если отчёт состоит из файлов
  * @param createdAt  когда опубликован — по этому полю задан порядок
  *                   ({@code BR-REPORT-1})
+ * @param authorRole кем был автор в момент публикации ({@code BR-SUB-4})
  * @param up         сколько меток «вверх»
  * @param down       сколько меток «вниз»
  * @param myMark     метка текущего пользователя; {@code null} — не оценивал
@@ -41,6 +48,7 @@ public record ReportEntry(
         boolean authorHasAvatar,
         String body,
         Instant createdAt,
+        ReportAuthorRole authorRole,
         long up,
         long down,
         RelevanceMark myMark,

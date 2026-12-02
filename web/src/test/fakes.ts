@@ -9,16 +9,19 @@ import type {
   MemberSummary,
   MemberVote,
   Message,
+  MyExecutingSubtask,
   MyLeaderTask,
   MyOpenVote,
   MyOverview,
   Profile,
   Proposal,
   ProposalEvent,
-  ProposalList,
   Report,
   ReportComment,
   ReportEntry,
+  Subtask,
+  SubtaskReport,
+  SubtaskTree,
   Task,
   Thread,
 } from '../shared/api/types';
@@ -91,6 +94,7 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
   };
 }
 
+/** Задача списка: числа подзадач и признаки кнопок считает сервер (`BR-SUB-8`). */
 export function makeTask(overrides: Partial<Task> = {}): Task {
   return {
     id: 't1',
@@ -107,12 +111,70 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     decidedAt: null,
     closureOpen: false,
     leader: false,
+    openSubtasks: 0,
+    closedSubtasks: 0,
+    canDecompose: false,
     ...overrides,
   };
 }
 
-export function makeList(overrides: Partial<ProposalList> = {}): ProposalList {
-  return { tasks: [], proposals: [], ...overrides };
+export function makeSubtask(overrides: Partial<Subtask> = {}): Subtask {
+  return {
+    id: 's1',
+    taskId: 't1',
+    parentId: null,
+    depth: 0,
+    title: 'Купить петли',
+    description: 'Двадцать штук',
+    stage: 'IN_WORK',
+    stageLabel: 'В работе',
+    executorId: 'u2',
+    executorName: 'Борис',
+    executorHasAvatar: false,
+    executorAssigned: false,
+    leaderId: 'u2',
+    leaderName: 'Борис',
+    leaderHasAvatar: false,
+    createdAt: '2026-11-04T10:00:00Z',
+    claimedAt: null,
+    closedAt: null,
+    canReport: false,
+    canClaim: false,
+    canConfirm: false,
+    canReturn: false,
+    canAssignExecutor: false,
+    canDecompose: false,
+    frozen: false,
+    ...overrides,
+  };
+}
+
+export function makeSubtaskTree(overrides: Partial<SubtaskTree> = {}): SubtaskTree {
+  return { taskId: 't1', subtasks: [], canDecompose: false, ...overrides };
+}
+
+export function makeSubtaskReport(overrides: Partial<SubtaskReport> = {}): SubtaskReport {
+  return {
+    subtaskId: 's1',
+    taskId: 't1',
+    reports: [],
+    canReport: false,
+    frozen: false,
+    ...overrides,
+  };
+}
+
+export function makeMyExecutingSubtask(
+  overrides: Partial<MyExecutingSubtask> = {},
+): MyExecutingSubtask {
+  return {
+    subtaskId: 's1',
+    taskId: 't1',
+    taskTitle: 'Аренда помещения для лекции',
+    title: 'Купить петли',
+    stage: 'В работе',
+    ...overrides,
+  };
 }
 
 export function makeJoinRequest(overrides: Partial<JoinRequest> = {}): JoinRequest {
@@ -197,6 +259,7 @@ export function makeReportEntry(overrides: Partial<ReportEntry> = {}): ReportEnt
     authorHasAvatar: false,
     body: 'Зал забронирован',
     createdAt: '2026-11-04T10:00:00Z',
+    authorRole: 'LEADER',
     up: 2,
     down: 0,
     myMark: null,
@@ -302,6 +365,7 @@ export function makeMyOverview(overrides: Partial<MyOverview> = {}): MyOverview 
     delegations: [],
     openVotes: [],
     leaderTasks: [],
+    executingSubtasks: [],
     ...overrides,
   };
 }

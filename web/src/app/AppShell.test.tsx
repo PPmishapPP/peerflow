@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../test/render';
-import { makeList } from '../test/fakes';
+import { makeTask } from '../test/fakes';
 import { Root } from './App';
 
 /**
@@ -14,17 +14,18 @@ describe('адаптивная оболочка', () => {
   it('одни и те же пункты есть в обоих вариантах навигации', async () => {
     renderScreen(<Root />, {
       api: {
-        proposals: vi.fn().mockResolvedValue(makeList()),
+        tasks: vi.fn().mockResolvedValue([]),
         pendingJoinRequests: vi.fn().mockResolvedValue([]),
       },
     });
 
-    await screen.findByRole('heading', { name: /Предложения/ });
+    await screen.findByRole('heading', { name: 'Задачи' });
 
     const navs = screen.getAllByRole('navigation', { name: 'Разделы сообщества' });
     expect(navs).toHaveLength(2);
 
     for (const nav of navs) {
+      expect(within(nav).getByRole('link', { name: /Задачи/ })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: /Предложения/ })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: /Заявки/ })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: /Члены/ })).toBeInTheDocument();
@@ -35,7 +36,7 @@ describe('адаптивная оболочка', () => {
   it('пункт «Члены» ведёт в раздел состава сообщества (BR-WEB-13)', async () => {
     renderScreen(<Root />, {
       api: {
-        proposals: vi.fn().mockResolvedValue(makeList()),
+        tasks: vi.fn().mockResolvedValue([]),
         pendingJoinRequests: vi.fn().mockResolvedValue([]),
         members: vi.fn().mockResolvedValue([]),
       },
@@ -56,25 +57,25 @@ describe('адаптивная оболочка', () => {
   it('текущий раздел помечен `aria-current`', async () => {
     renderScreen(<Root />, {
       api: {
-        proposals: vi.fn().mockResolvedValue(makeList()),
+        tasks: vi.fn().mockResolvedValue([makeTask()]),
         pendingJoinRequests: vi.fn().mockResolvedValue([]),
       },
     });
 
-    await screen.findByRole('heading', { name: /Предложения/ });
-    const link = screen.getAllByRole('link', { name: /Предложения/ })[0]!;
+    await screen.findByRole('heading', { name: 'Задачи' });
+    const link = screen.getAllByRole('link', { name: /Задачи/ })[0]!;
     expect(link).toHaveAttribute('aria-current', 'page');
   });
 
   it('счётчик заявок подписан числом, а не только точкой', async () => {
     renderScreen(<Root />, {
       api: {
-        proposals: vi.fn().mockResolvedValue(makeList()),
+        tasks: vi.fn().mockResolvedValue([]),
         pendingJoinRequests: vi.fn().mockResolvedValue([{ id: 'j1' }, { id: 'j2' }]),
       },
     });
 
-    await screen.findByRole('heading', { name: /Предложения/ });
+    await screen.findByRole('heading', { name: 'Задачи' });
     expect(await screen.findAllByLabelText('2 заявки ждут решения')).toHaveLength(2);
   });
 
@@ -82,9 +83,16 @@ describe('адаптивная оболочка', () => {
     renderScreen(<Root />, {
       route: '/profile',
       api: {
-        proposals: vi.fn().mockResolvedValue(makeList()),
+        tasks: vi.fn().mockResolvedValue([]),
         pendingJoinRequests: vi.fn().mockResolvedValue([]),
-        myLegitimacy: vi.fn().mockResolvedValue({ reputation: 0, delegations: [] }),
+        myOverview: vi.fn().mockResolvedValue({
+          profile: { id: 'u1', login: 'anna', displayName: 'Анна', about: null, avatarPath: null, hasAvatar: false, member: true, communityId: 'c1' },
+          reputation: 0,
+          delegations: [],
+          openVotes: [],
+          leaderTasks: [],
+          executingSubtasks: [],
+        }),
       },
     });
 

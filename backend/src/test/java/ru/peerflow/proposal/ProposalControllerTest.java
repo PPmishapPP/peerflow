@@ -185,7 +185,7 @@ class ProposalControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Список: две секции; принятое — в работе, остальное — на обсуждении (BR-RANK-5)")
+    @DisplayName("Список: принятое уходит из предложений, а задачи — отдельный адрес (BR-RANK-5)")
     void listsTwoSections() throws Exception {
         UUID discussing = UUID.fromString(create(members.get(0), "Вода", 2000)
                 .path("id").asText());
@@ -198,8 +198,8 @@ class ProposalControllerTest extends PostgresTestBase {
 
         JsonNode list = list(members.get(0), null);
 
-        assertThat(proposalIds(list.path("tasks"))).containsExactly(inWork.toString());
-        assertThat(ids(list.path("proposals"))).containsExactly(discussing.toString());
+        assertThat(proposalIds(taskList(members.get(0), null))).containsExactly(inWork.toString());
+        assertThat(ids(list)).containsExactly(discussing.toString());
     }
 
     @Test
@@ -211,16 +211,20 @@ class ProposalControllerTest extends PostgresTestBase {
         vote(members.get(1), accepted, true);
         vote(members.get(2), accepted, true);
 
-        JsonNode list = list(members.get(0), null);
+        JsonNode tasks = taskList(members.get(0), null);
+        JsonNode proposals = list(members.get(0), null);
 
-        assertThat(list.path("tasks")).hasSize(1);
-        assertThat(list.path("tasks").get(0).path("id").asText())
+        assertThat(tasks).hasSize(1);
+        assertThat(tasks.get(0).path("id").asText())
                 .as("раздел задач отдаёт задачу, а не предложение")
                 .isNotEqualTo(accepted.toString());
-        assertThat(list.path("tasks").get(0).path("proposalId").asText())
+        assertThat(tasks.get(0).path("proposalId").asText())
                 .isEqualTo(accepted.toString());
-        assertThat(list.path("tasks").get(0).path("stage").asText())
+        assertThat(tasks.get(0).path("stage").asText())
                 .isEqualTo("IN_WORK");
+        assertThat(proposals)
+                .as("принятое предложение в разделе предложений не остаётся")
+                .isEmpty();
     }
 
     @Test
@@ -231,7 +235,7 @@ class ProposalControllerTest extends PostgresTestBase {
 
         JsonNode list = list(members.get(0), "budget");
 
-        assertThat(titles(list.path("proposals"))).containsExactly("Дорогое", "Дешёвое");
+        assertThat(titles(list)).containsExactly("Дорогое", "Дешёвое");
     }
 
     @Test
@@ -344,7 +348,7 @@ class ProposalControllerTest extends PostgresTestBase {
     void acceptsRelevantSortAndRejectsPopular() throws Exception {
         create(members.get(0), "Вода", 2000);
 
-        assertThat(list(members.get(0), "relevant").path("proposals")).hasSize(1);
+        assertThat(list(members.get(0), "relevant")).hasSize(1);
 
         mockMvc.perform(get("/api/proposals")
                         .param("sort", "popular")
@@ -462,6 +466,25 @@ class ProposalControllerTest extends PostgresTestBase {
 
     private JsonNode list(User member, String sort) throws Exception {
         var request = get("/api/proposals").header("Authorization", bearer(member));
+        if (sort != null) {
+            request = request.param("sort", sort);
+        }
+        MockHttpServletResponse response = mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+        return json(response);
+    }
+
+    /**
+     * Раздел «Задачи» (`BR-RANK-5`): отдельный адрес со своей сортировкой.
+     *
+     * @param member кто смотрит
+     * @param sort   сортировка задач; {@code null} — по умолчанию «по цене»
+     * @return задачи в порядке, посчитанном сервером
+     */
+    private JsonNode taskList(User member, String sort) throws Exception {
+        var request = get("/api/tasks").header("Authorization", bearer(member));
         if (sort != null) {
             request = request.param("sort", sort);
         }

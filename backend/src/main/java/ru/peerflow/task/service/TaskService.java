@@ -2,6 +2,7 @@ package ru.peerflow.task.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -18,6 +19,7 @@ import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.legitimacy.web.dto.MyLeaderTaskResponse;
+import ru.peerflow.subtask.service.SubtaskService;
 import ru.peerflow.task.domain.Task;
 import ru.peerflow.task.domain.TaskStage;
 import ru.peerflow.task.repo.TaskRepository;
@@ -36,6 +38,10 @@ import ru.peerflow.task.web.dto.TaskResponse;
  * лидера и бюджет задачи. Потом закрытие: голосование «выполнено / не
  * выполнено» могло истечь и закрыть задачу. Обратный порядок закрыл бы задачу
  * по голосам лидера, которого уже обошли.
+ *
+ * <p>Список задач живёт здесь же, а не в {@code ProposalService}: раздел
+ * «Задачи» — отдельная страница со своей сортировкой ({@code BR-RANK-5},
+ * {@code design.md}, решение 8), и правило сверки у него то же, что у карточки.
  */
 @Service
 @RequiredArgsConstructor
@@ -46,6 +52,7 @@ public class TaskService {
     private final LegitimacyService legitimacyService;
     private final ClosureService closureService;
     private final UserRepository userRepository;
+    private final SubtaskService subtaskService;
 
     /**
      * Карточка задачи глазами члена сообщества ({@code BR-TASK-3},
@@ -68,6 +75,34 @@ public class TaskService {
         Task task = loadTask(member, taskId);
         reconcile(task);
         return card(task, member);
+    }
+
+    /**
+     * Список задач в работе ({@code BR-RANK-4}, {@code BR-RANK-5}).
+     *
+     * <p>Закрытые задачи в раздел не попадают: они остаются доступны по
+     * прямому адресу. Прогресс ветки считается одним агрегатным запросом на
+     * весь список ({@code design.md}, решение 9).
+     *
+     * @param memberId аккаунт из токена
+     * @param sort     сортировка задач
+     * @return задачи в порядке, посчитанном сервером
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     */
+    @Transactional
+    public List<TaskResponse> list(UUID memberId, TaskSort sort) {
+        User member = loadActiveMember(memberId);
+        List<Task> tasks = new ArrayList<>(taskRepository.findAllForCommunity(
+                member.getCommunity(), List.of(TaskStage.IN_WORK)));
+        tasks.forEach(this::reconcile);
+
+        Map<UUID, SubtaskService.Progress> progress = subtaskService.progressFor(tasks);
+        return tasks.stream()
+                .sorted(sort.comparator())
+                .map(task -> card(task,
+                        progress.getOrDefault(task.getId(), SubtaskService.Progress.EMPTY),
+                        member))
+                .toList();
     }
 
     /**
@@ -100,7 +135,27 @@ public class TaskService {
      */
     @Transactional(readOnly = true)
     public TaskResponse card(Task task, User viewer) {
+        Map<UUID, SubtaskService.Progress> progress =
+                subtaskService.progressFor(List.of(task));
+        return card(task,
+                progress.getOrDefault(task.getId(), SubtaskService.Progress.EMPTY),
+                viewer);
+    }
+
+    /**
+     * Карточка задачи с уже посчитанным прогрессом ветки.
+     *
+     * @param task     задача
+     * @param progress сколько подзадач открыто и закрыто
+     * @param viewer   тот, кто смотрит
+     * @return карточка задачи
+     */
+    @Transactional(readOnly = true)
+    public TaskResponse card(Task task, SubtaskService.Progress progress, User viewer) {
         LeaderMandate mandate = mandateRepository.findActive(task).orElse(null);
+        boolean leader = mandate != null && Objects.equals(mandate.getLeader(), viewer);
+        boolean working = task.getStage() == TaskStage.IN_WORK;
+
         return new TaskResponse(
                 task.getId(),
                 task.getProposal().getId(),
@@ -118,7 +173,12 @@ public class TaskService {
                 // BR-TASK-3: кнопки отчёта и закрытия видит только действующий
                 // лидер. Решает сервер, а не клиент: у клиента нет данных о
                 // мандате, и правило разъехалось бы между экранами.
-                mandate != null && Objects.equals(mandate.getLeader(), viewer));
+                leader,
+                progress.open(),
+                progress.closed(),
+                // BR-SUB-1: декомпозиция доступна только действующему лидеру и
+                // только в задаче в работе (BR-SUB-9).
+                leader && working);
     }
 
     /**

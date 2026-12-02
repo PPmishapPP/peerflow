@@ -7,10 +7,17 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import ru.peerflow.report.domain.Report;
+import ru.peerflow.subtask.domain.Subtask;
 import ru.peerflow.task.domain.Task;
 
 /**
- * Доступ к отчётам лидера ({@code BR-LIFE-7}, {@code BR-REPORT-1}).
+ * Доступ к отчётам лидера и исполнителя ({@code BR-LIFE-7}, {@code BR-SUB-4},
+ * {@code BR-REPORT-1}).
+ *
+ * <p>У отчёта два возможных владельца, поэтому запросы идут парами: задача и
+ * подзадача. Пара — сознательная цена полиморфного владельца
+ * ({@code design.md}, решение 2): любой новый запрос обязан явно назвать
+ * владельца, и «забыть» про подзадачу молча не получится.
  *
  * <p>Отчёты читаются сразу с автором, метками и комментариями: страница задачи
  * показывает их вместе, и «ленивая» подгрузка на каждый отчёт дала бы N+1.
@@ -41,6 +48,26 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
     List<Report> findAllForTask(Task task);
 
     /**
+     * Отчёты подзадачи в порядке создания ({@code BR-REPORT-1},
+     * {@code BR-SUB-4}).
+     *
+     * @param subtask подзадача
+     * @return отчёты от ранних к поздним
+     */
+    @Query("""
+            select distinct report
+            from Report report
+            join fetch report.author
+            left join fetch report.reactions reaction
+            left join fetch reaction.member
+            left join fetch report.comments comment
+            left join fetch comment.author
+            where report.subtask = :subtask
+            order by report.createdAt asc, report.id asc
+            """)
+    List<Report> findAllForSubtask(Subtask subtask);
+
+    /**
      * Один отчёт с автором, метками и комментариями.
      *
      * @param id отчёт
@@ -50,6 +77,8 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
             select distinct report
             from Report report
             join fetch report.author
+            left join fetch report.task
+            left join fetch report.subtask
             left join fetch report.reactions reaction
             left join fetch reaction.member
             left join fetch report.comments comment

@@ -25,6 +25,7 @@ import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.report.service.AttachmentNotFoundException;
 import ru.peerflow.report.service.CommentNotFoundException;
 import ru.peerflow.report.service.ReportNotFoundException;
+import ru.peerflow.subtask.service.SubtaskNotFoundException;
 import ru.peerflow.task.service.TaskNotFoundException;
 
 /**
@@ -172,6 +173,18 @@ public class ApiExceptionHandler {
     @ExceptionHandler(TaskNotFoundException.class)
     public ProblemDetail onTaskNotFound(TaskNotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "Задача не найдена", e.getMessage());
+    }
+
+    /**
+     * Подзадача не найдена: её нет, она в другой задаче или в другом сообществе
+     * ({@code BR-PRIV-1}).
+     *
+     * <p>Код тот же, что у задачи: адрес подзадачи — такая же поверхность, и
+     * разные коды выдали бы, какие подзадачи существуют в чужом сообществе.
+     */
+    @ExceptionHandler(SubtaskNotFoundException.class)
+    public ProblemDetail onSubtaskNotFound(SubtaskNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Подзадача не найдена", e.getMessage());
     }
 
     /**

@@ -35,7 +35,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const items: NavItem[] = [
-    { to: '/', label: 'Предложения', icon: '≡', end: true },
+    // «Задачи» первыми: раздел отвечает на «что в работе» (`BR-RANK-5`).
+    { to: '/tasks', label: 'Задачи', icon: '≡' },
+    { to: '/proposals', label: 'Предложения', icon: '✎' },
     ...(isMember
       ? [{ to: '/join-requests', label: 'Заявки', icon: '＋', badge: pending.data?.length }]
       : [{ to: '/join', label: 'Вступление', icon: '＋' }]),
@@ -48,10 +50,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <Link to="/" className="app-brand">
+        <Link to="/tasks" className="app-brand">
           PeerFlow
         </Link>
-        {location.pathname !== '/' && (
+        {location.pathname !== '/tasks' && (
           <span className="muted small" aria-hidden="true">
             сообщество
           </span>

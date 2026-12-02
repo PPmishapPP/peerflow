@@ -372,6 +372,35 @@ p {
   gap: 10px;
 }
 
+/* --- Дерево подзадач (`BR-SUB-8`) ------------------------------------ */
+
+/* Плоский список: отступ задаёт `depth` из ответа сервера, а не вложенная
+   разметка. Поэтому одна линия-направляющая слева показывает уровень, и
+   дерево читается и с клавиатуры, и диктором: элементы остаются обычными
+   пунктами списка. */
+.subtask-tree {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subtask-row {
+  border-left: 2px solid var(--border);
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.subtask-row[data-depth='0'] {
+  border-left-color: transparent;
+}
+
+.subtask-row .card-title {
+  font-weight: 600;
+}
+
 /* --- Раздел «Члены» --------------------------------------------------- */
 
 /* Строка члена — одна горизонтальная карточка (`BR-WEB-13`). На телефоне две

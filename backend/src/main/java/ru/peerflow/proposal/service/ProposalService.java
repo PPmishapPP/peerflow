@@ -45,7 +45,6 @@ import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.MemberVoteResponse;
 import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
 import ru.peerflow.proposal.web.dto.MyVote;
-import ru.peerflow.proposal.web.dto.ProposalListResponse;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 import ru.peerflow.realtime.EventPublisher;
 import ru.peerflow.realtime.EventType;
@@ -54,10 +53,6 @@ import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.task.domain.Task;
 import ru.peerflow.task.domain.TaskStage;
 import ru.peerflow.task.repo.TaskRepository;
-import ru.peerflow.task.service.ClosureService;
-import ru.peerflow.task.service.TaskService;
-import ru.peerflow.task.service.TaskSort;
-import ru.peerflow.task.web.dto.TaskResponse;
 
 /**
  * Предложения и голосование «делаем / не делаем»
@@ -106,8 +101,6 @@ public class ProposalService {
     private final UserRepository userRepository;
     private final MessageRepository messageRepository;
     private final LegitimacyService legitimacyService;
-    private final ClosureService closureService;
-    private final TaskService taskService;
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
     private final Clock clock;
@@ -138,25 +131,25 @@ public class ProposalService {
     }
 
     /**
-     * Список двумя разделами: «Задачи» и «Предложения» ({@code BR-RANK-5}),
-     * каждый со своей сортировкой ({@code BR-RANK-4}).
+     * Предложения без решения ({@code BR-RANK-5}), в порядке выбранной
+     * сортировки ({@code BR-RANK-4}).
      *
      * <p>Истёкшие голосования закрываются здесь же: иначе предложение
      * показывалось бы как «на обсуждении» ещё сутки после дедлайна, пока
      * кто-нибудь не откроет его карточку. Принятое предложение в этом же
-     * запросе создаёт задачу и уходит в первый раздел.
+     * запросе создаёт задачу и из раздела уходит: его место — «Задачи»
+     * ({@code BR-RANK-5}).
      *
-     * <p>Задачи читаются после закрытия голосований: иначе задача, созданная
-     * только что, не попала бы в список до следующего обновления экрана.
+     * <p>Задачи в ответ не входят: «Задачи» и «Предложения» — разные страницы
+     * со своими адресами и сортировками ({@code design.md}, решение 8).
      *
-     * @param memberId        аккаунт из токена
-     * @param sort            сортировка предложений
-     * @param taskSort        сортировка задач
-     * @return задачи и предложения в порядке, посчитанном сервером
+     * @param memberId аккаунт из токена
+     * @param sort     сортировка предложений
+     * @return предложения в порядке, посчитанном сервером
      * @throws MembershipRequiredException если аккаунт не действующий член
      */
     @Transactional
-    public ProposalListResponse list(UUID memberId, ProposalSort sort, TaskSort taskSort) {
+    public List<ProposalResponse> list(UUID memberId, ProposalSort sort) {
         User member = loadActiveMember(memberId);
         Community community = member.getCommunity();
 
@@ -169,43 +162,30 @@ public class ProposalService {
         long members = countMembers(community);
         closeExpired(proposals, members);
 
-        // BR-RANK-5: закрытые задачи из раздела уходят, но остаются доступны
-        // по прямому адресу; поэтому читаем только задачи в работе.
-        List<Task> tasks =
-                new ArrayList<>(taskRepository.findAllForCommunity(
-                        community, List.of(TaskStage.IN_WORK)));
-        reconcileWork(tasks);
-
         // Авторы сообщений — тоже участники ({@code BR-RANK-6}), и берём их
         // одним запросом на весь список: обходить сообщения каждого
         // предложения — это тот же N+1, только по другой таблице.
         Map<UUID, Set<UUID>> messageAuthors = messageAuthors(proposals);
-        Map<UUID, UUID> taskByProposal = tasksByProposal(tasks);
+        Map<UUID, UUID> taskByProposal = tasksByProposal(
+                taskRepository.findAllForCommunity(
+                        community, List.of(TaskStage.IN_WORK, TaskStage.CLOSED)));
 
         // Момент чтения один на весь список: иначе два предложения, чьё окно
         // ожидания истекает в эту секунду, попали бы в разные блоки, и
         // порядок «поехал» бы между запросами (BR-REL-3).
         Instant now = clock.instant();
         Comparator<Proposal> order = comparatorFor(sort, now);
-        Comparator<Task> taskOrder = comparatorFor(taskSort);
-
-        List<TaskResponse> taskSection = tasks.stream()
-                .sorted(taskOrder)
-                .map(task -> taskService.card(task, member))
-                .toList();
 
         // Принятое в этом запросе предложение уже не обсуждение: его место —
         // в разделе задач. Поэтому фильтруем по стадии ещё раз, а не по
         // списку, прочитанному до закрытия голосований.
-        List<ProposalResponse> proposalSection = proposals.stream()
+        return proposals.stream()
                 .filter(proposal -> proposal.getStage() == ProposalStage.DISCUSSION)
                 .sorted(order)
                 .map(proposal -> response(
                         proposal, member, members, authorsOf(proposal, messageAuthors),
                         now, taskByProposal.get(proposal.getId())))
                 .toList();
-
-        return new ProposalListResponse(taskSection, proposalSection);
     }
 
     /**
@@ -477,42 +457,11 @@ public class ProposalService {
     }
 
     /**
-     * Порядок сортировки задач ({@code BR-RANK-4}).
-     *
-     * <p>Метки предложения сюда не приходят вовсе ({@code BR-RANK-6}): у задачи
-     * своя метрика — цена действующего лидера. Задачи без лидера при
-     * сортировке по цене идут последними: у них цены нет, и ставить их выше
-     * дешёвых значило бы выдавать отсутствие лидера за преимущество.
+     * Применяет правила задачи при чтении списка предложений не нужно: задач в
+     * ответе больше нет ({@code design.md}, решение 8). Здесь остаётся только
+     * карта «предложение → задача», чтобы строка предложения вела туда, где
+     * решение живёт дальше ({@code BR-TASK-1}).
      */
-    private Comparator<Task> comparatorFor(TaskSort sort) {
-        Comparator<Task> byNewest =
-                Comparator.comparing(Task::getCreatedAt).reversed();
-        return switch (sort) {
-            case PRICE -> Comparator
-                    .comparing(Task::getTaskBudget,
-                            Comparator.nullsLast(Comparator.reverseOrder()))
-                    .thenComparing(byNewest);
-            case NEW -> byNewest;
-        };
-    }
-
-    /**
-     * Применяет правила задачи при чтении списка ({@code BR-LEADER-9},
-     * {@code BR-LEADER-10}, {@code BR-LIFE-9}).
-     *
-     * <p>Та же причина, что у закрытия голосования «делаем / не делаем»: итог —
-     * детерминированная функция от поддержки и голосов, и держать для неё
-     * отдельный процесс в MVP незачем.
-     */
-    private void reconcileWork(List<Task> tasks) {
-        for (Task task : tasks) {
-            legitimacyService.reconcile(task);
-            if (task.isClosureOpen()) {
-                closureService.reconcile(task);
-            }
-        }
-    }
-
     private Map<UUID, UUID> tasksByProposal(List<Task> tasks) {
         Map<UUID, UUID> byProposal = new HashMap<>();
         for (Task task : tasks) {

@@ -29,8 +29,6 @@ import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.ProposalResponse;
 import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.support.PostgresTestBase;
-import ru.peerflow.task.service.TaskSort;
-import ru.peerflow.task.web.dto.TaskResponse;
 
 /**
  * Значимость предложений и сортировки списка ({@code BR-RANK-4}–
@@ -152,7 +150,7 @@ class ProposalRankingTest extends PostgresTestBase {
                 .isEqualTo(3);
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE).proposals();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(discussing).extracting(ProposalResponse::id)
                 .as("объём обсуждения не поднимает: оба ждут оценки, порядок по дате")
@@ -167,7 +165,7 @@ class ProposalRankingTest extends PostgresTestBase {
         ProposalResponse fresh = createWithDistinctTime(vera, "Свежее без меток");
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE).proposals();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(discussing).extracting(ProposalResponse::id)
                 .as("очередь внимания выше витрины оценённых")
@@ -191,7 +189,7 @@ class ProposalRankingTest extends PostgresTestBase {
         assertThat(loaded.relevance()).isZero();
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE).proposals();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(discussing).extracting(ProposalResponse::id)
                 .as("оба вне блока ожидания, значимость 0 — порядок решает дата создания")
@@ -207,7 +205,7 @@ class ProposalRankingTest extends PostgresTestBase {
         mark(boris, supported.id(), RelevanceMark.UP);
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE).proposals();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(discussing).extracting(ProposalResponse::id)
                 .as("истёкшее окно не даёт второго шанса всплыть без меток")
@@ -237,7 +235,7 @@ class ProposalRankingTest extends PostgresTestBase {
         mark(fourthMember(), noise.id(), RelevanceMark.DOWN);
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE).proposals();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(discussing).extracting(ProposalResponse::id)
                 .containsExactly(supported.id(), noise.id());
@@ -253,7 +251,7 @@ class ProposalRankingTest extends PostgresTestBase {
         mark(fourthMember(), second.id(), RelevanceMark.UP);
 
         List<ProposalResponse> discussing =
-                proposalService.list(anna.getId(), ProposalSort.RELEVANT, TaskSort.PRICE).proposals();
+                proposalService.list(anna.getId(), ProposalSort.RELEVANT);
 
         assertThat(discussing).extracting(ProposalResponse::id)
                 .containsExactly(first.id(), second.id());
@@ -266,7 +264,7 @@ class ProposalRankingTest extends PostgresTestBase {
         create(anna, "Дорогое", 50000);
         create(anna, "Среднее", 7000);
 
-        assertThat(proposalService.list(anna.getId(), ProposalSort.BUDGET, TaskSort.PRICE).proposals())
+        assertThat(proposalService.list(anna.getId(), ProposalSort.BUDGET))
                 .extracting(ProposalResponse::title)
                 .containsExactly("Дорогое", "Среднее", "Дешёвое");
     }
@@ -278,40 +276,9 @@ class ProposalRankingTest extends PostgresTestBase {
         createWithDistinctTime(anna, "Второе");
         createWithDistinctTime(anna, "Третье");
 
-        assertThat(proposalService.list(anna.getId(), ProposalSort.NEW, TaskSort.PRICE).proposals())
+        assertThat(proposalService.list(anna.getId(), ProposalSort.NEW))
                 .extracting(ProposalResponse::title)
                 .containsExactly("Третье", "Второе", "Первое");
-    }
-
-    @Test
-    @DisplayName("Задачи сортируются по цене лидера, задачи без лидера — в конце (BR-RANK-4)")
-    void sortsTasksByLeaderPrice() {
-        UUID cheap = accept("Дешёвая", 3000, "member3", 2000);
-        UUID pricey = accept("Дорогая", 9000, "member4", 8000);
-        UUID leaderless = accept("Без лидера", 5000, null, 0);
-
-        List<TaskResponse> tasks = proposalService.list(
-                anna.getId(), ProposalSort.NEW, TaskSort.PRICE).tasks();
-
-        assertThat(tasks).extracting(TaskResponse::proposalId)
-                .as("метки предложения на порядок задач не переносятся (BR-RANK-6)")
-                .containsExactly(pricey, cheap, leaderless);
-        assertThat(tasks).extracting(TaskResponse::taskBudget)
-                .as("задача без лидера идёт последней: цены у неё нет")
-                .containsExactly(8000L, 2000L, null);
-    }
-
-    @Test
-    @DisplayName("Задачи по новизне: свежее сверху, цена роли не играет (BR-RANK-4)")
-    void sortsTasksByNewest() {
-        UUID first = accept("Первая", 3000, "member3", 3000);
-        UUID second = accept("Вторая", 9000, "member4", 9000);
-
-        List<TaskResponse> tasks = proposalService.list(
-                anna.getId(), ProposalSort.NEW, TaskSort.NEW).tasks();
-
-        assertThat(tasks).extracting(TaskResponse::proposalId)
-                .containsExactly(second, first);
     }
 
     @Test
@@ -375,31 +342,6 @@ class ProposalRankingTest extends PostgresTestBase {
         return proposalService.create(
                 author.getId(),
                 new CreateProposalRequest(title, "Описание предложения", budget));
-    }
-
-    /**
-     * Создаёт задачу: предложение принимается досрочно, лидер выбирается до
-     * голосования — как в жизни ({@code BR-LEADER-1}).
-     *
-     * @param title       тема
-     * @param budget      потолок бюджета
-     * @param leaderLogin логин кандидата; {@code null} — задача без лидера
-     * @param price       цена кандидата
-     * @return идентификатор предложения, по которому создана задача
-     */
-    private UUID accept(String title, long budget, String leaderLogin, long price) {
-        sleepBriefly();
-        ProposalResponse proposal = create(anna, title, budget);
-        if (leaderLogin != null) {
-            User candidate = userRepository.findByLogin(leaderLogin).orElseThrow();
-            legitimacyService.nominate(candidate.getId(), proposal.id(), price);
-            legitimacyService.delegate(anna.getId(), proposal.id(), candidate.getId());
-            legitimacyService.delegate(boris.getId(), proposal.id(), candidate.getId());
-        }
-        vote(anna, proposal.id(), true);
-        vote(boris, proposal.id(), true);
-        vote(vera, proposal.id(), true);
-        return proposal.id();
     }
 
     /**

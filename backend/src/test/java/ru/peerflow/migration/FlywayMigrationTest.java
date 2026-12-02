@@ -1,6 +1,7 @@
 package ru.peerflow.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -160,6 +161,71 @@ class FlywayMigrationTest extends PostgresTestBase {
 
         assertThat(checkConstraint("task", "ck_task_stage"))
                 .contains("IN_WORK", "CLOSED");
+    }
+
+    @Test
+    @DisplayName("Схема подзадач: дерево, стадии и исполнитель (BR-SUB-1, BR-SUB-5)")
+    void subtaskSchemaCarriesTreeAndStages() throws Exception {
+        assertThat(columnsOf("subtask"))
+                .as("подзадача знает корень, родителя, исполнителя и свои моменты")
+                .contains("id", "task_id", "parent_id", "title", "description",
+                        "executor_id", "stage", "created_at", "claimed_at", "closed_at");
+
+        assertThat(checkConstraint("subtask", "ck_subtask_stage"))
+                .as("стадии подзадачи: в работе, на проверке, закрыта (BR-SUB-5)")
+                .contains("IN_WORK", "ON_REVIEW", "CLOSED");
+
+        assertThat(checkConstraint("subtask", "ck_subtask_title_not_blank"))
+                .as("подзадача без заголовка не создаётся (BR-SUB-1)")
+                .isNotNull();
+        assertThat(checkConstraint("subtask", "ck_subtask_description_not_blank"))
+                .as("подзадача без описания не создаётся (BR-SUB-1)")
+                .isNotNull();
+
+        assertThat(indexDefinition("idx_subtask_task_parent_created_at"))
+                .as("дерево задачи читается одним запросом (BR-SUB-8)")
+                .isNotNull()
+                .contains("task_id", "parent_id", "created_at");
+        assertThat(indexDefinition("idx_subtask_executor_id"))
+                .as("профиль ищет подзадачи исполнителя (BR-SUB-11)")
+                .isNotNull();
+    }
+
+    @Test
+    @DisplayName("Схема отчёта: ровно один владелец — задача или подзадача (BR-SUB-4)")
+    void reportHasExactlyOneOwner() throws Exception {
+        assertThat(columnsOf("report"))
+                .as("отчёт ссылается на задачу или подзадачу и помнит роль автора")
+                .contains("task_id", "subtask_id", "author_role");
+
+        assertThat(checkConstraint("report", "ck_report_owner"))
+                .as("отчёт без владельца и отчёт с двумя владельцами отклоняются базой")
+                .isNotNull()
+                .contains("task_id IS NULL", "subtask_id IS NULL")
+                .contains("<>");
+
+        assertThat(checkConstraint("report", "ck_report_author_role"))
+                .as("роль автора — лидер или исполнитель (BR-SUB-4)")
+                .contains("LEADER", "EXECUTOR");
+
+        assertThat(indexDefinition("idx_report_subtask_created_at"))
+                .as("отчёты подзадачи упорядочены по времени (BR-REPORT-1)")
+                .isNotNull()
+                .contains("subtask_id", "created_at");
+    }
+
+    @Test
+    @DisplayName("Схема отчёта не даёт оставить отчёт без владельца (BR-SUB-4)")
+    void reportOwnerConstraintIsExclusive() throws Exception {
+        // Ограничение проверяется по определению в базе: вставить настоящий
+        // отчёт без владельца в тесте схемы нечем — у тестовой базы нет ни
+        // пользователя, ни задачи. `<>` в определении и есть «ровно один».
+        String definition = checkConstraint("report", "ck_report_owner");
+        assertThat(definition)
+                .as("либо задача, либо подзадача — не оба и не ни одного")
+                .contains("task_id IS NULL")
+                .contains("subtask_id IS NULL")
+                .contains("<>");
     }
 
     private java.util.Set<String> columnsOf(String table) throws Exception {

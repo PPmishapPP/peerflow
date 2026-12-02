@@ -141,6 +141,9 @@ class MyOverviewControllerTest extends PostgresTestBase {
     @Autowired
     private BudgetExpenseRepository expenseRepository;
 
+    @Autowired
+    private ru.peerflow.subtask.repo.SubtaskRepository subtaskRepository;
+
     private Community community;
     private User anna;
     private User boris;
@@ -166,6 +169,34 @@ class MyOverviewControllerTest extends PostgresTestBase {
     void overviewRequiresToken() throws Exception {
         mockMvc.perform(get("/api/me/overview"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Сводка показывает подзадачи, которые я исполняю (BR-SUB-11)")
+    void overviewCarriesExecutingSubtasks() throws Exception {
+        nominate(boris);
+        acceptProposal();
+        UUID taskId = taskId();
+        mockMvc.perform(post("/api/tasks/{id}/legitimacy/{candidate}", taskId, boris.getId())
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk());
+
+        String subtaskId = createSubtask(taskId, anna.getId());
+
+        JsonNode executing = overview(anna).path("executingSubtasks");
+        assertThat(executing).hasSize(1);
+        JsonNode row = executing.get(0);
+        assertThat(row.path("subtaskId").asText()).isEqualTo(subtaskId);
+        assertThat(row.path("taskId").asText()).isEqualTo(taskId.toString());
+        assertThat(row.path("taskTitle").asText()).isEqualTo("Аренда помещения");
+        assertThat(row.path("title").asText()).isEqualTo("Купить петли");
+        assertThat(row.path("stage").asText())
+                .as("стадия приходит подписью с сервера (BR-WEB-5)")
+                .isEqualTo("В работе");
+
+        assertThat(overview(boris).path("executingSubtasks"))
+                .as("лидер задачи исполнителем подзадачи не становится (BR-SUB-2)")
+                .isEmpty();
     }
 
     @Test
@@ -295,6 +326,27 @@ class MyOverviewControllerTest extends PostgresTestBase {
                 .isEqualTo(anna.getId().toString());
     }
 
+    /**
+     * Создаёт подзадачу под задачей лидером (Борис) с исполнителем Анной.
+     *
+     * @return идентификатор подзадачи
+     */
+    private String createSubtask(UUID taskId, UUID executorId) throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(
+                        post("/api/tasks/{id}/subtasks", taskId)
+                                .header("Authorization", bearer(boris))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"title": "Купить петли",
+                                         "description": "Двадцать штук",
+                                         "executorId": "%s"}
+                                        """.formatted(executorId)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse();
+        return json(response).path("id").asText();
+    }
+
     private JsonNode ownVote(User user, UUID expectedProposalId) throws Exception {
         JsonNode votes = overview(user).path("openVotes");
         assertThat(votes).hasSize(1);
@@ -380,6 +432,7 @@ class MyOverviewControllerTest extends PostgresTestBase {
         attachmentRepository.deleteAll();
         reportCommentRepository.deleteAll();
         reportRepository.deleteAll();
+        subtaskRepository.deleteAllInBatch();
         closureVoteRepository.deleteAll();
         reputationRepository.deleteAll();
         mandateRepository.deleteAll();

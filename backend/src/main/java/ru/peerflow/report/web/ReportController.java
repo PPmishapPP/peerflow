@@ -37,6 +37,7 @@ import ru.peerflow.report.web.dto.ReportCommentResponse;
 import ru.peerflow.report.web.dto.ReportEntry;
 import ru.peerflow.report.web.dto.ReportResponse;
 import ru.peerflow.report.web.dto.SpendRequest;
+import ru.peerflow.report.web.dto.SubtaskReportResponse;
 
 /**
  * Отчёты лидера, комментарии, файлы и траты бюджета ({@code BR-LIFE-7},
@@ -101,6 +102,56 @@ public class ReportController {
         UUID memberId = UUID.fromString(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(reportService.post(memberId, taskId, text, file));
+    }
+
+    /**
+     * Публикует отчёт под подзадачей ({@code BR-SUB-4}).
+     *
+     * <p>Адрес повторяет отчёт задачи: {@code /report} — чтение состояния,
+     * {@code /reports} — публикация. Одинаковые правила должны и называться
+     * одинаково, иначе клиент держал бы два соответствия одной механике.
+     *
+     * @param taskId         задача
+     * @param subtaskId      подзадача
+     * @param text           текст отчёта; может не прилагаться, если есть файл
+     * @param file           файл отчёта; может не прилагаться, если есть текст
+     * @param authentication текущая аутентификация из JWT-фильтра
+     * @return {@code 201 Created} с отчётами подзадачи
+     * @throws IOException если файл не удалось сохранить
+     */
+    @PostMapping(
+            path = "/tasks/{taskId}/subtasks/{subtaskId}/reports",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SubtaskReportResponse> postToSubtask(
+            @PathVariable UUID taskId,
+            @PathVariable UUID subtaskId,
+            @RequestParam(value = "text", required = false) String text,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            Authentication authentication) throws IOException {
+        UUID memberId = UUID.fromString(authentication.getName());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(reportService.postToSubtask(
+                        memberId, taskId, subtaskId, text, file));
+    }
+
+    /**
+     * Отчёты подзадачи ({@code BR-SUB-4}).
+     *
+     * @param taskId         задача
+     * @param subtaskId      подзадача
+     * @param authentication текущая аутентификация из JWT-фильтра
+     * @return отчёты подзадачи глазами клиента
+     */
+    @GetMapping(
+            path = "/tasks/{taskId}/subtasks/{subtaskId}/report",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public SubtaskReportResponse subtaskReport(
+            @PathVariable UUID taskId,
+            @PathVariable UUID subtaskId,
+            Authentication authentication) {
+        UUID memberId = UUID.fromString(authentication.getName());
+        return reportService.subtaskReport(memberId, taskId, subtaskId);
     }
 
     /**

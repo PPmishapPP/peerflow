@@ -5,19 +5,21 @@ import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
 import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
-import { formatDateTime, formatMoney, formatSize } from '../../shared/format';
+import { formatDateTime, formatMoney } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
-import type { ReportComment, ReportEntry, Task } from '../../shared/api/types';
+import type { Task } from '../../shared/api/types';
 import { LegitimacySection } from '../legitimacy/LegitimacySection';
 import { TaskClosureSection } from '../closure/TaskClosureSection';
+import { PublishReportForm, ReportBlock } from '../report/ReportBlock';
+import { SubtaskTreeSection } from '../subtask/SubtaskTreeSection';
 
 /**
  * Страница задачи (`BR-TASK-2`, `BR-TASK-3`, `BR-TASK-5`, `BR-WEB-3`).
  *
  * <p>После разделения «делаем ли» и «как идёт работа» всё исполнение живёт
- * здесь: отчёты лидера, комментарии к ним, легитимность, выдвижение и
- * закрытие. Предложение остаётся архивом решения, и отсюда есть переход к
- * нему — прочитать обсуждение по-прежнему можно (`BR-TASK-2`).
+ * здесь: отчёты лидера, комментарии к ним, легитимность, выдвижение, закрытие и
+ * дерево подзадач (`BR-TASK-3`). Предложение остаётся архивом решения, и отсюда
+ * есть переход к нему — прочитать обсуждение по-прежнему можно.
  *
  * <p>Кнопки отчёта и запуска закрытия показывает сервер (`task.leader`):
  * правило «кто вправе» одно, и клиент его не выводит сам (`BR-WEB-5`).
@@ -32,7 +34,7 @@ export function TaskScreen() {
     enabled: Boolean(taskId),
   });
 
-  useLiveRefresh(realtime, ['task', 'report', 'closure']);
+  useLiveRefresh(realtime, ['task', 'report', 'closure', 'subtasks']);
 
   if (task.isLoading) {
     return <Skeleton count={3} />;
@@ -50,8 +52,8 @@ export function TaskScreen() {
   return (
     <div className="screen">
       <header className="screen-header">
-        <Link to="/" className="small">
-          ← К списку
+        <Link to="/tasks" className="small">
+          ← К задачам
         </Link>
       </header>
 
@@ -97,6 +99,7 @@ export function TaskScreen() {
           <TaskReportSection task={data} />
         </div>
         <div className="stack">
+          <SubtaskTreeSection task={data} />
           <LegitimacySection subject={{ kind: 'task', task: data }} />
           <TaskClosureSection task={data} />
         </div>
@@ -117,9 +120,10 @@ export function TaskScreen() {
 function TaskReportSection({ task }: { task: Task }) {
   const { api } = useSession();
   const taskId = task.id;
+  const refreshKey = ['report', taskId] as const;
 
   const report = useQuery({
-    queryKey: ['report', taskId],
+    queryKey: refreshKey,
     queryFn: () => api.report(taskId),
   });
 
@@ -161,7 +165,12 @@ function TaskReportSection({ task }: { task: Task }) {
         </div>
       </section>
 
-      {data.canReport && <PublishReportForm taskId={taskId} />}
+      {data.canReport && (
+        <PublishReportForm
+          publish={(form) => api.publishReport(taskId, form)}
+          refreshKey={refreshKey}
+        />
+      )}
 
       <section className="card stack" aria-labelledby="reports-title">
         <h2 id="reports-title">Отчёты</h2>
@@ -176,9 +185,9 @@ function TaskReportSection({ task }: { task: Task }) {
               // про комментарии, поэтому режим чтения берём из стадии задачи.
               <ReportBlock
                 key={entry.id}
-                taskId={taskId}
                 entry={entry}
                 readOnly={task.stage === 'CLOSED'}
+                refreshKey={refreshKey}
               />
             ))}
           </div>
@@ -214,89 +223,6 @@ function TaskReportSection({ task }: { task: Task }) {
         )}
       </section>
     </>
-  );
-}
-
-/** Публикация отчёта: текст, файл или оба одной отправкой (`BR-LIFE-7`). */
-function PublishReportForm({ taskId }: { taskId: string }) {
-  const { api } = useSession();
-  const queryClient = useQueryClient();
-  const [text, setText] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const publish = useMutation({
-    mutationFn: async () => {
-      const form = new FormData();
-      if (text.trim()) {
-        form.append('text', text.trim());
-      }
-      if (file) {
-        form.append('file', file, file.name);
-      }
-      return api.publishReport(taskId, form);
-    },
-    onSuccess: () => {
-      setText('');
-      setFile(null);
-      setError(null);
-      setNotice('Отчёт опубликован.');
-      queryClient.invalidateQueries({ queryKey: ['report', taskId] });
-    },
-    onError: (caught) => {
-      setNotice(null);
-      setError(caught instanceof ApiError ? caught.message : 'Отчёт не опубликован.');
-    },
-  });
-
-  return (
-    <form
-      className="card stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setNotice(null);
-        if (!text.trim() && !file) {
-          setError('Добавьте текст отчёта или файл');
-          return;
-        }
-        publish.mutate();
-      }}
-      noValidate
-    >
-      <h2>Опубликовать отчёт</h2>
-      {error && <Alert tone="error">{error}</Alert>}
-      {!error && notice && <Alert>{notice}</Alert>}
-      <div className="field">
-        <label className="field-label" htmlFor="report-text">
-          Что сделано
-        </label>
-        <textarea
-          id="report-text"
-          className="textarea"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label className="field-label" htmlFor="report-file">
-          Файл
-        </label>
-        <input
-          id="report-file"
-          className="input"
-          type="file"
-          accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp"
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-        />
-        <span className="field-hint">До 10 МБ.</span>
-      </div>
-      <div>
-        <Button type="submit" variant="primary" disabled={publish.isPending}>
-          {publish.isPending ? 'Публикуем…' : 'Опубликовать'}
-        </Button>
-      </div>
-    </form>
   );
 }
 
@@ -374,305 +300,6 @@ function SpendForm({ taskId, remaining }: { taskId: string; remaining: number })
       <span className="field-hint">
         Бюджет виртуальный: запись — учётная строка, перевода денег нет.
       </span>
-    </form>
-  );
-}
-
-/**
- * Один отчёт: текст, файлы, метки и комментарии (`BR-REPORT-1`,
- * `BR-REPORT-2`, `BR-DISC-8`).
- *
- * <p>Метки отчёта — только счётчики: место отчёта не меняется
- * (`BR-REL-4`). Комментарии приходят уже отсортированными по значимости.
- */
-function ReportBlock({
-  taskId,
-  entry,
-  readOnly,
-}: {
-  taskId: string;
-  entry: ReportEntry;
-  readOnly: boolean;
-}) {
-  const { api } = useSession();
-  const queryClient = useQueryClient();
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['report', taskId] });
-
-  const mark = useMutation({
-    mutationFn: (kind: 'UP' | 'DOWN') => api.markReport(entry.id, kind),
-    onSuccess: refresh,
-  });
-
-  const comment = useMutation({
-    mutationFn: (body: string) => api.commentReport(entry.id, body),
-    onSuccess: refresh,
-  });
-
-  /**
-   * Скачивание с токеном (`BR-WEB-7`): ссылка не приложит `Authorization`, и
-   * сервер закроет файл как чужой (`BR-PRIV-1`).
-   */
-  async function download(id: string, fileName: string) {
-    setDownloading(id);
-    setError(null);
-    try {
-      const blob = await api.attachment(id);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Файл не скачался.');
-    } finally {
-      setDownloading(null);
-    }
-  }
-
-  return (
-    <article className="card stack" style={{ boxShadow: 'none' }}>
-      <div className="row">
-        <PersonAvatar
-          userId={entry.authorId}
-          name={entry.authorName}
-          hasAvatar={entry.authorHasAvatar}
-        />
-        <strong>
-          <PersonName userId={entry.authorId} name={entry.authorName} />
-        </strong>
-        <span className="small muted">{formatDateTime(entry.createdAt)}</span>
-        <span className="spacer" />
-        <span className="mark-group">
-          <button
-            type="button"
-            className="mark-btn"
-            data-kind="UP"
-            aria-pressed={entry.myMark === 'UP'}
-            aria-label={`Отчёт по делу: ${entry.up}`}
-            disabled={readOnly || !entry.canMark || mark.isPending}
-            onClick={() => mark.mutate('UP')}
-            title={entry.canMark && !readOnly ? 'По делу' : 'Оценивать нельзя'}
-          >
-            ↑ {entry.up}
-          </button>
-          <button
-            type="button"
-            className="mark-btn"
-            data-kind="DOWN"
-            aria-pressed={entry.myMark === 'DOWN'}
-            aria-label={`Отчёт не по делу: ${entry.down}`}
-            disabled={readOnly || !entry.canMark || mark.isPending}
-            onClick={() => mark.mutate('DOWN')}
-            title={entry.canMark && !readOnly ? 'Не по делу' : 'Оценивать нельзя'}
-          >
-            ↓ {entry.down}
-          </button>
-        </span>
-      </div>
-
-      {entry.body && <p className="message-text">{entry.body}</p>}
-
-      {error && <Alert tone="error">{error}</Alert>}
-
-      {entry.files.length > 0 && (
-        <ul className="list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {entry.files.map((attachment) => (
-            <li className="row" key={attachment.id}>
-              <Button
-                variant="ghost"
-                small
-                onClick={() => void download(attachment.id, attachment.fileName)}
-                disabled={downloading === attachment.id}
-              >
-                {attachment.fileName}
-              </Button>
-              <span className="small muted">
-                {formatSize(attachment.sizeBytes)} · {formatDateTime(attachment.createdAt)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {entry.comments.length > 0 && (
-        <div className="stack" style={{ gap: 10, paddingLeft: 16 }}>
-          {entry.comments.map((item) => (
-            <CommentBlock
-              key={item.id}
-              taskId={taskId}
-              reportId={entry.id}
-              comment={item}
-              readOnly={readOnly}
-            />
-          ))}
-        </div>
-      )}
-
-      {!readOnly && (
-        <CommentForm
-          label={`Комментировать отчёт ${entry.authorName}`}
-          onSubmit={(body) => comment.mutate(body)}
-          pending={comment.isPending}
-        />
-      )}
-    </article>
-  );
-}
-
-/** Комментарий к отчёту с ответом лидера ровно одним уровнем (`BR-DISC-8`). */
-function CommentBlock({
-  taskId,
-  reportId,
-  comment,
-  readOnly,
-}: {
-  taskId: string;
-  reportId: string;
-  comment: ReportComment;
-  readOnly: boolean;
-}) {
-  const { api } = useSession();
-  const queryClient = useQueryClient();
-  const [replying, setReplying] = useState(false);
-
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['report', taskId] });
-
-  const mark = useMutation({
-    mutationFn: (kind: 'UP' | 'DOWN') => api.markReportComment(reportId, comment.id, kind),
-    onSuccess: refresh,
-  });
-
-  const reply = useMutation({
-    mutationFn: (body: string) => api.commentReport(reportId, body, comment.id),
-    onSuccess: () => {
-      setReplying(false);
-      refresh();
-    },
-  });
-
-  return (
-    <div className="stack" style={{ gap: 4 }}>
-      <div className="row">
-        <PersonAvatar
-          userId={comment.authorId}
-          name={comment.authorName}
-          hasAvatar={comment.authorHasAvatar}
-        />
-        <span>
-          <PersonName userId={comment.authorId} name={comment.authorName} />
-        </span>
-        <span className="small muted">{formatDateTime(comment.createdAt)}</span>
-      </div>
-      <p className="message-text">{comment.body}</p>
-      <div className="row">
-        <span className="mark-group">
-          <button
-            type="button"
-            className="mark-btn"
-            data-kind="UP"
-            aria-pressed={comment.myMark === 'UP'}
-            aria-label={`Комментарий по делу: ${comment.up}`}
-            disabled={readOnly || !comment.canMark || mark.isPending}
-            onClick={() => mark.mutate('UP')}
-          >
-            ↑ {comment.up}
-          </button>
-          <button
-            type="button"
-            className="mark-btn"
-            data-kind="DOWN"
-            aria-pressed={comment.myMark === 'DOWN'}
-            aria-label={`Комментарий не по делу: ${comment.down}`}
-            disabled={readOnly || !comment.canMark || mark.isPending}
-            onClick={() => mark.mutate('DOWN')}
-          >
-            ↓ {comment.down}
-          </button>
-        </span>
-        {!readOnly && !comment.reply && (
-          <Button variant="ghost" small onClick={() => setReplying((open) => !open)}>
-            Ответить
-          </Button>
-        )}
-      </div>
-
-      {comment.reply && (
-        <div className="replies" style={{ paddingLeft: 16 }}>
-          <div className="row">
-            <PersonAvatar
-              userId={comment.reply.authorId}
-              name={comment.reply.authorName}
-              hasAvatar={comment.reply.authorHasAvatar}
-              size="sm"
-            />
-            <span>
-              <PersonName userId={comment.reply.authorId} name={comment.reply.authorName} />
-            </span>
-            <span className="badge">лидер</span>
-            <span className="small muted">{formatDateTime(comment.reply.createdAt)}</span>
-          </div>
-          <p className="message-text">{comment.reply.body}</p>
-        </div>
-      )}
-
-      {replying && (
-        <CommentForm
-          label="Ответ на комментарий"
-          onSubmit={(body) => reply.mutate(body)}
-          pending={reply.isPending}
-        />
-      )}
-    </div>
-  );
-}
-
-function CommentForm({
-  label,
-  onSubmit,
-  pending,
-}: {
-  label: string;
-  onSubmit: (body: string) => void;
-  pending: boolean;
-}) {
-  const [body, setBody] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  return (
-    <form
-      className="stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!body.trim()) {
-          setError('Комментарий не может быть пустым');
-          return;
-        }
-        setError(null);
-        onSubmit(body.trim());
-        setBody('');
-      }}
-      noValidate
-    >
-      {error && <Alert tone="error">{error}</Alert>}
-      <label className="visually-hidden" htmlFor={`comment-${label}`}>
-        {label}
-      </label>
-      <textarea
-        id={`comment-${label}`}
-        className="textarea"
-        placeholder="Комментарий…"
-        value={body}
-        onChange={(event) => setBody(event.target.value)}
-      />
-      <div>
-        <Button type="submit" variant="ghost" small disabled={pending}>
-          Отправить
-        </Button>
-      </div>
     </form>
   );
 }

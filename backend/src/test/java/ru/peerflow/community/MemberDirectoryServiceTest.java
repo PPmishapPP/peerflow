@@ -2,6 +2,7 @@ package ru.peerflow.community;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -177,10 +178,13 @@ class MemberDirectoryServiceTest extends PostgresTestBase {
     void overviewCarriesRegistrationDate() {
         MemberProfileResponse profile = directoryService.overview(anna.getId(), boris.getId());
 
+        // Postgres хранит микросекунды и округляет их, а `Instant` до
+        // перезагрузки — нано. Сверяем с точностью до микросекунды, а не на
+        // равенство: иначе тест падал бы от одного наносекундного разряда.
         assertThat(profile.registeredAt())
                 .as("дата регистрации — сохранённый момент, его считает сервер")
-                // Postgres хранит микросекунды, а `Instant` до перезагрузки — нано.
-                .isEqualTo(boris.getCreatedAt().truncatedTo(ChronoUnit.MICROS));
+                .isCloseTo(boris.getCreatedAt(),
+                        within(1, ChronoUnit.MICROS));
     }
 
     @Test

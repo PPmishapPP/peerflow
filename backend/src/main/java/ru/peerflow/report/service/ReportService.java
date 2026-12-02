@@ -33,6 +33,7 @@ import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.report.domain.Attachment;
 import ru.peerflow.report.domain.BudgetExpense;
 import ru.peerflow.report.domain.Report;
+import ru.peerflow.report.domain.ReportAuthorRole;
 import ru.peerflow.report.domain.ReportComment;
 import ru.peerflow.report.domain.ReportCommentReaction;
 import ru.peerflow.report.domain.ReportReaction;
@@ -46,39 +47,50 @@ import ru.peerflow.report.web.dto.CommentRequest;
 import ru.peerflow.report.web.dto.ReportCommentResponse;
 import ru.peerflow.report.web.dto.ReportEntry;
 import ru.peerflow.report.web.dto.ReportResponse;
+import ru.peerflow.report.web.dto.SubtaskReportResponse;
 import ru.peerflow.report.web.mapper.ReportMapper;
+import ru.peerflow.subtask.domain.Subtask;
+import ru.peerflow.subtask.repo.SubtaskRepository;
+import ru.peerflow.subtask.service.SubtaskAccess;
+import ru.peerflow.subtask.service.SubtaskNotFoundException;
 import ru.peerflow.task.domain.Task;
 import ru.peerflow.task.domain.TaskStage;
 import ru.peerflow.task.repo.TaskRepository;
 import ru.peerflow.task.service.TaskNotFoundException;
 
 /**
- * Отчёты лидера, комментарии к ним и траты бюджета задачи
- * ({@code BR-LIFE-7}, {@code BR-REPORT-1}, {@code BR-REPORT-2},
- * {@code BR-BUDGET-4}).
+ * Отчёты лидера и исполнителя, комментарии к ним и траты бюджета задачи
+ * ({@code BR-LIFE-7}, {@code BR-SUB-4}, {@code BR-REPORT-1},
+ * {@code BR-REPORT-2}, {@code BR-BUDGET-4}).
  *
- * <p>Отчёт — самостоятельная запись под задачей, а не сообщение обсуждения
- * ({@code BR-LIFE-7}): только так сообщество отличает исполнителя от
+ * <p>Отчёт — самостоятельная запись под задачей или подзадачей, а не сообщение
+ * обсуждения ({@code BR-LIFE-7}): только так сообщество отличает исполнителя от
  * комментатора. Текст и файлы одного отчёта сохраняются одной транзакцией:
  * человек отправляет отчёт один раз, а не «сначала текст, потом файл».
  *
- * <p>Публикует отчёты лидер задачи: это его исполнительный мандат
- * ({@code BR-LEGIT-4}, {@code BR-LIFE-6}). Проверка обязательна, иначе отчёт
- * «от лица лидера» мог бы написать любой член. Читать отчёты может любой член
- * сообщества — они и нужны сообществу для решения «выполнено / нет»
- * ({@code BR-LIFE-9}).
+ * <p>Владельцев у отчёта два и ровно один за раз
+ * ({@code design.md}, решение 2). Поэтому запросы идут парами — задача и
+ * подзадача, — а корень для бюджета, сообщества и заморозки даёт
+ * {@link Report#ownerTask()}.
  *
- * <p>Комментировать отчёт может любой член, а отвечать на комментарий — только
- * лидер и ровно одним уровнем ({@code BR-DISC-8}). Это правило живёт в
- * {@link ReportComment}, а сервис только сообщает ему, лидер ли автор.
+ * <p>Право писать отчёт спрашивает не «лидер ли это», а «ведущий ли это»
+ * ({@code design.md}, решение 3): под задачей ведущий — действующий лидер, под
+ * подзадачей — её исполнитель или действующий лидер задачи. Это правило живёт в
+ * {@link SubtaskAccess}, чтобы «можно отчёт» и «можно ответ на комментарий» не
+ * разъехались.
  *
- * <p>Траты бюджета пишет лидер ({@code BR-BUDGET-4}). Сумма всех трат
- * действующего мандата не может превысить бюджет: в MVP деньги виртуальны
- * ({@code BR-BUDGET-1}), но учёт обязан сходиться, иначе «остаток» перестал бы
- * быть числом.
+ * <p>Читать отчёты может любой член сообщества — они и нужны сообществу для
+ * решения «выполнено / нет» ({@code BR-LIFE-9}).
  *
- * <p>Закрытая задача только читается ({@code BR-TASK-5}): новые отчёты,
- * комментарии, метки и траты в неё не принимаются.
+ * <p>Траты бюджета пишет только лидер задачи ({@code BR-BUDGET-4},
+ * {@code BR-SUB-6}): у подзадачи своего бюджета нет, и исполнитель через неё
+ * бюджетом не распоряжается. Сумма всех трат действующего мандата не может
+ * превысить бюджет: в MVP деньги виртуальны ({@code BR-BUDGET-1}), но учёт
+ * обязан сходиться, иначе «остаток» перестал бы быть числом.
+ *
+ * <p>Закрытая задача только читается ({@code BR-TASK-5}, {@code BR-SUB-9}):
+ * новые отчёты, комментарии, метки и траты не принимаются ни в задачу, ни в её
+ * подзадачи.
  */
 @Service
 @RequiredArgsConstructor
@@ -89,8 +101,10 @@ public class ReportService {
     private final AttachmentRepository attachmentRepository;
     private final BudgetExpenseRepository expenseRepository;
     private final TaskRepository taskRepository;
+    private final SubtaskRepository subtaskRepository;
     private final UserRepository userRepository;
     private final LeaderMandateRepository mandateRepository;
+    private final SubtaskAccess access;
     private final ReportStorage storage;
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
@@ -98,7 +112,7 @@ public class ReportService {
     private final ReportMapper reportMapper;
 
     /**
-     * Публикует отчёт: текст, файл или оба ({@code BR-LIFE-7}).
+     * Публикует отчёт под задачей: текст, файл или оба ({@code BR-LIFE-7}).
      *
      * @param memberId аккаунт из токена
      * @param taskId   задача
@@ -120,36 +134,59 @@ public class ReportService {
         Task task = loadTask(member, taskId);
         requireLeader(task, member);
 
-        boolean hasText = text != null && !text.isBlank();
-        boolean hasFile = file != null && !file.isEmpty();
-        if (!hasText && !hasFile) {
-            throw new IllegalArgumentException("отчёт не может быть пустым");
-        }
+        requireContent(text, file);
+        Report report = save(Report.create(
+                task, member, textOrEmpty(text), ReportAuthorRole.LEADER, clock.instant()), text, file, member);
 
-        // Файл сохраняем до записи в базу: если диск недоступен, в базе не
-        // останется вложения, которое нечем открыть.
-        String path = hasFile ? storage.store(file) : null;
-
-        Report report = reportRepository.save(
-                Report.create(task, member, hasText ? text : "", clock.instant()));
-        if (hasFile) {
-            attachmentRepository.save(Attachment.attach(
-                    report,
-                    member,
-                    path,
-                    originalName(file),
-                    file.getContentType(),
-                    file.getSize(),
-                    clock.instant()));
-        }
-
-        // BR-LIFE-7: новый отчёт — «горячая» поверхность задачи. Одно событие
-        // на публикацию, даже если пришли и текст, и файл: для клиента это
-        // один новый отчёт, а не два повода перерисовать экран.
         events.publishTaskAfterCommit(
                 task.getCommunity(), EventType.REPORT_POSTED, task.getId());
 
         return reportOf(task, member);
+    }
+
+    /**
+     * Публикует отчёт под подзадачей ({@code BR-SUB-4}).
+     *
+     * <p>Писать может исполнитель подзадачи или действующий лидер задачи.
+     * Исполнитель получает в отчёте роль {@code EXECUTOR}, лидер — {@code LEADER},
+     * чтобы клиент показывал автора отличимо. Роль фиксируется в момент
+     * публикации: после смены лидера старый отчёт не должен «переписаться».
+     *
+     * @param memberId  аккаунт из токена
+     * @param taskId    задача
+     * @param subtaskId подзадача
+     * @param text      текст отчёта; может быть пустым, если есть файл
+     * @param file      приложенный файл; может отсутствовать
+     * @return состояние отчётов подзадачи после публикации
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     * @throws TaskNotFoundException       если задачи нет в этом сообществе
+     * @throws SubtaskNotFoundException    если подзадачи нет в этой задаче
+     * @throws NotLeaderException          если отчёт публикует не ведущий
+     * @throws IllegalStateException       если задача закрыта
+     * @throws IllegalArgumentException    если нет ни текста, ни файла
+     * @throws IOException                 если файл не удалось сохранить
+     */
+    @Transactional
+    public SubtaskReportResponse postToSubtask(UUID memberId, UUID taskId, UUID subtaskId,
+                                               String text, MultipartFile file) throws IOException {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+        task.requireWorkOpen("отчёт по подзадаче доступен только задаче в работе");
+        LeaderMandate leader = access.leaderOf(task).orElse(null);
+        Subtask subtask = loadSubtask(task, subtaskId);
+        access.requireLead(subtask, member, leader);
+
+        requireContent(text, file);
+        ReportAuthorRole role = access.isTaskLeader(member, leader)
+                ? ReportAuthorRole.LEADER
+                : ReportAuthorRole.EXECUTOR;
+        Report report = save(Report.create(
+                subtask, member, textOrEmpty(text), role, clock.instant()), text, file, member);
+
+        events.publishTaskAfterCommit(
+                task.getCommunity(), EventType.REPORT_POSTED, task.getId());
+
+        return subtaskReportOf(subtask, member);
     }
 
     /**
@@ -165,6 +202,27 @@ public class ReportService {
     public ReportResponse report(UUID memberId, UUID taskId) {
         User member = loadActiveMember(memberId);
         return reportOf(loadTask(member, taskId), member);
+    }
+
+    /**
+     * Отчёты подзадачи ({@code BR-SUB-4}).
+     *
+     * <p>Бюджета и трат в ответе нет: у подзадачи их не бывает
+     * ({@code BR-SUB-6}). Бюджет задачи человек видит на её странице.
+     *
+     * @param memberId  аккаунт из токена
+     * @param taskId    задача
+     * @param subtaskId подзадача
+     * @return отчёты подзадачи глазами клиента
+     * @throws MembershipRequiredException если аккаунт не действующий член
+     * @throws TaskNotFoundException       если задачи нет в этом сообществе
+     * @throws SubtaskNotFoundException    если подзадачи нет в этой задаче
+     */
+    @Transactional(readOnly = true)
+    public SubtaskReportResponse subtaskReport(UUID memberId, UUID taskId, UUID subtaskId) {
+        User member = loadActiveMember(memberId);
+        Task task = loadTask(member, taskId);
+        return subtaskReportOf(loadSubtask(task, subtaskId), member);
     }
 
     /**
@@ -214,7 +272,7 @@ public class ReportService {
      * @throws MembershipRequiredException если аккаунт не действующий член
      * @throws ReportNotFoundException     если отчёта нет в этом сообществе
      * @throws IllegalStateException       если задача закрыта или отвечает не
-     *                                     лидер
+     *                                     ведущий
      * @throws IllegalArgumentException    если текст пуст или ответ глубже
      *                                     одного уровня
      */
@@ -223,12 +281,12 @@ public class ReportService {
                                                CommentRequest request) {
         User member = loadActiveMember(memberId);
         Report report = loadReport(member, reportId);
-        Task task = report.getTask();
+        Task task = report.ownerTask();
         task.requireWorkOpen("комментировать отчёт можно только в задаче в работе");
 
         ReportComment parent = loadParent(report, request.parentId());
         ReportComment comment = ReportComment.create(
-                report, member, parent, request.body(), isLeader(task, member),
+                report, member, parent, request.body(), isLead(report, member),
                 clock.instant());
         commentRepository.save(comment);
 
@@ -257,8 +315,7 @@ public class ReportService {
     public ReportEntry markReport(UUID memberId, UUID reportId, RelevanceMark mark) {
         User member = loadActiveMember(memberId);
         Report report = loadReport(member, reportId);
-        Task task = report.getTask();
-        task.requireWorkOpen("оценивать отчёт можно только в задаче в работе");
+        report.ownerTask().requireWorkOpen("оценивать отчёт можно только в задаче в работе");
         report.react(member, mark);
         return entryOf(report, member, filesOf(List.of(report)));
     }
@@ -283,8 +340,8 @@ public class ReportService {
                                              RelevanceMark mark) {
         User member = loadActiveMember(memberId);
         ReportComment comment = loadComment(member, reportId, commentId);
-        Task task = comment.getReport().getTask();
-        task.requireWorkOpen("оценивать комментарий можно только в задаче в работе");
+        comment.getReport().ownerTask()
+                .requireWorkOpen("оценивать комментарий можно только в задаче в работе");
         comment.react(member, mark);
         return commentResponse(comment, member, clock.instant());
     }
@@ -304,7 +361,7 @@ public class ReportService {
         User member = loadActiveMember(memberId);
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .filter(found -> Objects.equals(
-                        found.getReport().getTask().getCommunity(),
+                        found.getReport().ownerTask().getCommunity(),
                         member.getCommunity()))
                 .orElseThrow(() -> new AttachmentNotFoundException(attachmentId));
         return new AttachmentFile(attachment, storage.resolve(attachment.getPath()));
@@ -339,6 +396,28 @@ public class ReportService {
                         && isLeader(task, viewer));
     }
 
+    private SubtaskReportResponse subtaskReportOf(Subtask subtask, User viewer) {
+        List<Report> reports = reportRepository.findAllForSubtask(subtask);
+        Map<UUID, List<Attachment>> filesByReport = filesOf(reports);
+
+        List<ReportEntry> entries = new ArrayList<>();
+        for (Report report : reports) {
+            entries.add(entryOf(report, viewer, filesByReport));
+        }
+
+        Task task = subtask.getTask();
+        return new SubtaskReportResponse(
+                subtask.getId(),
+                task.getId(),
+                entries,
+                task.getStage() == TaskStage.IN_WORK
+                        && access.isLead(subtask, viewer,
+                                access.leaderOf(task).orElse(null)),
+                // BR-SUB-9: закрытая задача замораживает ветку целиком —
+                // отчёты читаются, но комментарии и метки уже не принимаются.
+                task.getStage() != TaskStage.IN_WORK);
+    }
+
     /**
      * Файлы набора отчётов одним запросом — иначе по запросу на отчёт.
      */
@@ -371,12 +450,16 @@ public class ReportService {
                 report.getAuthor().hasAvatar(),
                 report.getBody(),
                 report.getCreatedAt(),
+                // BR-SUB-4: роль автора зафиксирована в момент публикации, а
+                // не выводится из текущего мандата — иначе старый отчёт лидера
+                // после обгона показывался бы отчётом исполнителя.
+                report.getAuthorRole(),
                 report.upCount(),
                 report.downCount(),
                 mine == null ? null : mine.getKind(),
                 // BR-REL-1: свой отчёт оценивать нельзя, и кнопки должны быть
                 // недоступны, а не отклонять нажатие после отправки.
-                report.getTask().getStage() == TaskStage.IN_WORK
+                report.ownerTask().getStage() == TaskStage.IN_WORK
                         && !Objects.equals(report.getAuthor(), viewer),
                 files,
                 commentsOf(report, viewer));
@@ -436,7 +519,7 @@ public class ReportService {
                 relevance.score(),
                 relevance.waitingForReview(),
                 mine == null ? null : mine.getKind(),
-                comment.getReport().getTask().getStage() == TaskStage.IN_WORK
+                comment.getReport().ownerTask().getStage() == TaskStage.IN_WORK
                         && !Objects.equals(comment.getAuthor(), viewer),
                 reply == null ? null : commentResponse(reply, viewer, now));
     }
@@ -501,6 +584,65 @@ public class ReportService {
                 .orElse(false);
     }
 
+    /**
+     * Является ли человек ведущим отчёта ({@code design.md}, решение 3).
+     *
+     * <p>Под задачей ведущий — её действующий лидер; под подзадачей — исполнитель
+     * или действующий лидер задачи. Эти два случая различаются владельцем, а не
+     * отдельной проверкой в вызывающем коде.
+     *
+     * @param report отчёт
+     * @param member член сообщества
+     * @return {@code true}, если он вправе отвечать на комментарии
+     */
+    private boolean isLead(Report report, User member) {
+        Task task = report.ownerTask();
+        if (isLeader(task, member)) {
+            return true;
+        }
+        Subtask subtask = report.getSubtask();
+        return subtask != null
+                && access.isExecutor(subtask, member,
+                        mandateRepository.findActive(task).orElse(null));
+    }
+
+    private void requireContent(String text, MultipartFile file) {
+        boolean hasText = text != null && !text.isBlank();
+        boolean hasFile = file != null && !file.isEmpty();
+        if (!hasText && !hasFile) {
+            throw new IllegalArgumentException("отчёт не может быть пустым");
+        }
+    }
+
+    private String textOrEmpty(String text) {
+        return text == null || text.isBlank() ? "" : text;
+    }
+
+    /**
+     * Сохраняет отчёт и его файл одной транзакцией.
+     *
+     * <p>Файл сохраняется до записи в базу: если диск недоступен, в базе не
+     * останется вложения, которое нечем открыть.
+     */
+    private Report save(Report report, String text, MultipartFile file, User author)
+            throws IOException {
+        boolean hasFile = file != null && !file.isEmpty();
+        String path = hasFile ? storage.store(file) : null;
+
+        Report saved = reportRepository.save(report);
+        if (hasFile) {
+            attachmentRepository.save(Attachment.attach(
+                    saved,
+                    author,
+                    path,
+                    originalName(file),
+                    file.getContentType(),
+                    file.getSize(),
+                    clock.instant()));
+        }
+        return saved;
+    }
+
     private ReportComment loadParent(Report report, String parentId) {
         if (parentId == null || parentId.isBlank()) {
             return null;
@@ -534,7 +676,7 @@ public class ReportService {
         Objects.requireNonNull(reportId, "отчёт обязателен");
         return reportRepository.findByIdWithDetails(reportId)
                 .filter(report -> Objects.equals(
-                        report.getTask().getCommunity(), member.getCommunity()))
+                        report.ownerTask().getCommunity(), member.getCommunity()))
                 .orElseThrow(() -> new ReportNotFoundException(reportId));
     }
 
@@ -546,7 +688,7 @@ public class ReportService {
                 // (BR-REPORT-2).
                 .filter(comment -> Objects.equals(comment.getReport().getId(), reportId))
                 .filter(comment -> Objects.equals(
-                        comment.getReport().getTask().getCommunity(),
+                        comment.getReport().ownerTask().getCommunity(),
                         member.getCommunity()))
                 .orElseThrow(() -> new CommentNotFoundException(commentId));
     }
@@ -556,6 +698,13 @@ public class ReportService {
         return taskRepository.findByIdWithProposal(taskId)
                 .filter(task -> Objects.equals(task.getCommunity(), member.getCommunity()))
                 .orElseThrow(() -> new TaskNotFoundException(taskId));
+    }
+
+    private Subtask loadSubtask(Task task, UUID subtaskId) {
+        Objects.requireNonNull(subtaskId, "подзадача обязательна");
+        return subtaskRepository.findByIdWithTask(subtaskId)
+                .filter(found -> Objects.equals(found.getTask().getId(), task.getId()))
+                .orElseThrow(() -> new SubtaskNotFoundException(subtaskId));
     }
 
     private User loadActiveMember(UUID userId) {
