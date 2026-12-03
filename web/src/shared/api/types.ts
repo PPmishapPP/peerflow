@@ -354,7 +354,8 @@ export interface Candidate {
   /** Есть ли у кандидата фото (`BR-WEB-12`). */
   hasAvatar: boolean;
   support: number;
-  price: number;
+  /** Цена кандидата; `null` у постоянной работы (`BR-LEADER-1`, `BR-BUDGET-11`). */
+  price: number | null;
   me: boolean;
 }
 

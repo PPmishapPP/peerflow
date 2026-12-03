@@ -72,6 +72,27 @@ describe('раздел «Предложения»', () => {
     expect(screen.getAllByText('Ждёт оценки')).toHaveLength(1);
   });
 
+  it('у постоянной работы показывает ставку, а не потолок (BR-WORK-2)', async () => {
+    renderScreen(<ProposalListScreen />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue([
+          makeProposal({
+            id: 's1',
+            title: 'Мыть подъезд',
+            kind: 'STANDING',
+            budget: 0,
+            rate: 100,
+          }),
+        ]),
+      },
+    });
+
+    // Потолок у постоянной работы нулевой, и «0 ₽ потолок» читался бы как
+    // бесплатная работа. Стоимость постоянной работы — ставка в сутки.
+    expect(await screen.findByText('100 ₽ в сутки')).toBeInTheDocument();
+    expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+  });
+
   it('своё предложение помечено, метки недоступны', async () => {
     renderScreen(<ProposalListScreen />, {
       api: {

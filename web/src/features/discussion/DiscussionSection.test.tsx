@@ -103,6 +103,18 @@ describe('обсуждение', () => {
     expect(screen.getAllByRole('button', { name: 'По делу: 5' })[0]).toBeEnabled();
   });
 
+  it('в архиве решённого предложения формы сообщения нет (BR-LIFE-2)', async () => {
+    renderScreen(<DiscussionSection proposalId="p1" readOnly />, {
+      api: { thread: vi.fn().mockResolvedValue(makeThread([makeMessage({ id: 'm1' })])) },
+    });
+
+    await screen.findByText('Предложение решено: обсуждение открыто только для чтения.');
+    expect(screen.queryByLabelText('Сообщение')).not.toBeInTheDocument();
+    // Атрибут `hidden` не годится: у `.stack` свой `display`, и он молча
+    // перебивается стилем — поэтому формы именно нет в разметке.
+    expect(document.querySelector('form')).toBeNull();
+  });
+
   it('имя автора — ссылка в его профиль (BR-WEB-13)', async () => {
     renderScreen(<DiscussionSection proposalId="p1" />, {
       api: {

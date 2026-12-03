@@ -80,7 +80,9 @@ export function ProposalDetailScreen() {
             <div className="stack">
               <div className="row">
                 <span className="badge">{stageLabel[item.stage]}</span>
-                {item.waitingForReview && <span className="badge badge-warning">Ждёт оценки</span>}
+                {item.waitingForReview && !closed && (
+                  <span className="badge badge-warning">Ждёт оценки</span>
+                )}
               </div>
               <h1>{item.title}</h1>
               <p className="row muted small">
@@ -99,7 +101,13 @@ export function ProposalDetailScreen() {
             <p className="message-text">{item.description}</p>
 
             <div className="row">
-              <span className="badge">{formatMoney(item.budget)} потолок</span>
+              {item.kind === 'STANDING' ? (
+                <span className="badge">
+                  {formatMoney(item.rate ?? 0)} в сутки
+                </span>
+              ) : (
+                <span className="badge">{formatMoney(item.budget)} потолок</span>
+              )}
               <span className="spacer" />
               {!closed ? (
                 <ProposalMarks proposal={item} />

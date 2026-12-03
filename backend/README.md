@@ -48,6 +48,7 @@
    | `PEERFLOW_DB_URL` | JDBC-URL, например `jdbc:postgresql://localhost:5432/peerflow` |
    | `PEERFLOW_DB_USERNAME` | пользователь БД |
    | `PEERFLOW_DB_PASSWORD` | пароль БД |
+   | `PEERFLOW_STORAGE_ROOT` | каталог вложений; у сквозного прогона — `storage-e2e`, чтобы файлы не смешивались с ручным стендом |
 
 Схему создаёт и меняет только Flyway (`spring.jpa.hibernate.ddl-auto=validate`),
 при старте Hibernate лишь сверяет сущности с таблицами.

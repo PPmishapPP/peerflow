@@ -30,6 +30,11 @@ export type LegitimacySubject =
  * <p>Передать доверие можно только кандидату; возврат — отдельное действие.
  * Пока лидера нет, задача ждёт поддержанного кандидата и остаётся в работе
  * (`BR-TASK-4`).
+ *
+ * <p>У закрытой задачи и у решённого предложения блока нет вовсе: действия там
+ * невозможны, и рисовать их значило бы обещать отказ (`BR-WEB-15`). Возвращать
+ * `null`, а не атрибут `hidden`: у `.stack` свой `display`, и атрибут молча
+ * перебивался бы стилем.
  */
 export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
   const { api } = useSession();
@@ -38,8 +43,24 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
   const [error, setError] = useState<string | null>(null);
 
   const subjectId = subject.kind === 'proposal' ? subject.proposal.id : subject.task.id;
-  const ceiling =
-    subject.kind === 'proposal' ? subject.proposal.budget : subject.task.ceiling;
+  // У постоянной работы цены кандидата нет вовсе (`BR-LEADER-1`,
+  // `BR-BUDGET-11`): стоимость — ставка в сутки, и торг о ней не идёт.
+  const standing =
+    subject.kind === 'proposal'
+      ? subject.proposal.kind === 'STANDING'
+      : subject.task.kind === 'STANDING';
+  const ceiling = standing
+    ? null
+    : subject.kind === 'proposal'
+      ? subject.proposal.budget
+      : subject.task.ceiling;
+
+  // Решённое предложение и закрытая задача только читаются (`BR-LIFE-2`,
+  // `BR-TASK-5`): новых кандидатов и передач доверия там быть не может.
+  const closed =
+    subject.kind === 'proposal'
+      ? subject.proposal.stage !== 'DISCUSSION'
+      : subject.task.stage === 'CLOSED';
 
   const board = useQuery({
     queryKey: ['legitimacy', subject.kind, subjectId],
@@ -47,6 +68,7 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
       subject.kind === 'proposal'
         ? api.legitimacy(subjectId)
         : api.taskLegitimacy(subjectId),
+    enabled: !closed,
   });
 
   const refresh = (updated: LegitimacyBoard) => {
@@ -78,7 +100,7 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
   });
 
   const nominate = useMutation({
-    mutationFn: (amount: number) =>
+    mutationFn: (amount: number | null) =>
       subject.kind === 'proposal'
         ? api.nominate(subjectId, amount)
         : api.nominateForTask(subjectId, amount),
@@ -88,6 +110,12 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
     },
     onError: fail,
   });
+
+  if (closed) {
+    // Закрытый предмет легитимности не показывает: там нечего решать и
+    // некого поддерживать, а старые кандидаты — уже история задачи.
+    return null;
+  }
 
   if (board.isLoading) {
     return <Skeleton count={1} />;
@@ -178,7 +206,9 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
               </strong>
               {candidate.me && <span className="badge">это вы</span>}
               <span className="spacer" />
-              <span className="small muted">{formatMoney(candidate.price)}</span>
+              {candidate.price != null && (
+                <span className="small muted">{formatMoney(candidate.price)}</span>
+              )}
             </div>
             <div className="row small muted">
               <span>поддержка {candidate.support}</span>
@@ -192,12 +222,16 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
                 >
                   Вернуть доверие
                 </Button>
+              ) : candidate.me ? (
+                // Себе доверие передать нельзя (`BR-LEGIT-5`): это текущее
+                // состояние, а не действие. Поэтому кнопки нет, а не «недоступна».
+                <span className="small">ваша поддержка у вас</span>
               ) : (
                 <Button
                   variant="primary"
                   small
                   onClick={() => delegate.mutate(candidate.memberId)}
-                  disabled={delegate.isPending || candidate.me}
+                  disabled={delegate.isPending}
                 >
                   Передать доверие
                 </Button>
@@ -212,6 +246,10 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
           className="stack"
           onSubmit={(event) => {
             event.preventDefault();
+            if (standing) {
+              nominate.mutate(null);
+              return;
+            }
             const amount = Number(price);
             if (!Number.isFinite(amount) || amount <= 0) {
               setError('Назовите цену: за сколько вы выполните задачу');
@@ -220,29 +258,43 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
             nominate.mutate(Math.round(amount));
           }}
         >
-          <div className="row" style={{ alignItems: 'flex-end' }}>
-            <div className="field" style={{ flex: '1 1 220px' }}>
-              <label className="field-label" htmlFor="candidate-price">
-                Выдвинуться с ценой, ₽
-              </label>
-              <input
-                id="candidate-price"
-                className="input"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                step={1}
-                value={price}
-                onChange={(event) => setPrice(event.target.value)}
-              />
+          {standing ? (
+            <div className="row">
+              <Button type="submit" variant="ghost" disabled={nominate.isPending}>
+                Выдвинуться
+              </Button>
+              <span className="field-hint">
+                У постоянной работы цены нет: стоимость — ставка в сутки.
+              </span>
             </div>
-            <Button type="submit" variant="ghost" disabled={nominate.isPending}>
-              Выдвинуться
-            </Button>
-          </div>
-          <span className="field-hint">
-            Цена не может превышать потолок {formatMoney(ceiling)}.
-          </span>
+          ) : (
+            <>
+              <div className="row" style={{ alignItems: 'flex-end' }}>
+                <div className="field" style={{ flex: '1 1 220px' }}>
+                  <label className="field-label" htmlFor="candidate-price">
+                    Выдвинуться с ценой, ₽
+                  </label>
+                  <input
+                    id="candidate-price"
+                    className="input"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                  />
+                </div>
+                <Button type="submit" variant="ghost" disabled={nominate.isPending}>
+                  Выдвинуться
+                </Button>
+              </div>
+              <span className="field-hint">
+                Цена не может превышать потолок{' '}
+                {ceiling == null ? '' : formatMoney(ceiling)}.
+              </span>
+            </>
+          )}
         </form>
       )}
     </section>

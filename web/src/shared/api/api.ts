@@ -140,14 +140,14 @@ export interface Api {
   legitimacy(proposalId: string): Promise<LegitimacyBoard>;
   delegate(proposalId: string, candidateId: string): Promise<LegitimacyBoard>;
   revokeLegitimacy(proposalId: string): Promise<LegitimacyBoard>;
-  nominate(proposalId: string, price: number): Promise<LegitimacyBoard>;
+  nominate(proposalId: string, price: number | null): Promise<LegitimacyBoard>;
   myLegitimacy(): Promise<MyLegitimacy>;
 
   /** Легитимность после решения — по задаче (`BR-LEGIT-2`). */
   taskLegitimacy(taskId: string): Promise<LegitimacyBoard>;
   delegateToTask(taskId: string, candidateId: string): Promise<LegitimacyBoard>;
   revokeTaskLegitimacy(taskId: string): Promise<LegitimacyBoard>;
-  nominateForTask(taskId: string, price: number): Promise<LegitimacyBoard>;
+  nominateForTask(taskId: string, price: number | null): Promise<LegitimacyBoard>;
 
   report(taskId: string): Promise<Report>;
   publishReport(taskId: string, form: FormData): Promise<unknown>;

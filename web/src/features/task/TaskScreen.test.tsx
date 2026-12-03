@@ -146,8 +146,13 @@ describe('страница задачи', () => {
     );
     expect(screen.queryByRole('heading', { name: 'Опубликовать отчёт' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Запустить закрытие' })).not.toBeInTheDocument();
+    // Нелидеру нечего объяснять: абзаца «вы не лидер» больше нет — запуск
+    // закрытия просто не его действие.
     expect(
-      await screen.findByText(/запуск закрытия доступен только лидеру/),
+      screen.queryByText(/запуск закрытия доступен только лидеру/),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/Процедуру закрытия запускает лидер задачи/),
     ).toBeInTheDocument();
   });
 
@@ -238,7 +243,15 @@ describe('страница задачи', () => {
 
   it('закрытая задача остаётся читаемой, но новых действий не принимает', async () => {
     renderTask({
-      task: { stage: 'CLOSED', leader: true, decidedAt: '2026-11-10T10:00:00Z' },
+      // Закрытие завершает мандат (`BR-LIFE-9`), поэтому `leaderName` в ответе
+      // сервера уже `null`: шапка не называет лидера закрытой задачи.
+      task: {
+        stage: 'CLOSED',
+        leaderId: null,
+        leaderName: null,
+        leader: true,
+        decidedAt: '2026-11-10T10:00:00Z',
+      },
       report: { canReport: false, reports: [makeReportEntry({ id: 'r1', body: 'Итог' })] },
       closure: { stage: 'CLOSED', open: false, status: 'Задача закрыта' },
     });
@@ -248,6 +261,18 @@ describe('страница задачи', () => {
     expect(screen.queryByLabelText(/Комментировать отчёт/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Опубликовать отчёт' })).not.toBeInTheDocument();
     expect(screen.queryByText(/репутацию/)).not.toBeInTheDocument();
+    // Выдвижение и передача доверия — действия в работе, в закрытой задаче их
+    // нет (`BR-TASK-5`).
+    expect(screen.queryByRole('heading', { name: 'Легитимность' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Выдвинуться' })).not.toBeInTheDocument();
+    // Бюджета у закрытой задачи уже нет: число читалось бы как действующее.
+    expect(screen.queryByRole('heading', { name: 'Бюджет' })).not.toBeInTheDocument();
+    // Шапка не приглашает ждать лидера: работа закончена (`BR-TASK-7`).
+    expect(screen.getByText('работа закрыта')).toBeInTheDocument();
+    expect(screen.queryByText(/ждём кандидата/)).not.toBeInTheDocument();
+    // Поблагодарить за закрытую задачу можно — это и есть путь репутации
+    // (`BR-RECOG-3`).
+    expect(await screen.findByRole('heading', { name: 'Поблагодарить' })).toBeInTheDocument();
   });
 
   it('задача без лидера ждёт кандидата и остаётся в работе', async () => {

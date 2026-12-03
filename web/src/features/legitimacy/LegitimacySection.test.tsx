@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
-import { makeLegitimacyBoard, makeProposal, makeTask } from '../../test/fakes';
+import { makeLegitimacyBoard, makeProposal, makeStandingTask, makeTask } from '../../test/fakes';
 import { LegitimacySection } from './LegitimacySection';
 
 /**
@@ -253,5 +253,89 @@ describe('легитимность', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Выдвинуться' }));
 
     await waitFor(() => expect(nominateForTask).toHaveBeenCalledWith('t1', 7000));
+  });
+
+  it('своему кандидату кнопки передачи доверия нет (BR-LEGIT-5)', async () => {
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({
+            proposalId: 'p1',
+            taskId: 't1',
+            candidates: [
+              {
+                memberId: 'u1',
+                displayName: 'Анна',
+                hasAvatar: false,
+                support: 2,
+                price: 8_000,
+                me: true,
+              },
+            ],
+          }),
+        ),
+      },
+    });
+
+    expect(await screen.findByText('поддержка 2')).toBeInTheDocument();
+    // Себе доверие передать нельзя — это состояние, а не действие: кнопки нет
+    // вовсе, а не «недоступна» (`BR-LEGIT-5`).
+    expect(screen.queryByRole('button', { name: 'Передать доверие' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Вернуть доверие' })).not.toBeInTheDocument();
+    expect(screen.getByText('ваша поддержка у вас')).toBeInTheDocument();
+  });
+
+  it('постоянная работа выдвигается без цены (BR-LEADER-1, BR-BUDGET-11)', async () => {
+    const nominateForTask = vi
+      .fn()
+      .mockResolvedValue(makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }));
+    const standingTask = makeStandingTask({ id: 't1', leaderId: null, leaderName: null });
+
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task: standingTask }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1', leader: null }),
+        ),
+        nominateForTask,
+      },
+    });
+
+    // Поля цены у постоянной работы нет: стоимость — ставка в сутки.
+    expect(await screen.findByRole('button', { name: 'Выдвинуться' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Выдвинуться с ценой/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Выдвинуться' }));
+
+    await waitFor(() => expect(nominateForTask).toHaveBeenCalledWith('t1', null));
+  });
+
+  it('закрытая задача не показывает выдвижение и доверие (BR-TASK-5)', async () => {
+    const taskLegitimacy = vi.fn();
+    renderScreen(
+      <LegitimacySection
+        subject={{ kind: 'task', task: makeTask({ id: 't1', stage: 'CLOSED' }) }}
+      />,
+      { api: { taskLegitimacy } },
+    );
+
+    await waitFor(() => expect(taskLegitimacy).not.toHaveBeenCalled());
+    expect(screen.queryByRole('heading', { name: 'Легитимность' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Выдвинуться' })).not.toBeInTheDocument();
+  });
+
+  it('решённое предложение тоже не показывает блок (BR-LIFE-2)', async () => {
+    const legitimacy = vi.fn();
+    renderScreen(
+      <LegitimacySection
+        subject={{
+          kind: 'proposal',
+          proposal: makeProposal({ id: 'p1', stage: 'ACCEPTED' }),
+        }}
+      />,
+      { api: { legitimacy } },
+    );
+
+    await waitFor(() => expect(legitimacy).not.toHaveBeenCalled());
+    expect(screen.queryByRole('heading', { name: 'Легитимность' })).not.toBeInTheDocument();
   });
 });

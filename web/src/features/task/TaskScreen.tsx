@@ -28,6 +28,10 @@ import { SubtaskTreeSection } from '../subtask/SubtaskTreeSection';
  * <p>У постоянной работы вместо состояния закрытия — ставка, срок, подписки и
  * подтверждение (`BR-TASK-3`). Различие видно по блоку `standing`: сервер
  * присылает его только там, где он имеет смысл, и клиент не выводит это сам.
+ *
+ * <p>У закрытой задачи нет ни легитимности, ни бюджета: мандат завершён, работу
+ * закрыли, и действия там невозможны (`BR-TASK-5`, `BR-WEB-15`). Чтение —
+ * отчёты, комментарии, траты, подзадачи — остаётся.
  */
 export function TaskScreen() {
   const { api, realtime } = useSession();
@@ -110,7 +114,13 @@ export function TaskScreen() {
             </span>
           ) : (
             <span className="small muted">
-              {standing ? 'держателя нет — ждём кандидата' : 'лидера нет — ждём кандидата'}
+              {data.stage === 'CLOSED'
+                ? standing
+                  ? 'работа завершена'
+                  : 'работа закрыта'
+                : standing
+                  ? 'держателя нет — ждём кандидата'
+                  : 'лидера нет — ждём кандидата'}
             </span>
           )}
         </div>
@@ -127,7 +137,11 @@ export function TaskScreen() {
         </div>
         <div className="stack">
           <SubtaskTreeSection task={data} />
-          <LegitimacySection subject={{ kind: 'task', task: data }} />
+          {/* Выдвижение и доверие — только пока задача в работе (`BR-TASK-5`):
+              у закрытой задачи лидера уже нет, и поддерживать некого. */}
+          {data.stage !== 'CLOSED' && (
+            <LegitimacySection subject={{ kind: 'task', task: data }} />
+          )}
           {standing ? <StandingSection task={data} /> : <TaskClosureSection task={data} />}
         </div>
       </div>
@@ -195,7 +209,7 @@ function TaskReportSection({ task }: { task: Task }) {
 
   return (
     <>
-      {!task.standing && (
+      {!task.standing && task.stage !== 'CLOSED' && (
         <section className="card stack" aria-labelledby="budget-title">
           <h2 id="budget-title">Бюджет</h2>
           <div className="row">

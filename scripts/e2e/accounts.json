@@ -1,0 +1,39 @@
+{
+  "community": "Маяк",
+  "baseUrl": "http://localhost:8081",
+  "note": "Локальные учётные записи для сквозного прогона. Пароли только для разработки. Прогон идёт на отдельном сервере (:8081, база peerflow_test), ручной стенд на :8080 не затрагивается.",
+  "accounts": [
+    {
+      "key": "anna",
+      "login": "anna",
+      "password": "peerflow-anna-2026",
+      "displayName": "Анна",
+      "about": "Организую работу сообщества",
+      "role": "Первый аккаунт: член сообщества сразу после регистрации"
+    },
+    {
+      "key": "boris",
+      "login": "boris",
+      "password": "peerflow-boris-2026",
+      "displayName": "Борис",
+      "about": "Берусь за крышу и электрику",
+      "role": "Заявка, затем член сообщества"
+    },
+    {
+      "key": "vera",
+      "login": "vera",
+      "password": "peerflow-vera-2026",
+      "displayName": "Вера",
+      "about": "Помогаю с отчётами и подзадачами",
+      "role": "Заявка, затем член сообщества"
+    },
+    {
+      "key": "gleb",
+      "login": "gleb",
+      "password": "peerflow-gleb-2026",
+      "displayName": "Глеб",
+      "about": "Наблюдаю и голосую",
+      "role": "Заявка, затем член сообщества"
+    }
+  ]
+}

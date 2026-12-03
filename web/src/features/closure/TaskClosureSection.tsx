@@ -86,16 +86,12 @@ export function TaskClosureSection({ task }: { task: Task }) {
             Процедуру закрытия запускает лидер задачи. Сообщество решает большинством
             проголосовавших.
           </p>
-          {task.leader ? (
+          {task.leader && (
             <div>
               <Button variant="primary" onClick={() => open.mutate()} disabled={open.isPending}>
                 {open.isPending ? 'Запускаем…' : 'Запустить закрытие'}
               </Button>
             </div>
-          ) : (
-            <p className="small muted">
-              Вы не лидер этой задачи — запуск закрытия доступен только лидеру.
-            </p>
           )}
         </div>
       )}

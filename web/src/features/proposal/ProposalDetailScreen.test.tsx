@@ -76,6 +76,27 @@ describe('карточка предложения', () => {
     expect(screen.getByText(/Работа ведётся в задаче/)).toBeInTheDocument();
   });
 
+  it('у решённого предложения нет бейджа «Ждёт оценки» (BR-RANK-6)', async () => {
+    // `waitingForReview` — признак очереди значимости, а решённое предложение
+    // из неё вышло: оценивать его больше незачем.
+    renderDetail({
+      stage: 'ACCEPTED',
+      votingClosed: true,
+      votingStatus: 'Делаем',
+      waitingForReview: true,
+    });
+
+    expect(await screen.findByText('Делаем')).toBeInTheDocument();
+    expect(screen.queryByText('Ждёт оценки')).not.toBeInTheDocument();
+  });
+
+  it('у постоянной работы вместо потолка — ставка (BR-WORK-2)', async () => {
+    renderDetail({ kind: 'STANDING', budget: 0, rate: 100, stage: 'ACCEPTED', votingClosed: true });
+
+    expect(await screen.findByText('100 ₽ в сутки')).toBeInTheDocument();
+    expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+  });
+
   it('отклонённое предложение читается, но задачи не предлагает', async () => {
     renderDetail({ stage: 'REJECTED', votingClosed: true, votingStatus: 'Решение: не делаем' });
 

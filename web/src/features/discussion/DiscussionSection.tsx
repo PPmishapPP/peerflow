@@ -70,46 +70,50 @@ export function DiscussionSection({
         </div>
       </div>
 
-      <form
-        className="stack"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError(null);
-          if (!body.trim()) {
-            setError('Сообщение не может быть пустым');
-            return;
-          }
-          post.mutate();
-        }}
-        noValidate
-        hidden={readOnly}
-      >
-        {error && <Alert tone="error">{error}</Alert>}
-        {replyTo && (
-          <div className="row small muted">
-            Ответ на сообщение
-            <PersonName userId={replyTo.authorId} name={replyTo.authorName} />
-            <Button variant="ghost" small onClick={() => setReplyTo(null)}>
-              Отменить ответ
+      {/* Решённое предложение только читается (`BR-LIFE-2`): формы нет, а не
+          спрятанный `hidden` — у `.stack` свой `display`, и атрибут молча
+          перебивался бы. */}
+      {!readOnly && (
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setError(null);
+            if (!body.trim()) {
+              setError('Сообщение не может быть пустым');
+              return;
+            }
+            post.mutate();
+          }}
+          noValidate
+        >
+          {error && <Alert tone="error">{error}</Alert>}
+          {replyTo && (
+            <div className="row small muted">
+              Ответ на сообщение
+              <PersonName userId={replyTo.authorId} name={replyTo.authorName} />
+              <Button variant="ghost" small onClick={() => setReplyTo(null)}>
+                Отменить ответ
+              </Button>
+            </div>
+          )}
+          <label className="visually-hidden" htmlFor="message-body">
+            Сообщение
+          </label>
+          <TextArea
+            id="message-body"
+            name="body"
+            placeholder={replyTo ? 'Ответ в ветку…' : 'Ваш аргумент…'}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+          <div>
+            <Button type="submit" variant="primary" disabled={post.isPending}>
+              {post.isPending ? 'Отправляем…' : replyTo ? 'Ответить' : 'Написать'}
             </Button>
           </div>
-        )}
-        <label className="visually-hidden" htmlFor="message-body">
-          Сообщение
-        </label>
-        <TextArea
-          id="message-body"
-          name="body"
-          placeholder={replyTo ? 'Ответ в ветку…' : 'Ваш аргумент…'}
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-        />
-        <div>
-          <Button type="submit" variant="primary" disabled={post.isPending}>
-            {post.isPending ? 'Отправляем…' : replyTo ? 'Ответить' : 'Написать'}
-          </Button>
-        </div>
-      </form>
+        </form>
+      )}
 
       {readOnly && (
         <p className="small muted">

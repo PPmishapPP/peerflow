@@ -125,7 +125,11 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
           </span>
         </span>
         <span className="row small">
-          <span className="badge">{formatMoney(proposal.budget)} потолок</span>
+          {proposal.kind === 'STANDING' ? (
+            <span className="badge">{formatMoney(proposal.rate ?? 0)} в сутки</span>
+          ) : (
+            <span className="badge">{formatMoney(proposal.budget)} потолок</span>
+          )}
         </span>
       </Link>
       <div className="row">

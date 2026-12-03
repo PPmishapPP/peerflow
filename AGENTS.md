@@ -89,6 +89,7 @@ peerflow/
 ├── backend/               — сервер: Java 21 + Spring Boot
 ├── web/                   — веб-клиент: React + TypeScript + Vite (поддерживается)
 ├── android/               — приложение: Kotlin + Jetpack Compose (заморожено)
+├── scripts/e2e/           — сквозной прогон на отдельной базе peerflow_test
 └── presentation/          — слайды
 ```
 
@@ -137,9 +138,20 @@ openspec validate --all --strict       # проверка текстов
 openspec archive <имя> --yes           # влить дельту и закрыть change
 ```
 
+```powershell
+# Сквозной прогон на отдельной базе peerflow_test (:8081)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/reset-db.ps1 -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/start-server.ps1
+node scripts/e2e/run.mjs
+```
+
 В `backend/src/main/resources/application.yml` прописаны рабочие умолчания для
 локальной разработки (`jdbc:postgresql://localhost:5432/peerflow`, пользователь
 `usr`). Свои значения задаются в `backend/src/main/resources/application-local.yml`
 (файл в `.gitignore`, шаблон — `application-local.yml.example`) или переменными
 `PEERFLOW_DB_URL`, `PEERFLOW_DB_USERNAME`, `PEERFLOW_DB_PASSWORD` — подробности
 в [`backend/README.md`](backend/README.md).
+
+Сквозной прогон живёт на своей базе `peerflow_test` и своём порту `8081`, поэтому
+его сброс не стирает ручную базу `peerflow` и не мешает проверкам в браузере.
+Подробности — в [`scripts/e2e/README.md`](scripts/e2e/README.md).
