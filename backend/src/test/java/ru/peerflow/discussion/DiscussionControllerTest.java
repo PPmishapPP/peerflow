@@ -253,6 +253,54 @@ class DiscussionControllerTest extends PostgresTestBase {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    @DisplayName("Ответ на третьем уровне доступен только автору корня — 409 (BR-DISC-9)")
+    void thirdLevelReplyIsForRootAuthorOnly() throws Exception {
+        UUID rootId = UUID.fromString(postMessage(anna, "Корень", null)
+                .get(0).path("id").asText());
+        UUID secondId = UUID.fromString(postMessage(boris, "Ответ", rootId)
+                .get(0).path("replies").get(0).path("id").asText());
+
+        mockMvc.perform(post("/api/proposals/{id}/messages", proposalId)
+                        .header("Authorization", bearer(boris))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Ещё\",\"parentId\":\"" + secondId + "\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Ответ глубже третьего уровня — 400 (BR-DISC-9)")
+    void rejectsReplyDeeperThanThirdLevel() throws Exception {
+        UUID rootId = UUID.fromString(postMessage(anna, "Корень", null)
+                .get(0).path("id").asText());
+        UUID secondId = UUID.fromString(postMessage(boris, "Ответ", rootId)
+                .get(0).path("replies").get(0).path("id").asText());
+        UUID thirdId = UUID.fromString(postMessage(anna, "Уточнение", secondId)
+                .get(0).path("replies").get(0).path("replies").get(0).path("id").asText());
+
+        mockMvc.perform(post("/api/proposals/{id}/messages", proposalId)
+                        .header("Authorization", bearer(anna))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Ещё\",\"parentId\":\"" + thirdId + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("В ответе есть глубина и признак ответа (BR-DISC-9)")
+    void responseCarriesDepthAndReplyPermission() throws Exception {
+        UUID rootId = UUID.fromString(postMessage(anna, "Корень", null)
+                .get(0).path("id").asText());
+        JsonNode thread = postMessage(boris, "Ответ", rootId);
+
+        JsonNode root = thread.get(0);
+        assertThat(root.path("depth").asInt()).isEqualTo(1);
+        assertThat(root.path("canReply").asBoolean()).isTrue();
+        assertThat(root.path("replies").get(0).path("depth").asInt()).isEqualTo(2);
+        assertThat(root.path("replies").get(0).path("canReply").asBoolean())
+                .as("третий уровень пишет только автор корня, а смотрит Борис")
+                .isFalse();
+    }
+
     private JsonNode postMessage(User author, String body, UUID parentId) throws Exception {
         String payload = parentId == null
                 ? "{\"body\":" + jsonString(body) + "}"

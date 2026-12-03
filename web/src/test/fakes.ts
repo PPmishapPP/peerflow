@@ -265,6 +265,8 @@ export function makeMessage(overrides: Partial<Message> = {}): Message {
     waitingForReview: false,
     myMark: null,
     canMark: true,
+    depth: 1,
+    canReply: true,
     replies: [],
     ...overrides,
   };

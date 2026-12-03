@@ -10,7 +10,7 @@ import { DiscussionSection } from './DiscussionSection';
  * порядок — из ответа сервера, ответ уходит с `parentId`.
  */
 describe('обсуждение', () => {
-  it('рисует вложенные ответы в своей ветке', async () => {
+  it('рисует вложенные ответы в своей ветке после раскрытия', async () => {
     renderScreen(<DiscussionSection proposalId="p1" />, {
       api: {
         thread: vi.fn().mockResolvedValue(
@@ -26,6 +26,7 @@ describe('обсуждение', () => {
     });
 
     expect(await screen.findByText('Корневое сообщение')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '+ 1' }));
     expect(screen.getByText('Ответ в ветке')).toBeInTheDocument();
   });
 
@@ -72,6 +73,8 @@ describe('обсуждение', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Ответить' }));
 
     await waitFor(() => expect(postMessage).toHaveBeenCalledWith('p1', 'Согласен', 'm1'));
+    // Ответ отправлен в корень — ветка раскрывается (`BR-WEB-16`).
+    expect(screen.queryByRole('button', { name: /^\+/ })).not.toBeInTheDocument();
   });
 
   it('пустое сообщение не отправляется', async () => {
@@ -148,5 +151,185 @@ describe('обсуждение', () => {
     await waitFor(() => expect(container.querySelectorAll('img.avatar-image')).toHaveLength(2));
     // Склад ссылок общий: ветка не запрашивает один и тот же файл на каждую карточку.
     expect(avatar).toHaveBeenCalledOnce();
+  });
+
+  describe('глубина ветки (BR-DISC-9)', () => {
+    it('на третьем уровне отвечает только автор корня: кнопки нет по присланному признаку', async () => {
+      renderScreen(<DiscussionSection proposalId="p1" />, {
+        api: {
+          thread: vi.fn().mockResolvedValue(
+            makeThread([
+              makeMessage({
+                id: 'm1',
+                body: 'Он итак красивый',
+                canReply: false,
+                replies: [
+                  makeMessage({
+                    id: 'r1',
+                    body: 'Нет, не красивый',
+                    depth: 2,
+                    canReply: false,
+                    replies: [
+                      makeMessage({ id: 'r2', body: 'А я говорю — красивый', depth: 3 }),
+                    ],
+                  }),
+                ],
+              }),
+            ]),
+          ),
+        },
+      });
+
+      await screen.findByText('Он итак красивый');
+      expect(screen.queryByRole('button', { name: 'Ответить' })).not.toBeInTheDocument();
+    });
+
+    it('на втором уровне кнопка ответа есть, если сервер разрешил', async () => {
+      renderScreen(<DiscussionSection proposalId="p1" />, {
+        api: {
+          thread: vi.fn().mockResolvedValue(
+            makeThread([
+              makeMessage({
+                id: 'm1',
+                body: 'Корень',
+                canReply: false,
+                replies: [makeMessage({ id: 'r1', body: 'Ответ', depth: 2, canReply: true })],
+              }),
+            ]),
+          ),
+        },
+      });
+
+      await screen.findByText('Корень');
+      await userEvent.click(screen.getByRole('button', { name: '+ 1' }));
+      expect(screen.getByRole('button', { name: 'Ответить' })).toBeInTheDocument();
+    });
+  });
+
+  describe('свёрнутые ответы (BR-WEB-16)', () => {
+    it('по умолчанию ответов не видно, а кнопка считает всё поддерево', async () => {
+      renderScreen(<DiscussionSection proposalId="p1" />, {
+        api: {
+          thread: vi.fn().mockResolvedValue(
+            makeThread([
+              makeMessage({
+                id: 'm1',
+                body: 'Корень',
+                replies: [
+                  makeMessage({
+                    id: 'r1',
+                    body: 'Второй уровень',
+                    depth: 2,
+                    replies: [makeMessage({ id: 'r2', body: 'Третий уровень', depth: 3 })],
+                  }),
+                ],
+              }),
+            ]),
+          ),
+        },
+      });
+
+      await screen.findByText('Корень');
+      expect(screen.queryByText('Второй уровень')).not.toBeInTheDocument();
+      expect(screen.queryByText('Третий уровень')).not.toBeInTheDocument();
+      // Число — всё скрытое поддерево, а не только прямые ответы.
+      expect(screen.getByRole('button', { name: '+ 2' })).toBeInTheDocument();
+    });
+
+    it('раскрывает ветку целиком и сворачивает обратно', async () => {
+      renderScreen(<DiscussionSection proposalId="p1" />, {
+        api: {
+          thread: vi.fn().mockResolvedValue(
+            makeThread([
+              makeMessage({
+                id: 'm1',
+                body: 'Корень',
+                replies: [
+                  makeMessage({
+                    id: 'r1',
+                    body: 'Второй уровень',
+                    depth: 2,
+                    replies: [makeMessage({ id: 'r2', body: 'Третий уровень', depth: 3 })],
+                  }),
+                ],
+              }),
+            ]),
+          ),
+        },
+      });
+
+      await screen.findByText('Корень');
+      await userEvent.click(screen.getByRole('button', { name: '+ 2' }));
+
+      expect(screen.getByText('Второй уровень')).toBeInTheDocument();
+      expect(screen.getByText('Третий уровень')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Свернуть' }));
+      expect(screen.queryByText('Второй уровень')).not.toBeInTheDocument();
+    });
+
+    it('у ветки без ответов кнопки с числом нет', async () => {
+      renderScreen(<DiscussionSection proposalId="p1" />, {
+        api: {
+          thread: vi.fn().mockResolvedValue(
+            makeThread([makeMessage({ id: 'm1', body: 'Одинокое сообщение' })]),
+          ),
+        },
+      });
+
+      await screen.findByText('Одинокое сообщение');
+      expect(screen.queryByRole('button', { name: /^\+/ })).not.toBeInTheDocument();
+    });
+
+    it('после своего ответа ветка раскрыта, чтобы ответ был виден', async () => {
+      const postMessage = vi.fn().mockResolvedValue({});
+      renderScreen(<DiscussionSection proposalId="p1" />, {
+        api: {
+          thread: vi.fn().mockResolvedValue(
+            makeThread([
+              makeMessage({
+                id: 'm1',
+                body: 'Корень',
+                replies: [makeMessage({ id: 'r1', body: 'Ответ', depth: 2 })],
+              }),
+            ]),
+          ),
+          postMessage,
+        },
+      });
+
+      await screen.findByText('Корень');
+      await userEvent.click(screen.getByRole('button', { name: '+ 1' }));
+      // Две кнопки «Ответить»: у корня и у ответа. Отвечаем второй.
+      await userEvent.click(screen.getAllByRole('button', { name: 'Ответить' })[1]!);
+      await userEvent.type(screen.getByLabelText('Сообщение'), 'Мой ответ');
+      const form = screen.getByLabelText('Сообщение').closest('form')!;
+      await userEvent.click(within(form).getByRole('button', { name: 'Ответить' }));
+
+      await waitFor(() => expect(postMessage).toHaveBeenCalledWith('p1', 'Мой ответ', 'r1'));
+      // Ветка остаётся раскрытой: свой ответ не должен исчезнуть из виду.
+      expect(screen.getByText('Ответ')).toBeInTheDocument();
+    });
+
+    it('при смене сортировки ветки снова свёрнуты', async () => {
+      const thread = vi.fn().mockResolvedValue(
+        makeThread([
+          makeMessage({
+            id: 'm1',
+            body: 'Корень',
+            replies: [makeMessage({ id: 'r1', body: 'Ответ', depth: 2 })],
+          }),
+        ]),
+      );
+      renderScreen(<DiscussionSection proposalId="p1" />, { api: { thread } });
+
+      await screen.findByText('Корень');
+      await userEvent.click(screen.getByRole('button', { name: '+ 1' }));
+      expect(screen.getByText('Ответ')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Новые' }));
+      await waitFor(() => expect(thread).toHaveBeenCalledWith('p1', 'new'));
+      expect(screen.queryByText('Ответ')).not.toBeInTheDocument();
+    });
   });
 });

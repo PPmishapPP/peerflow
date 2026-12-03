@@ -155,6 +155,8 @@ describe('карточка предложения', () => {
               waitingForReview: false,
               myMark: null,
               canMark: false,
+              depth: 1,
+              canReply: false,
               replies: [],
             },
           ]),

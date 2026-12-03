@@ -210,12 +210,31 @@ public class DiscussionService {
                 // BR-REL-1: своё сообщение оценивать нельзя, и кнопки должны
                 // быть недоступны, а не отклонять нажатие уже после отправки.
                 !Objects.equals(message.getAuthor(), viewer),
+                // BR-DISC-9: глубину и право ответа считает домен, клиент их не
+                // выводит сам (BR-WEB-5).
+                message.depth(),
+                canReply(message, viewer),
                 // BR-DISC-6: порядок действует и внутри веток, вложенно — на
                 // каждом уровне одинаково.
                 replies.stream()
                         .map(reply -> response(
                                 reply, viewer, repliesByParent, order, now, window))
                         .toList());
+    }
+
+    /**
+     * Может ли человек ответить на это сообщение ({@code BR-DISC-9}).
+     *
+     * <p>Право ответа — сумма двух условий: правило ветки и открытость
+     * обсуждения. Клиент показывает кнопку только там, где оба выполнены
+     * ({@code BR-WEB-15}), поэтому второй проверки на клиенте нет.
+     *
+     * @param message  сообщение
+     * @param viewer   кто смотрит
+     * @return {@code true}, если ответ разрешён
+     */
+    private boolean canReply(Message message, User viewer) {
+        return message.getProposal().isDiscussionOpen() && message.canBeRepliedBy(viewer);
     }
 
     private RelevanceMark markOf(Message message, User viewer) {

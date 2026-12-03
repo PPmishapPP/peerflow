@@ -417,6 +417,18 @@ public class Proposal extends BaseEntity {
     }
 
     /**
+     * Открыто ли обсуждение прямо сейчас ({@code BR-DISC-3}, {@code BR-DISC-9}).
+     *
+     * <p>Нужен там, где нельзя бросать исключение: сервер отдаёт признак «можно
+     * ответить» в ответе ({@code BR-WEB-15}), а клиент по нему скрывает кнопку.
+     *
+     * @return {@code true}, пока предложение находится в стадии обсуждения
+     */
+    public boolean isDiscussionOpen() {
+        return stage == ProposalStage.DISCUSSION;
+    }
+
+    /**
      * Проверяет, что голосование ещё не закрыто самим предложением.
      *
      * <p>Срок и досрочное закрытие проверяет {@link VotingRules} в сервисе:

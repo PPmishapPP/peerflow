@@ -354,6 +354,10 @@ export interface Message {
   waitingForReview: boolean;
   myMark: RelevanceMark | null;
   canMark: boolean;
+  /** Уровень в ветке: 1 — комментарий, 2 — ответ, 3 — ответ на ответ (`BR-DISC-9`). */
+  depth: number;
+  /** Может ли текущий человек ответить по `BR-DISC-9` (`BR-WEB-15`). */
+  canReply: boolean;
   replies: Message[];
 }
 

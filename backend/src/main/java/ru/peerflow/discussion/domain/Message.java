@@ -46,12 +46,29 @@ import ru.peerflow.shared.domain.BaseEntity;
  * <p>Метки — часть агрегата сообщения: они не имеют смысла без него и
  * меняются только через {@link #react(User, RelevanceMark)}, чтобы правило
  * «одна метка на человека» нельзя было обойти.
+ *
+ * <p>Ветка ограничена тремя уровнями ({@code BR-DISC-9}): корень — это первый
+ * уровень, ответ на корень — второй, ответ на второй уровень — третий, и только
+ * его пишет автор корня. Глубина считается по цепочке родителей, а не хранится
+ * в схеме: цепочка и так есть, а копия глубины разошлась бы с ней при переносе
+ * данных.
  */
 @Entity
 @Table(name = "message")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Message extends BaseEntity {
+
+    /**
+     * Сколько уровней может иметь ветка ({@code BR-DISC-9}).
+     *
+     * <p>Число живёт здесь, а не в конфигурации: это правило поведения, и
+     * менять его настройкой среды значило бы менять смысл дискуссии.
+     */
+    public static final int MAX_DEPTH = 3;
+
+    /** Сообщение, на которое можно ответить ({@code BR-DISC-9}). */
+    private static final int MAX_PARENT_DEPTH = MAX_DEPTH - 1;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -102,14 +119,20 @@ public class Message extends BaseEntity {
      * <p>Ответ обязан относиться к тому же предложению, что и родитель: иначе
      * ветка уехала бы в чужую задачу, а «вложенные ветки» потеряли бы смысл.
      *
+     * <p>Глубину и право третьего уровня проверяет {@code BR-DISC-9}: ответ на
+     * третий уровень невозможен, а третий уровень пишет только автор первого
+     * сообщения ветки.
+     *
      * @param proposal предложение, под которым идёт дискуссия
      * @param author   действующий член сообщества
      * @param parent   сообщение, на которое отвечают; {@code null} — корень
      * @param body     текст аргумента
      * @param now      момент написания
      * @return новое сообщение
-     * @throws IllegalArgumentException если текст пуст или ответ не к тому предложению
+     * @throws IllegalArgumentException если текст пуст, ответ не к тому
+     *                                  предложению или ветка глубже третьего уровня
      * @throws IllegalStateException    если автор не действующий член сообщества
+     *                                  или не вправе писать третий уровень
      */
     public static Message create(Proposal proposal, User author, Message parent,
                                  String body, Instant now) {
@@ -127,9 +150,90 @@ public class Message extends BaseEntity {
             throw new IllegalArgumentException(
                     "ответ должен относиться к тому же предложению, что и родитель");
         }
+        requireReplyAllowed(parent, author);
         Message message = new Message(proposal, author, parent, body.trim());
         message.createdAt = now;
         return message;
+    }
+
+    /**
+     * Проверяет право ответа на сообщение ({@code BR-DISC-9}).
+     *
+     * <p>Два разных запрета — два разных текста: человек должен понимать, что
+     * ветка закончилась, а не что у него лично нет прав вообще.
+     *
+     * @param parent сообщение, на которое отвечают; {@code null} — корень
+     * @param author отвечающий
+     * @throws IllegalArgumentException если ответ углубил бы ветку сверх третьего уровня
+     * @throws IllegalStateException    если третий уровень пишет не автор корня
+     */
+    private static void requireReplyAllowed(Message parent, User author) {
+        if (parent == null) {
+            return;
+        }
+        if (parent.depth() > MAX_PARENT_DEPTH) {
+            throw new IllegalArgumentException(
+                    "ветка обсуждения не глубже " + MAX_DEPTH + " уровней");
+        }
+        if (parent.depth() == MAX_PARENT_DEPTH
+                && !Objects.equals(parent.root().getAuthor(), author)) {
+            throw new IllegalStateException(
+                    "третий уровень ветки пишет только автор первого сообщения");
+        }
+    }
+
+    /**
+     * Глубина сообщения в ветке: корень — 1, ответ — 2, ответ на ответ — 3
+     * ({@code BR-DISC-9}).
+     *
+     * <p>Считается обходом родителей, а не колонкой в схеме: цепочка и так
+     * есть, и копия разошлась бы с ней при переносе данных.
+     *
+     * @return номер уровня, начиная с 1
+     */
+    public int depth() {
+        int depth = 1;
+        // Через геттер, а не через поле: родитель — ленивый прокси, и прямое
+        // чтение поля на нём дало бы {@code null} вместо загрузки.
+        for (Message ancestor = getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            depth++;
+        }
+        return depth;
+    }
+
+    /**
+     * Первое сообщение ветки — корень, к которому относится это сообщение
+     * ({@code BR-DISC-9}).
+     *
+     * <p>Именно автор корня, а не автор предыдущего сообщения, получает право
+     * третьего уровня: иначе право зависело бы от того, какую ветку человек
+     * раскрыл.
+     *
+     * @return корень ветки; для самого корня — он сам
+     */
+    public Message root() {
+        Message current = this;
+        while (current.getParent() != null) {
+            current = current.getParent();
+        }
+        return current;
+    }
+
+    /**
+     * Может ли этот член ответить на сообщение ({@code BR-DISC-9}).
+     *
+     * <p>Один вход для сервера и для признака {@code canReply}: два разных
+     * ответа на один вопрос разошлись бы между экранами.
+     *
+     * @param candidate член сообщества
+     * @return {@code true}, если ответ не нарушит правило глубины
+     */
+    public boolean canBeRepliedBy(User candidate) {
+        Objects.requireNonNull(candidate, "отвечающий обязателен");
+        if (depth() > MAX_PARENT_DEPTH) {
+            return false;
+        }
+        return depth() < MAX_PARENT_DEPTH || Objects.equals(root().getAuthor(), candidate);
     }
 
     /**

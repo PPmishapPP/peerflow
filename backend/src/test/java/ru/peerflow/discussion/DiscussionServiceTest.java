@@ -130,11 +130,77 @@ class DiscussionServiceTest extends PostgresTestBase {
         UUID rootId = post(anna, "Аренда").get(0).id();
         UUID firstReplyId = post(boris, "Покупка выгоднее", rootId).get(0).replies().get(0).id();
 
-        List<MessageResponse> thread = post(vera, "Считали амортизацию?", firstReplyId);
+        // Третий уровень пишет автор корня (BR-DISC-9), поэтому отвечает Анна.
+        List<MessageResponse> thread = post(anna, "Считали амортизацию?", firstReplyId);
 
         MessageResponse reply = thread.get(0).replies().get(0);
         assertThat(reply.replies()).hasSize(1);
         assertThat(reply.replies().get(0).body()).isEqualTo("Считали амортизацию?");
+    }
+
+    @Test
+    @DisplayName("В ответе приходят глубина и признак ответа (BR-DISC-9)")
+    void responseCarriesDepthAndReplyPermission() {
+        UUID rootId = post(anna, "Он итак красивый").get(0).id();
+        UUID secondId = post(boris, "Нет, не красивый", rootId).get(0)
+                .replies().get(0).id();
+        post(anna, "А я говорю — красивый", secondId);
+
+        MessageResponse root = discussionService.thread(vera.getId(), proposalId)
+                .messages().get(0);
+        MessageResponse second = root.replies().get(0);
+        MessageResponse third = second.replies().get(0);
+
+        assertThat(root.depth()).isEqualTo(1);
+        assertThat(second.depth()).isEqualTo(2);
+        assertThat(third.depth()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("Третий уровень продолжает только автор корня (BR-DISC-9)")
+    void thirdLevelIsAllowedOnlyForRootAuthor() {
+        UUID rootId = post(anna, "Он итак красивый").get(0).id();
+        UUID secondId = post(boris, "Нет, не красивый", rootId).get(0)
+                .replies().get(0).id();
+
+        assertThat(discussionService.thread(anna.getId(), proposalId)
+                .messages().get(0).replies().get(0).canReply())
+                .as("автор корня пишет уточнение")
+                .isTrue();
+        assertThat(discussionService.thread(vera.getId(), proposalId)
+                .messages().get(0).replies().get(0).canReply())
+                .as("на втором уровне третий уровень чужому недоступен")
+                .isFalse();
+        assertThatThrownBy(() -> post(vera, "Ещё довод", secondId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("только автор первого сообщения");
+    }
+
+    @Test
+    @DisplayName("Четвёртый уровень не создаётся и на сервисе (BR-DISC-9)")
+    void rejectsFourthLevelInService() {
+        UUID rootId = post(anna, "Корень").get(0).id();
+        UUID secondId = post(boris, "Ответ", rootId).get(0).replies().get(0).id();
+        UUID thirdId = post(anna, "Уточнение", secondId).get(0)
+                .replies().get(0).replies().get(0).id();
+
+        assertThatThrownBy(() -> post(anna, "Ещё", thirdId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("не глубже");
+    }
+
+    @Test
+    @DisplayName("В решённом предложении ответить нельзя никому (BR-LIFE-2, BR-DISC-9)")
+    void decidedProposalHasNoReplyAtAll() {
+        UUID rootId = post(anna, "Корень").get(0).id();
+        decide();
+
+        MessageResponse root = discussionService.thread(vera.getId(), proposalId)
+                .messages().get(0);
+
+        assertThat(root.canReply())
+                .as("кнопки ответа в архиве нет ни у кого")
+                .isFalse();
     }
 
     @Test

@@ -33,6 +33,11 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param myMark          метка текущего пользователя; {@code null} — не оценивал
  * @param canMark         может ли текущий пользователь поставить метку: своё
  *                        сообщение оценивать нельзя ({@code BR-REL-1})
+ * @param depth           уровень в ветке: 1 — комментарий, 2 — ответ, 3 — ответ
+ *                        на ответ ({@code BR-DISC-9})
+ * @param canReply        может ли текущий пользователь ответить по
+ *                        {@code BR-DISC-9}: третий уровень пишет только автор
+ *                        корня
  * @param replies         ответы в ветке, в порядке, заданном сервером
  */
 public record MessageResponse(
@@ -48,6 +53,8 @@ public record MessageResponse(
         boolean waitingForReview,
         RelevanceMark myMark,
         boolean canMark,
+        int depth,
+        boolean canReply,
         List<MessageResponse> replies
 ) {
 }
