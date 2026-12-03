@@ -47,6 +47,9 @@ class PeerflowThresholdsTest {
             // BR-LIMIT-6: досрочное закрытие — от 30% членов и перевеса 2:1.
             assertThat(thresholds.proposalEarlyCloseRatio()).isEqualTo(0.30);
             assertThat(thresholds.proposalEarlyCloseLead()).isEqualTo(2);
+            // BR-RECOG-2: норма за сутки и потолок запаса признания.
+            assertThat(thresholds.recognitionDailyNorm()).isEqualTo(100);
+            assertThat(thresholds.recognitionCap()).isEqualTo(1000);
         });
     }
 
@@ -58,7 +61,9 @@ class PeerflowThresholdsTest {
                         "peerflow.thresholds.join-accept-ratio=0.5",
                         "peerflow.thresholds.proposal-voting-window=PT12H",
                         "peerflow.thresholds.proposal-early-close-ratio=0.6",
-                        "peerflow.thresholds.proposal-early-close-lead=3")
+                        "peerflow.thresholds.proposal-early-close-lead=3",
+                        "peerflow.thresholds.recognition-daily-norm=40",
+                        "peerflow.thresholds.recognition-cap=400")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
 
@@ -68,6 +73,8 @@ class PeerflowThresholdsTest {
                     assertThat(thresholds.proposalVotingWindow()).isEqualTo(Duration.ofHours(12));
                     assertThat(thresholds.proposalEarlyCloseRatio()).isEqualTo(0.6);
                     assertThat(thresholds.proposalEarlyCloseLead()).isEqualTo(3);
+                    assertThat(thresholds.recognitionDailyNorm()).isEqualTo(40);
+                    assertThat(thresholds.recognitionCap()).isEqualTo(400);
                 });
     }
 
@@ -101,6 +108,29 @@ class PeerflowThresholdsTest {
                 .run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("peerflow.thresholds.relevance-window=-PT1H")
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    @DisplayName("Норма и потолок признания не могут быть нулевыми или отрицательными (BR-RECOG-2)")
+    void rejectsNonPositiveRecognitionThresholds() {
+        runner.withPropertyValues("peerflow.thresholds.recognition-daily-norm=0")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("peerflow.thresholds.recognition-cap=-1")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    @DisplayName("Потолок признания не может быть меньше нормы за сутки (BR-RECOG-2)")
+    void rejectsCapBelowNorm() {
+        runner.withPropertyValues(
+                        "peerflow.thresholds.recognition-daily-norm=100",
+                        "peerflow.thresholds.recognition-cap=50")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasRootCauseMessage(
+                                    "потолок признания не может быть меньше нормы за сутки");
+                });
     }
 
     @EnableConfigurationProperties(PeerflowThresholds.class)

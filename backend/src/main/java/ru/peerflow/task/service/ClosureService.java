@@ -25,11 +25,10 @@ import ru.peerflow.legitimacy.service.NotLeaderException;
 import ru.peerflow.proposal.domain.VotingRules;
 import ru.peerflow.realtime.EventPublisher;
 import ru.peerflow.realtime.EventType;
-import ru.peerflow.reputation.service.ReputationService;
-import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.task.domain.ClosureTally;
 import ru.peerflow.task.domain.ClosureVote;
 import ru.peerflow.task.domain.Task;
+import ru.peerflow.task.domain.TaskEndReason;
 import ru.peerflow.task.domain.TaskStage;
 import ru.peerflow.task.repo.ClosureVoteRepository;
 import ru.peerflow.task.repo.TaskRepository;
@@ -70,8 +69,6 @@ public class ClosureService {
     private final ClosureVoteRepository closureVoteRepository;
     private final LeaderMandateRepository mandateRepository;
     private final LegitimacyService legitimacyService;
-    private final ReputationService reputationService;
-    private final ReputationEntryRepository reputationRepository;
     private final MessageRepository messageRepository;
     private final UserRepository userRepository;
     private final EventPublisher events;
@@ -98,6 +95,15 @@ public class ClosureService {
         // мандат у неё уже завершён закрытием, и причина отказа выглядела бы
         // неверно.
         task.requireWorkOpen("закрыть можно только задачу в работе");
+        // BR-LIFE-8, BR-OVER-9: у постоянной работы нет «выполнено / не
+        // выполнено» — её конец наступает по сроку или решением по претензии
+        // (BR-WORK-7). Иначе у неё было бы две разные процедуры окончания, и
+        // человек не знал бы, какая из них главная.
+        if (task.isStanding()) {
+            throw new IllegalStateException(
+                    "постоянная работа не закрывается голосованием: она кончается "
+                            + "по сроку или решением по претензии");
+        }
         requireLeader(task, member);
 
         task.openClosure(clock.instant());
@@ -178,26 +184,20 @@ public class ClosureService {
     }
 
     /**
-     * Закрывает задачу и превращает остаток поддержки лидера в репутацию
-     * ({@code BR-LIFE-9}, {@code BR-REP-1}).
+     * Закрывает задачу и завершает мандат лидера ({@code BR-LIFE-9}).
+     *
+     * <p>Репутация здесь не начисляется ({@code BR-REP-1}): закрытие — это
+     * решение сообщества о том, что работа сделана, а не признание заслуги.
+     * Репутацию даёт только признание членов, иначе остаток поддержки снова
+     * стал бы наградой за доверие.
      *
      * <p>Лидер фиксируется до закрытия: мандат завершается тем же действием, и
-     * после него {@code findActive} уже пуст. Если лидера нет (задача ждала
-     * поддержанного кандидата, {@code BR-TASK-4}), начислять репутацию некому
-     * и сумма не нужна.
+     * после него {@code findActive} уже пуст.
      */
     private void closeTask(Task task, Instant now) {
         Optional<LeaderMandate> active = mandateRepository.findActive(task);
-        long support = active
-                .map(mandate -> legitimacyService.standing(task.getProposal())
-                        .supportersOf(mandate.getLeader().getId()))
-                .orElse(0L);
-        task.close(now);
+        task.close(now, TaskEndReason.COMPLETED);
         active.ifPresent(mandate -> legitimacyService.endMandateOnClose(task));
-        if (active.isPresent() && support > 0) {
-            reputationService.awardForClosedTask(
-                    task, active.get().getLeader(), support, now);
-        }
         task.clearTaskBudget();
         // BR-LIFE-9: закрытие задачи — «горячая» поверхность: и список, и
         // карточка меняют стадию.
@@ -229,7 +229,6 @@ public class ClosureService {
     private ClosureStateResponse stateOf(Task task, User viewer) {
         ClosureTally tally = task.closureTally();
         ClosureVote mine = task.closureVoteOf(viewer);
-        long awarded = reputationRepository.sumForTask(task);
         return new ClosureStateResponse(
                 task.getId(),
                 task.getProposal().getId(),
@@ -243,8 +242,7 @@ public class ClosureService {
                 mine == null ? null
                         : new MyClosureVote(mine.isCompleted(), mine.getUpdatedAt()),
                 task.getClosureOpenedAt() == null ? null : deadlineOf(task),
-                statusOf(task, tally),
-                awarded);
+                statusOf(task, tally));
     }
 
     private String statusOf(Task task, ClosureTally tally) {

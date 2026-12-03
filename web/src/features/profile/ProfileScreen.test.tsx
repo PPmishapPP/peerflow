@@ -8,6 +8,7 @@ import {
   makeMyLeaderTask,
   makeMyOpenVote,
   makeMyOverview,
+  makeReputationEntry,
   testProfile,
 } from '../../test/fakes';
 import { ApiError } from '../../shared/api/client';
@@ -320,8 +321,7 @@ describe('профиль', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('подзадачи, где человек исполнитель, ведут в подзадачу и задачу (BR-SUB-11)', async () => {
-    renderScreen(<ProfileScreen />, {
+  it('подзадачи, где человек исполнитель, ведут в подзадачу и задачу (BR-SUB-11)', async () => {    renderScreen(<ProfileScreen />, {
       api: {
         myOverview: vi.fn().mockResolvedValue(
           makeMyOverview({
@@ -353,5 +353,83 @@ describe('профиль', () => {
       '/tasks/t2',
     );
     expect(screen.getByText('На проверке')).toBeInTheDocument();
+  });
+
+  it('витрина показывает записи, из которых сложилась репутация (BR-RECOG-4)', async () => {
+    renderScreen(<ProfileScreen />, {
+      api: {
+        myOverview: vi.fn().mockResolvedValue(
+          makeMyOverview({
+            reputation: 5,
+            reputationEntries: [
+              makeReputationEntry({ id: 'rep1', points: 5, fromName: 'Борис' }),
+            ],
+          }),
+        ),
+      },
+    });
+
+    // Сумма — сводка записей, а запись называет работу и дающего.
+    const work = await screen.findByRole('link', {
+      name: 'Аренда помещения для лекции',
+    });
+    expect(work).toHaveAttribute('href', '/tasks/t1');
+    expect(screen.getByText('+5')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Борис' })).toHaveAttribute(
+      'href',
+      '/members/u2',
+    );
+    expect(screen.getByText(/признание/)).toBeInTheDocument();
+  });
+
+  it('пустая витрина объясняется словами, а не выглядит ошибкой (BR-WEB-13)', async () => {
+    renderScreen(<ProfileScreen />, {
+      api: { myOverview: vi.fn().mockResolvedValue(makeMyOverview({ reputationEntries: [] })) },
+    });
+
+    expect(
+      await screen.findByText(/Записей пока нет: репутация появляется/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('запись о подзадаче ведёт в подзадачу через её задачу (BR-WEB-8)', async () => {
+    renderScreen(<ProfileScreen />, {
+      api: {
+        myOverview: vi.fn().mockResolvedValue(
+          makeMyOverview({
+            reputationEntries: [
+              makeReputationEntry({
+                subject: {
+                  kind: 'SUBTASK',
+                  id: 's1',
+                  title: 'Купить петли',
+                  taskId: 't9',
+                },
+              }),
+            ],
+          }),
+        ),
+      },
+    });
+
+    expect(await screen.findByRole('link', { name: 'Купить петли' })).toHaveAttribute(
+      'href',
+      '/tasks/t9/subtasks/s1',
+    );
+  });
+
+  it('остаток признания и норма приходят с сервера (BR-RECOG-2)', async () => {
+    renderScreen(<ProfileScreen />, {
+      api: {
+        myOverview: vi.fn().mockResolvedValue(
+          makeMyOverview({ recognition: { balance: 40, dailyNorm: 25, cap: 500 } }),
+        ),
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Признание' })).toBeInTheDocument();
+    expect(screen.getByText('40')).toBeInTheDocument();
+    expect(screen.getByText(/за сутки возвращается 25, потолок 500/)).toBeInTheDocument();
   });
 });

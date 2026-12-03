@@ -104,6 +104,24 @@ public interface SubtaskRepository extends JpaRepository<Subtask, UUID> {
     List<Subtask> findExecutedBy(UUID memberId);
 
     /**
+     * Заголовки подзадач для витрины репутации ({@code BR-RECOG-4}).
+     *
+     * <p>Три поля, а не сущности: витрине нужен заголовок работы и задача, в
+     * которой эта работа живёт, — по записи человек переходит к подзадаче, а
+     * её адрес начинается с задачи ({@code BR-WEB-8}). Тянуть ради этого
+     * дерево с исполнителем и отчётами незачем.
+     *
+     * @param ids подзадачи
+     * @return тройки «идентификатор подзадачи — заголовок — задача»
+     */
+    @Query("""
+            select subtask.id as id, subtask.title as title, subtask.task.id as taskId
+            from Subtask subtask
+            where subtask.id in :ids
+            """)
+    List<Object[]> titlesOf(Collection<UUID> ids);
+
+    /**
      * Строка подсчёта прогресса ветки: сколько подзадач задачи в стадии.
      *
      * @param taskId задача

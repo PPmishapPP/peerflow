@@ -6,9 +6,12 @@ import {
   makeClosure,
   makeExpense,
   makeLegitimacyBoard,
+  makeRecognitionSupply,
   makeReport,
   makeReportComment,
   makeReportEntry,
+  makeStandingState,
+  makeStandingTask,
   makeSubtaskTree,
   makeTask,
 } from '../../test/fakes';
@@ -45,6 +48,7 @@ function renderTask({
       // показывал бы ошибку второго блока и тест проверял бы не то.
       subtasks: vi.fn().mockResolvedValue(makeSubtaskTree({ taskId: 't1' })),
       members: vi.fn().mockResolvedValue([]),
+      recognition: vi.fn().mockResolvedValue(makeRecognitionSupply()),
       ...api,
     },
   });
@@ -206,18 +210,44 @@ describe('страница задачи', () => {
     expect(spend).not.toHaveBeenCalled();
   });
 
+  it('благодарность за задачу списывает остаток ответом сервера (BR-RECOG-3)', async () => {
+    const giveRecognition = vi
+      .fn()
+      .mockResolvedValue(makeRecognitionSupply({ balance: 970 }));
+
+    renderTask({
+      task: { leaderName: 'Борис' },
+      api: { giveRecognition },
+    });
+
+    await screen.findByRole('heading', { name: 'Поблагодарить' });
+    // Кому уйдёт признание — словами, но получателя выбирает сервер.
+    expect(screen.getByText(/Признание уйдёт: лидеру задачи Борис/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Поблагодарить' }));
+
+    await waitFor(() =>
+      expect(giveRecognition).toHaveBeenCalledWith({
+        subjectKind: 'TASK',
+        subjectId: 't1',
+        points: 5,
+      }),
+    );
+    expect(await screen.findByText(/остаток 970 из 1000/)).toBeInTheDocument();
+  });
+
   it('закрытая задача остаётся читаемой, но новых действий не принимает', async () => {
     renderTask({
       task: { stage: 'CLOSED', leader: true, decidedAt: '2026-11-10T10:00:00Z' },
       report: { canReport: false, reports: [makeReportEntry({ id: 'r1', body: 'Итог' })] },
-      closure: { stage: 'CLOSED', open: false, status: 'Задача закрыта', reputationAwarded: 4 },
+      closure: { stage: 'CLOSED', open: false, status: 'Задача закрыта' },
     });
 
     expect(await screen.findByText('Итог')).toBeInTheDocument();
     expect(screen.getByText('Закрыта')).toBeInTheDocument();
     expect(screen.queryByLabelText(/Комментировать отчёт/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Опубликовать отчёт' })).not.toBeInTheDocument();
-    expect(await screen.findByText(/получил репутацию: 4/)).toBeInTheDocument();
+    expect(screen.queryByText(/репутацию/)).not.toBeInTheDocument();
   });
 
   it('задача без лидера ждёт кандидата и остаётся в работе', async () => {
@@ -245,8 +275,7 @@ describe('страница задачи', () => {
     expect(avatar).toHaveBeenCalledOnce();
   });
 
-  it('имена шапки задачи, отчётов и комментариев ведут в профиль (BR-WEB-13)', async () => {
-    renderTask({
+  it('имена шапки задачи, отчётов и комментариев ведут в профиль (BR-WEB-13)', async () => {    renderTask({
       task: { leaderId: 'u2', leaderName: 'Борис' },
       report: {
         reports: [
@@ -275,5 +304,170 @@ describe('страница задачи', () => {
       'href',
       '/members/u4',
     );
+  });
+
+  /**
+   * `BR-TASK-3`, `BR-WORK-2` – `BR-WORK-6`, `BR-VOTE-17`: у постоянной работы
+   * вместо состояния закрытия — ставка, срок, подписчики, своя доля, недобор,
+   * подтверждение и претензия. Кнопки закрытия у неё нет вовсе.
+   */
+  it('постоянная работа показывает ставку, срок и подписки вместо закрытия', async () => {
+    renderTask({
+      task: makeStandingTask({
+        title: 'Бухгалтерия',
+        standing: makeStandingState({
+          rate: 100,
+          termEnd: '2026-12-20T00:00:00Z',
+          subscribers: 2,
+          covered: 100,
+          shortfall: 0,
+          myShare: 50,
+        }),
+      }),
+      report: { canReport: false },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Бухгалтерия' })).toBeInTheDocument();
+    const section = (await screen.findByRole('heading', { name: 'Постоянная работа' }))
+      .closest('section')!;
+    expect(within(section).getByText(/100.*в сутки/)).toBeInTheDocument();
+    expect(within(section).getByText(/до 20\.12\.2026/)).toBeInTheDocument();
+    expect(within(section).getByText(/2 подписчика/)).toBeInTheDocument();
+    expect(within(section).getByText(/моя доля/)).toBeInTheDocument();
+    expect(within(section).getByText('ставка покрыта')).toBeInTheDocument();
+
+    // Состояния закрытия у постоянной работы нет (`BR-WORK-7`).
+    expect(screen.queryByRole('heading', { name: 'Закрытие задачи' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Запустить закрытие' })).not.toBeInTheDocument();
+  });
+
+  it('недобор постоянной работы объяснён, а не выглядит ошибкой', async () => {
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({ subscribers: 1, covered: 40, shortfall: 60 }),
+      }),
+    });
+
+    expect(await screen.findByText(/недобор/)).toBeInTheDocument();
+    expect(screen.getByText(/Работа от этого не останавливается/)).toBeInTheDocument();
+  });
+
+  it('держатель подтверждает продолжение и видит результат', async () => {
+    const confirmStandingTask = vi
+      .fn()
+      .mockResolvedValue(makeStandingTask());
+
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({ holder: true, canConfirm: true, periodConfirmedAt: null }),
+      }),
+      api: { confirmStandingTask },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Подтвердить продолжение' }));
+
+    await waitFor(() => expect(confirmStandingTask).toHaveBeenCalledWith('t1'));
+  });
+
+  it('не держатель не видит кнопки подтверждения', async () => {
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({ holder: false, canConfirm: false, periodConfirmedAt: null }),
+      }),
+    });
+
+    await screen.findByRole('heading', { name: 'Постоянная работа' });
+    expect(
+      screen.queryByRole('button', { name: 'Подтвердить продолжение' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('неподписанный член подписывается, а подписанный может отписаться (BR-WORK-3)', async () => {
+    const subscribeToTask = vi.fn().mockResolvedValue(makeStandingTask());
+
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({
+          subscribed: false,
+          canSubscribe: true,
+          myShare: null,
+          subscribers: 1,
+          covered: 50,
+          shortfall: 50,
+        }),
+      }),
+      api: { subscribeToTask },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Подписаться' }));
+    await waitFor(() => expect(subscribeToTask).toHaveBeenCalledWith('t1'));
+  });
+
+  it('держателю подписка недоступна — на свою работу не подписываются', async () => {
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({
+          holder: true,
+          subscribed: false,
+          canSubscribe: false,
+          myShare: null,
+        }),
+      }),
+    });
+
+    await screen.findByRole('heading', { name: 'Постоянная работа' });
+    expect(screen.queryByRole('button', { name: 'Подписаться' })).not.toBeInTheDocument();
+    expect(screen.getByText(/на свою работу подписаться нельзя/)).toBeInTheDocument();
+  });
+
+  it('претензия открывает голосование «продолжать / прекратить» (BR-VOTE-17)', async () => {
+    const voteOnComplaint = vi.fn().mockResolvedValue(makeStandingTask());
+
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({
+          complaintOpen: true,
+          complaintStatus: 'идёт разбор',
+          complaintDeadline: '2026-11-07T10:00:00Z',
+          canComplain: false,
+        }),
+      }),
+      api: { voteOnComplaint },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Разбор претензии' })).toBeInTheDocument();
+    expect(screen.getByText('идёт разбор')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Прекратить' }));
+    await waitFor(() => expect(voteOnComplaint).toHaveBeenCalledWith('t1', true));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Продолжать' }));
+    await waitFor(() => expect(voteOnComplaint).toHaveBeenCalledWith('t1', false));
+  });
+
+  it('член подаёт претензию к постоянной работе', async () => {
+    const complainAboutTask = vi.fn().mockResolvedValue(makeStandingTask());
+
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({ complaintOpen: false, canComplain: true }),
+      }),
+      api: { complainAboutTask },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Подать претензию' }));
+    await waitFor(() => expect(complainAboutTask).toHaveBeenCalledWith('t1'));
+  });
+
+  it('законченная постоянная работа показывает причину окончания (BR-TASK-7)', async () => {
+    renderTask({
+      task: makeStandingTask({ stage: 'CLOSED', endReason: 'TERM_EXPIRED' }),
+      report: { canReport: false },
+    });
+
+    expect(await screen.findByText('срок истёк')).toBeInTheDocument();
+    // Действий в законченной работе нет.
+    expect(screen.queryByRole('button', { name: 'Подписаться' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Подать претензию' })).not.toBeInTheDocument();
   });
 });

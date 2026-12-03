@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -31,6 +32,10 @@ import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
+import ru.peerflow.recognition.domain.RecognitionGift;
+import ru.peerflow.recognition.domain.RecognitionSubject;
+import ru.peerflow.recognition.domain.RecognitionSubjectKind;
+import ru.peerflow.recognition.repo.RecognitionGiftRepository;
 import ru.peerflow.reputation.domain.ReputationEntry;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.support.PostgresTestBase;
@@ -81,6 +86,9 @@ class MemberDirectoryServiceTest extends PostgresTestBase {
 
     @Autowired
     private ReputationEntryRepository reputationRepository;
+
+    @Autowired
+    private RecognitionGiftRepository giftRepository;
 
     private Community community;
     private User anna;
@@ -141,14 +149,44 @@ class MemberDirectoryServiceTest extends PostgresTestBase {
     @DisplayName("Список: репутация считается сервером и приходит готовой (BR-WEB-5)")
     void listCarriesServerReputation() {
         Task task = closedTask();
-        reputationRepository.save(
-                ReputationEntry.forClosedTask(boris, task, 7, java.time.Instant.now()));
+        given(boris, task, 7);
 
         assertThat(directoryService.members(anna.getId()))
                 .filteredOn(member -> member.id().equals(boris.getId()))
                 .singleElement()
                 .extracting(MemberSummaryResponse::reputation)
                 .isEqualTo(7L);
+    }
+
+    @Test
+    @DisplayName("Профиль: записи репутации объясняют сумму (BR-RECOG-4)")
+    void overviewCarriesReputationEntries() {
+        Task task = closedTask();
+        given(boris, task, 7);
+
+        MemberProfileResponse profile = directoryService.overview(anna.getId(), boris.getId());
+
+        assertThat(profile.reputationEntries()).hasSize(1);
+        var entry = profile.reputationEntries().get(0);
+        assertThat(entry.points()).isEqualTo(7);
+        assertThat(entry.fromId())
+                .as("в чужом профиле видно, кто признал")
+                .isEqualTo(anna.getId());
+        assertThat(entry.subject().title())
+                .as("запись называет работу, за которую признали")
+                .isEqualTo("Аренда помещения");
+        assertThat(profile.reputation())
+                .as("сумма — сводка тех же записей")
+                .isEqualTo(entry.points());
+    }
+
+    @Test
+    @DisplayName("Профиль: пустая витрина объясняется, а не ломается (BR-RECOG-4)")
+    void overviewWithEmptyShowcase() {
+        MemberProfileResponse profile = directoryService.overview(anna.getId(), boris.getId());
+
+        assertThat(profile.reputationEntries()).isNotNull().isEmpty();
+        assertThat(profile.reputation()).isZero();
     }
 
     @Test
@@ -257,6 +295,21 @@ class MemberDirectoryServiceTest extends PostgresTestBase {
         return taskRepository.findByProposalId(proposalId).orElseThrow();
     }
 
+    /**
+     * Начисляет репутацию признанием — единственным источником
+     * ({@code BR-REP-1}).
+     *
+     * <p>Журнал репутации только дописывается, поэтому запись создаётся через
+     * тот же путь, что и в жизни: жест, затем строка журнала.
+     */
+    private void given(User to, Task task, long points) {
+        Instant now = Instant.now();
+        RecognitionGift gift = giftRepository.save(RecognitionGift.create(
+                anna, to, new RecognitionSubject(RecognitionSubjectKind.TASK, task.getId()),
+                points, now));
+        reputationRepository.save(ReputationEntry.forRecognition(to, gift, now));
+    }
+
     private User member(String login, String displayName) {
         User user = User.register(login, "hash", displayName);
         user.join(community);
@@ -265,6 +318,7 @@ class MemberDirectoryServiceTest extends PostgresTestBase {
 
     private void cleanDatabase() {
         reputationRepository.deleteAll();
+        giftRepository.deleteAll();
         candidateRepository.deleteAll();
         candidacyRepository.deleteAll();
         eventRepository.deleteAll();

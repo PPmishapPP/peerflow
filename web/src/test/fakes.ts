@@ -16,12 +16,15 @@ import type {
   Profile,
   Proposal,
   ProposalEvent,
+  RecognitionSupply,
   Report,
   ReportComment,
   ReportEntry,
+  ReputationEntry,
   Subtask,
   SubtaskReport,
   SubtaskTree,
+  StandingState,
   Task,
   Thread,
 } from '../shared/api/types';
@@ -73,6 +76,10 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     authorName: 'Борис',
     authorHasAvatar: false,
     budget: 10_000,
+    kind: 'ONE_OFF',
+    rate: null,
+    duties: null,
+    termEnd: null,
     stage: 'DISCUSSION',
     votesFor: 2,
     votesAgainst: 1,
@@ -101,6 +108,8 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     proposalId: 'p1',
     title: 'Аренда помещения для лекции',
     description: 'Нужен зал на субботу',
+    kind: 'ONE_OFF',
+    endReason: null,
     ceiling: 10_000,
     taskBudget: 9_000,
     stage: 'IN_WORK',
@@ -114,8 +123,51 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     openSubtasks: 0,
     closedSubtasks: 0,
     canDecompose: false,
+    standing: null,
     ...overrides,
   };
+}
+
+/**
+ * Состояние постоянной работы (`BR-WORK-2` – `BR-WORK-6`).
+ *
+ * <p>По умолчанию — работа в разгаре: ставка 100, два подписчика, период
+ * подтверждён, претензии нет. Тест меняет только то, что проверяет.
+ */
+export function makeStandingState(overrides: Partial<StandingState> = {}): StandingState {
+  return {
+    rate: 100,
+    termEnd: '2026-12-20T00:00:00Z',
+    subscribers: 2,
+    covered: 100,
+    shortfall: 0,
+    myShare: 50,
+    subscribed: true,
+    canSubscribe: false,
+    holder: false,
+    periodStart: '2026-11-05T00:00:00Z',
+    periodConfirmedAt: '2026-11-05T09:00:00Z',
+    canConfirm: false,
+    complaintOpen: false,
+    complaintStatus: null,
+    complaintDeadline: null,
+    myComplaintVote: null,
+    canComplain: true,
+    ...overrides,
+  };
+}
+
+/** Постоянная работа в списке и на странице (`BR-TASK-6`). */
+export function makeStandingTask(overrides: Partial<Task> = {}): Task {
+  return makeTask({
+    kind: 'STANDING',
+    ceiling: 0,
+    taskBudget: null,
+    leaderId: 'u3',
+    leaderName: 'Вера',
+    standing: makeStandingState(),
+    ...overrides,
+  });
 }
 
 export function makeSubtask(overrides: Partial<Subtask> = {}): Subtask {
@@ -309,7 +361,18 @@ export function makeClosure(overrides: Partial<ClosureState> = {}): ClosureState
     myVote: null,
     deadline: null,
     status: null,
-    reputationAwarded: 0,
+    ...overrides,
+  };
+}
+
+/** Запас признания (`BR-RECOG-2`): числа приходят с сервера. */
+export function makeRecognitionSupply(
+  overrides: Partial<RecognitionSupply> = {},
+): RecognitionSupply {
+  return {
+    balance: 1_000,
+    dailyNorm: 100,
+    cap: 1_000,
     ...overrides,
   };
 }
@@ -362,6 +425,8 @@ export function makeMyOverview(overrides: Partial<MyOverview> = {}): MyOverview 
   return {
     profile: testProfile,
     reputation: 4,
+    reputationEntries: [],
+    recognition: makeRecognitionSupply(),
     delegations: [],
     openVotes: [],
     leaderTasks: [],
@@ -404,8 +469,26 @@ export function makeMemberProfile(overrides: Partial<MemberProfile> = {}): Membe
     // Регистрация раньше вступления: так эти две даты и различимы.
     registeredAt: '2026-09-12T10:00:00Z',
     reputation: 0,
+    reputationEntries: [],
     votes: [],
     delegations: [],
+    ...overrides,
+  };
+}
+
+/** Запись витрины репутации: кто, за какую работу и сколько (`BR-RECOG-4`). */
+export function makeReputationEntry(
+  overrides: Partial<ReputationEntry> = {},
+): ReputationEntry {
+  return {
+    id: 'rep1',
+    fromId: 'u2',
+    fromName: 'Борис',
+    fromHasAvatar: false,
+    subject: { kind: 'TASK', id: 't1', title: 'Аренда помещения для лекции', taskId: null },
+    points: 5,
+    reason: 'признание',
+    createdAt: '2026-11-04T10:00:00Z',
     ...overrides,
   };
 }

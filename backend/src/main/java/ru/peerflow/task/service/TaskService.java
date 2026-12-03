@@ -19,6 +19,7 @@ import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.legitimacy.web.dto.MyLeaderTaskResponse;
+import ru.peerflow.standing.service.StandingWorkService;
 import ru.peerflow.subtask.service.SubtaskService;
 import ru.peerflow.task.domain.Task;
 import ru.peerflow.task.domain.TaskStage;
@@ -51,6 +52,7 @@ public class TaskService {
     private final LeaderMandateRepository mandateRepository;
     private final LegitimacyService legitimacyService;
     private final ClosureService closureService;
+    private final StandingWorkService standingWorkService;
     private final UserRepository userRepository;
     private final SubtaskService subtaskService;
 
@@ -117,6 +119,13 @@ public class TaskService {
     @Transactional
     public void reconcile(Task task) {
         legitimacyService.reconcile(task);
+        if (task.isStanding()) {
+            // BR-WORK-4 – BR-WORK-7: у постоянной работы нет голосования
+            // «выполнено / не выполнено», зато есть оплата прошедших суток,
+            // разбор претензии, уход держателя и срок.
+            standingWorkService.reconcile(task);
+            return;
+        }
         if (task.isClosureOpen()) {
             closureService.reconcile(task);
         }
@@ -161,6 +170,8 @@ public class TaskService {
                 task.getProposal().getId(),
                 task.getProposal().getTitle(),
                 task.getProposal().getDescription(),
+                task.kind(),
+                task.getEndReason(),
                 task.getCeiling(),
                 task.getTaskBudget(),
                 task.getStage(),
@@ -169,6 +180,8 @@ public class TaskService {
                 mandate != null && mandate.getLeader().hasAvatar(),
                 task.getCreatedAt(),
                 task.getDecidedAt(),
+                // BR-LIFE-8: у постоянной работы закрытия не бывает, и признак
+                // «голосование идёт» для неё всегда ложь (BR-TASK-3).
                 task.isClosureOpen(),
                 // BR-TASK-3: кнопки отчёта и закрытия видит только действующий
                 // лидер. Решает сервер, а не клиент: у клиента нет данных о
@@ -178,7 +191,10 @@ public class TaskService {
                 progress.closed(),
                 // BR-SUB-1: декомпозиция доступна только действующему лидеру и
                 // только в задаче в работе (BR-SUB-9).
-                leader && working);
+                leader && working,
+                // У разовой работы блока нет вовсе: клиенту не нужно угадывать,
+                // какие из нулей означают «не применимо» (BR-WEB-5).
+                task.isStanding() ? standingWorkService.stateOf(task, viewer) : null);
     }
 
     /**

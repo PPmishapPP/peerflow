@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
+import ru.peerflow.proposal.domain.WorkKind;
+import ru.peerflow.proposal.domain.WorkTerms;
 
 /**
  * Переходы задачи как доменного правила ({@code BR-TASK-1}–{@code BR-TASK-5}).
@@ -80,7 +82,7 @@ class TaskTest {
                 .hasMessageContaining("не идёт");
 
         task.openClosure(NOW);
-        task.close(NOW.plusSeconds(60));
+        task.close(NOW.plusSeconds(60), TaskEndReason.COMPLETED);
 
         assertThat(task.getStage()).isEqualTo(TaskStage.CLOSED);
         assertThat(task.getDecidedAt()).isEqualTo(NOW.plusSeconds(60));
@@ -92,7 +94,7 @@ class TaskTest {
     void closedTaskIsReadOnly() {
         Task task = task("Дверь", 4500);
         task.openClosure(NOW);
-        task.close(NOW);
+        task.close(NOW, TaskEndReason.COMPLETED);
 
         assertThatThrownBy(() -> task.openClosure(NOW))
                 .isInstanceOf(IllegalStateException.class)
@@ -158,12 +160,63 @@ class TaskTest {
         assertThat(task.getCeiling()).isEqualTo(4500);
     }
 
+    @Test
+    @DisplayName("Тип и ставка приходят из предложения (BR-TASK-6, BR-WORK-2)")
+    void kindAndRateComeFromProposal() {
+        Task oneOff = task("Дверь", 4500);
+        assertThat(oneOff.kind()).isEqualTo(WorkKind.ONE_OFF);
+        assertThat(oneOff.isStanding()).isFalse();
+        assertThat(oneOff.rate()).isNull();
+
+        Task standing = Task.create(acceptedStanding(100), NOW);
+        assertThat(standing.kind()).isEqualTo(WorkKind.STANDING);
+        assertThat(standing.isStanding()).isTrue();
+        assertThat(standing.rate()).isEqualTo(100);
+        assertThat(standing.getCeiling())
+                .as("у постоянной работы потолка нет (BR-BUDGET-11)")
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("Причина окончания записывается один раз (BR-TASK-7)")
+    void endReasonIsWrittenOnce() {
+        Task task = task("Дверь", 4500);
+        assertThat(task.getEndReason()).isNull();
+
+        task.close(NOW, TaskEndReason.TERMINATED);
+
+        assertThat(task.getEndReason()).isEqualTo(TaskEndReason.TERMINATED);
+        assertThatThrownBy(() -> task.close(NOW, TaskEndReason.COMPLETED))
+                .as("причина не переписывается задним числом")
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(task.getEndReason()).isEqualTo(TaskEndReason.TERMINATED);
+    }
+
+    @Test
+    @DisplayName("Причина окончания обязательна при закрытии (BR-TASK-7)")
+    void closingRequiresReason() {
+        Task task = task("Дверь", 4500);
+
+        assertThatThrownBy(() -> task.close(NOW, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(task.getStage())
+                .as("без причины задача не закрывается")
+                .isEqualTo(TaskStage.IN_WORK);
+    }
+
     private Task task(String title, long budget) {
         return Task.create(accepted(title, budget), NOW);
     }
 
     private Proposal accepted(String title, long budget) {
         Proposal proposal = proposal(title, budget);
+        proposal.accept(NOW);
+        return proposal;
+    }
+
+    private Proposal acceptedStanding(long rate) {
+        Proposal proposal = Proposal.create(author, community, "Уборка", "Описание",
+                WorkTerms.standing(rate, "Подметать крыльцо", null), NOW);
         proposal.accept(NOW);
         return proposal;
     }

@@ -1,22 +1,38 @@
 package ru.peerflow.proposal.web.dto;
 
+import java.time.Instant;
+
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import ru.peerflow.proposal.domain.WorkKind;
+
 /**
- * Новое предложение ({@code BR-LIFE-1}).
+ * Новое предложение ({@code BR-LIFE-1}, {@code BR-WORK-1}, {@code BR-WORK-2}).
  *
- * <p>{@code Long}, а не {@code long}: отсутствие бюджета в запросе — это ошибка
- * клиента, а не молчаливый ноль. Бюджет обязателен по правилу сообщества
- * ({@code BR-BUDGET-2}).
+ * <p>Вид работы выбирает автор. У разовой работы обязателен потолок бюджета
+ * ({@code BR-BUDGET-2}), у постоянной — ставка в сутки и обязанности, а
+ * потолок не требуется ({@code BR-BUDGET-11}). Поэтому {@code budget} и
+ * {@code rate} оба nullable: «не указано» — ошибка клиента, а не молчаливый
+ * ноль, и какое из двух полей обязательно, решает вид работы.
  *
+ * <p>Проверки размера и положительности живут здесь, а согласованность
+ * вида и стоимости — в {@link ru.peerflow.proposal.domain.WorkTerms}: одна и та
+ * же связка уже записана в схеме ({@code ck_proposal_work}), и дублировать её
+ * двумя разными формулировками в DTO и домене значило бы дать им разойтись.
+ *
+ * @param kind        вид работы; {@code null} — разовая (прежнее поведение)
  * @param title       тема
  * @param description описание: что и зачем делаем
- * @param budget      бюджет в рублях; больше нуля
+ * @param budget      потолок бюджета в рублях — только у разовой работы
+ * @param rate        ставка признания в сутки — только у постоянной работы
+ * @param duties      обязанности — только у постоянной работы
+ * @param termEnd     срок постоянной работы; {@code null} — бессрочная
  */
 public record CreateProposalRequest(
+
+        WorkKind kind,
 
         @NotBlank(message = "тема обязательна")
         @Size(max = 200, message = "тема не длиннее 200 символов")
@@ -26,8 +42,45 @@ public record CreateProposalRequest(
         @Size(max = 10000, message = "описание не длиннее 10000 символов")
         String description,
 
-        @NotNull(message = "бюджет обязателен")
         @Positive(message = "бюджет должен быть больше нуля")
-        Long budget
+        Long budget,
+
+        @Positive(message = "ставка должна быть больше нуля")
+        Long rate,
+
+        @Size(max = 10000, message = "обязанности не длиннее 10000 символов")
+        String duties,
+
+        Instant termEnd
 ) {
+
+    /**
+     * Разовая работа с потолком — прежний вход ({@code BR-BUDGET-2}).
+     *
+     * <p>Короткая запись для самого частого случая: вид работы не указан, значит
+     * разовая. Отдельный конструктор, а не значение по умолчанию в JSON: у
+     * постоянной работы обязательны ставка и обязанности, и молчаливое
+     * «разовая» скрывало бы пропущенный вид там, где он важен.
+     *
+     * @param title       тема
+     * @param description описание
+     * @param budget      потолок бюджета в рублях
+     */
+    public CreateProposalRequest(String title, String description, Long budget) {
+        this(WorkKind.ONE_OFF, title, description, budget, null, null, null);
+    }
+
+    /**
+     * Постоянная работа ({@code BR-WORK-1}, {@code BR-WORK-2}).
+     *
+     * @param title       тема
+     * @param description описание
+     * @param rate        ставка признания в сутки
+     * @param duties      обязанности
+     * @param termEnd     срок; {@code null} — бессрочная
+     */
+    public CreateProposalRequest(String title, String description, Long rate,
+                                 String duties, Instant termEnd) {
+        this(WorkKind.STANDING, title, description, null, rate, duties, termEnd);
+    }
 }

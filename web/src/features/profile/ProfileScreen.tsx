@@ -18,6 +18,7 @@ import { formatDateTime, formatMoney, formatSpan } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { useAvatarUrl } from '../../shared/ui/useAvatarUrl';
+import { ReputationShowcase } from '../reputation/ReputationShowcase';
 
 /**
  * Профиль (`BR-REP-2`, `BR-LEGIT-3`, `BR-WEB-10`, `BR-WEB-11`).
@@ -26,6 +27,10 @@ import { useAvatarUrl } from '../../shared/ui/useAvatarUrl';
  * доверия, свои голоса по открытым предложениям и задачи с мандатом лидера
  * приходят одним ответом (`BR-WEB-11`). Отдельные запросы по блокам дали бы
  * четыре разных момента, и список голосов мог бы разойтись со сроками.
+ *
+ * <p>Репутация показана записями, а сумма — её сводкой (`BR-RECOG-4`), и рядом
+ * стоит свой запас признания (`BR-RECOG-2`): сколько осталось и сколько
+ * возвращается за сутки.
  *
  * <p>Стадии, состояния голосования и оставшееся время — ответ сервера
  * (`BR-WEB-5`): клиент их показывает, но не выводит из дат сам.
@@ -263,9 +268,32 @@ export function ProfileScreen() {
           )}
         </div>
         <p className="small muted">
-          Репутация — витрина выполненных задач. Она не даёт власти и не заменяет голос.
+          Репутация — витрина признанной работы. Она не даёт власти и не заменяет
+          голос.
         </p>
+        {/* Сумма — сводка записей, а не единственная форма показа
+            (`BR-RECOG-4`). */}
+        {data && <ReputationShowcase entries={data.reputationEntries} />}
       </section>
+
+      {data && (
+        <section className="card stack" aria-labelledby="recognition-title">
+          <div className="row">
+            <h2 id="recognition-title">Признание</h2>
+            <span className="spacer" />
+            <strong>{data.recognition.balance}</strong>
+          </div>
+          <p className="small muted">
+            Признание — запас благодарности. Он возвращается по норме за сутки и
+            не копится выше потолка; репутация и стаж его не увеличивают.
+          </p>
+          <span className="small muted">
+            {/* Норма и потолок — числа сервера (`BR-RECOG-2`). */}
+            за сутки возвращается {data.recognition.dailyNorm}, потолок{' '}
+            {data.recognition.cap}
+          </span>
+        </section>
+      )}
 
       {overview.isError && (
         <ErrorState

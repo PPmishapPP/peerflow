@@ -170,7 +170,7 @@ public class LegitimacyService {
      * @return доска предложения после выдвижения
      */
     @Transactional
-    public LegitimacyBoardResponse nominate(UUID memberId, UUID proposalId, long price) {
+    public LegitimacyBoardResponse nominate(UUID memberId, UUID proposalId, Long price) {
         User member = loadActiveMember(memberId);
         Proposal proposal = loadProposal(member, proposalId);
 
@@ -194,7 +194,7 @@ public class LegitimacyService {
      * @return доска задачи после выдвижения
      */
     @Transactional
-    public LegitimacyBoardResponse nominateForTask(UUID memberId, UUID taskId, long price) {
+    public LegitimacyBoardResponse nominateForTask(UUID memberId, UUID taskId, Long price) {
         User member = loadActiveMember(memberId);
         Task task = loadTask(member, taskId);
 
@@ -478,10 +478,8 @@ public class LegitimacyService {
         if (candidates.isEmpty()) {
             return Optional.empty();
         }
-        List<UUID> ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
-        Map<UUID, Long> reputation = reputationService.reputationOf(ids);
         List<LeaderElection.CandidateScore> scores = candidates.stream()
-                .map(candidate -> score(candidate, standing, reputation))
+                .map(candidate -> score(candidate, standing))
                 .toList();
         return LeaderElection.overtaker(scores, leaderId, leaderSupport)
                 .flatMap(winner -> candidates.stream()
@@ -494,10 +492,8 @@ public class LegitimacyService {
         if (candidates.isEmpty()) {
             return;
         }
-        List<UUID> ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
-        Map<UUID, Long> reputation = reputationService.reputationOf(ids);
         List<LeaderElection.CandidateScore> scores = candidates.stream()
-                .map(candidate -> score(candidate, standing, reputation))
+                .map(candidate -> score(candidate, standing))
                 .toList();
 
         LeaderElection.elect(scores).ifPresent(winner -> candidates.stream()
@@ -507,13 +503,19 @@ public class LegitimacyService {
     }
 
     private void grantMandate(Task task, Candidate elected, Instant now) {
-        // BR-BUDGET-3: потолок утверждён решением «делаем», а лидер работает
-        // за свою цену внутри него. Проверяем здесь, потому что менять цену
-        // можно было до выборов, а потолок — нет.
-        elected.requirePriceWithin(task.getCeiling());
-        // BR-BUDGET-3, BR-BUDGET-7: бюджет задачи — цена действующего лидера;
-        // другого источника у него нет, поэтому меняется он вместе с мандатом.
-        task.assignTaskBudget(elected.getPrice());
+        // BR-BUDGET-11: у постоянной работы бюджета нет вовсе — её стоимость
+        // ставка в сутки, и цену кандидат не называет. Бюджет задачи остаётся
+        // пустым: «лидера нет» и «потолка нет» там уже различимы иначе.
+        if (!task.isStanding()) {
+            // BR-BUDGET-3: потолок утверждён решением «делаем», а лидер
+            // работает за свою цену внутри него. Проверяем здесь, потому что
+            // менять цену можно было до выборов, а потолок — нет.
+            elected.requirePriceWithin(task.getCeiling());
+            // BR-BUDGET-3, BR-BUDGET-7: бюджет задачи — цена действующего
+            // лидера; другого источника у него нет, поэтому меняется он вместе
+            // с мандатом.
+            task.assignTaskBudget(elected.requirePrice());
+        }
         mandateRepository.save(LeaderMandate.grant(
                 task, elected.getMember(), supportOf(elected), now));
     }
@@ -530,15 +532,13 @@ public class LegitimacyService {
     }
 
     private LeaderElection.CandidateScore score(Candidate candidate,
-                                                LegitimacyStanding standing,
-                                                Map<UUID, Long> reputation) {
+                                                LegitimacyStanding standing) {
         UUID memberId = candidate.getMember().getId();
         return new LeaderElection.CandidateScore(
+                candidate.getTask().getProposal().getId(),
                 memberId,
                 candidate.getMember().getDisplayName(),
-                standing.supportersOf(memberId),
-                reputation.getOrDefault(memberId, 0L),
-                candidate.getMember().getJoinedAt());
+                standing.supportersOf(memberId));
     }
 
     /**
@@ -553,46 +553,38 @@ public class LegitimacyService {
 
     private LegitimacyBoardResponse boardResponse(Proposal proposal, Task task, User viewer) {
         LegitimacyStanding standing = standing(proposal);
-        List<UUID> ids;
-        long total;
         List<CandidateResponse> responses;
 
         if (task == null) {
             // Обсуждение: кандидатов ещё нет среди задач, они в candidacy.
             List<Candidacy> candidacies = candidacyRepository.findAllForProposal(proposal);
-            ids = candidacies.stream().map(candidacy -> candidacy.getMember().getId()).toList();
-            Map<UUID, Long> reputation = reputationService.reputationOf(ids);
             responses = new ArrayList<>(candidacies.stream()
                     .map(candidacy -> new CandidateResponse(
                             candidacy.getMember().getId(),
                             candidacy.getMember().getDisplayName(),
                             candidacy.getMember().hasAvatar(),
                             standing.supportersOf(candidacy.getMember().getId()),
-                            reputation.getOrDefault(candidacy.getMember().getId(), 0L),
                             candidacy.getPrice(),
                             Objects.equals(candidacy.getMember().getId(), viewer.getId())))
                     .toList());
         } else {
             List<Candidate> candidates = candidateRepository.findAllForTask(task);
-            ids = candidates.stream().map(candidate -> candidate.getMember().getId()).toList();
-            Map<UUID, Long> reputation = reputationService.reputationOf(ids);
             responses = new ArrayList<>(candidates.stream()
                     .map(candidate -> new CandidateResponse(
                             candidate.getMember().getId(),
                             candidate.getMember().getDisplayName(),
                             candidate.getMember().hasAvatar(),
                             standing.supportersOf(candidate.getMember().getId()),
-                            reputation.getOrDefault(candidate.getMember().getId(), 0L),
                             candidate.getPrice(),
                             Objects.equals(candidate.getMember().getId(), viewer.getId())))
                     .toList());
         }
 
         // Порядок задаёт домен, а не SQL: тай-брейкеры — правило сообщества
-        // ({@code BR-LEADER-4}), и клиент показывает список как есть.
+        // ({@code BR-LEADER-4}), и клиент показывает список как есть. Здесь
+        // достаточно поддержки: репутация в порядок не входит ({@code BR-REP-3}).
         responses.sort(Comparator
                 .comparingLong(CandidateResponse::support).reversed()
-                .thenComparing(Comparator.comparingLong(CandidateResponse::reputation).reversed())
                 .thenComparing(CandidateResponse::displayName));
 
         LeaderResponse leader = task == null

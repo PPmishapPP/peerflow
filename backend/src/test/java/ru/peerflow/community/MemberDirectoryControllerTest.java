@@ -268,6 +268,10 @@ class MemberDirectoryControllerTest extends PostgresTestBase {
         assertThat(profile.path("votes")).isEmpty();
         assertThat(profile.path("delegations").isArray()).isTrue();
         assertThat(profile.path("delegations")).isEmpty();
+        assertThat(profile.path("reputationEntries").isArray())
+                .as("витрина репутации — список, даже когда он пуст (BR-RECOG-4)")
+                .isTrue();
+        assertThat(profile.path("reputationEntries")).isEmpty();
     }
 
     @Test

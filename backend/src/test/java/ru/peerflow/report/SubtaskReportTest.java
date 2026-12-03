@@ -303,8 +303,8 @@ class SubtaskReportTest extends PostgresTestBase {
                 .as("ветка только для чтения после закрытия задачи (BR-SUB-9)")
                 .isTrue();
         assertThat(reputationRepository.findAll())
-                .as("репутацию даёт закрытие задачи, а не подзадачи (BR-REP-1)")
-                .hasSize(1);
+                .as("закрытие задачи репутации не даёт: её приносит признание (BR-REP-1)")
+                .isEmpty();
     }
 
     @Test

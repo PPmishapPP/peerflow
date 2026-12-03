@@ -202,8 +202,8 @@ class ClosureControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Решение сообщества закрывает задачу и показывает репутацию (BR-REP-1)")
-    void votesCloseTaskAndAwardReputation() throws Exception {
+    @DisplayName("Решение сообщества закрывает задачу и не начисляет репутацию (BR-REP-1)")
+    void votesCloseTaskWithoutReputation() throws Exception {
         User leader = electLeader();
         openClosure(leader);
 
@@ -211,10 +211,13 @@ class ClosureControllerTest extends PostgresTestBase {
         JsonNode state = vote(members.get(1), true);
 
         assertThat(state.path("stage").asText()).isEqualTo("CLOSED");
-        assertThat(state.path("reputationAwarded").asLong())
-                .as("легитимность лидера стала репутацией")
-                .isEqualTo(2);
+        assertThat(state.has("reputationAwarded"))
+                .as("закрытие больше не обещает начисление — поля нет")
+                .isFalse();
         assertThat(state.path("status").asText()).contains("задача закрыта");
+        assertThat(reputationRepository.findAll())
+                .as("репутацию даёт только признание (BR-REP-1)")
+                .isEmpty();
     }
 
     @Test

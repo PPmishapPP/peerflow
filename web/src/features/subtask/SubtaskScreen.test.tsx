@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
 import { ApiError } from '../../shared/api/client';
-import { makeReportEntry, makeSubtask, makeSubtaskReport } from '../../test/fakes';
+import { makeRecognitionSupply, makeReportEntry, makeSubtask, makeSubtaskReport } from '../../test/fakes';
 import { SubtaskScreen } from './SubtaskScreen';
 
 /**
@@ -29,6 +29,7 @@ function renderSubtask({
         .fn()
         .mockResolvedValue(makeSubtaskReport({ subtaskId: 's1', taskId: 't1', ...report })),
       members: vi.fn().mockResolvedValue([]),
+      recognition: vi.fn().mockResolvedValue(makeRecognitionSupply()),
       ...api,
     },
   });
@@ -320,5 +321,64 @@ describe('страница подзадачи', () => {
     });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось открыть подзадачу');
+  });
+
+  it('благодарность за подзадачу уходит без получателя в теле (BR-RECOG-3)', async () => {
+    const user = userEvent.setup();
+    const giveRecognition = vi
+      .fn()
+      .mockResolvedValue(makeRecognitionSupply({ balance: 95 }));
+
+    renderSubtask({
+      subtask: { stage: 'CLOSED', stageLabel: 'Закрыта', executorName: 'Борис' },
+      api: { giveRecognition },
+    });
+
+    await screen.findByRole('heading', { name: 'Поблагодарить' });
+    // Остаток и норма — числа сервера (`BR-RECOG-2`).
+    expect(await screen.findByText(/остаток 1000 из 1000/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Поблагодарить' }));
+
+    await waitFor(() =>
+      expect(giveRecognition).toHaveBeenCalledWith({
+        subjectKind: 'SUBTASK',
+        subjectId: 's1',
+        points: 5,
+      }),
+    );
+    expect(await screen.findByText(/Спасибо передано/)).toBeInTheDocument();
+    // Новый остаток — ответ сервера, а не вычитание на клиенте.
+    expect(await screen.findByText(/остаток 95 из 1000/)).toBeInTheDocument();
+  });
+
+  it('нехватка признания показывается человеку причиной сервера (BR-RECOG-3)', async () => {
+    const user = userEvent.setup();
+    const giveRecognition = vi
+      .fn()
+      .mockRejectedValue(new ApiError(409, 'не хватает признания: остаток 3, нужно 5'));
+
+    renderSubtask({ api: { giveRecognition } });
+
+    await screen.findByRole('heading', { name: 'Поблагодарить' });
+    await user.click(screen.getByRole('button', { name: 'Поблагодарить' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('не хватает признания');
+  });
+
+  it('пустое число не уходит на сервер', async () => {
+    const user = userEvent.setup();
+    const giveRecognition = vi.fn();
+
+    renderSubtask({ api: { giveRecognition } });
+
+    await screen.findByRole('heading', { name: 'Поблагодарить' });
+    await user.clear(screen.getByLabelText('Сколько единиц'));
+    await user.click(screen.getByRole('button', { name: 'Поблагодарить' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'целым числом больше нуля',
+    );
+    expect(giveRecognition).not.toHaveBeenCalled();
   });
 });

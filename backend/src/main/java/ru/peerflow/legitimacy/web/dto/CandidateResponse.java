@@ -13,9 +13,9 @@ import java.util.UUID;
  * @param displayName имя для человека
  * @param hasAvatar   есть ли у кандидата фото ({@code BR-WEB-12})
  * @param support     сколько легитимности передано ему сейчас
- * @param reputation  репутация — второй тай-брейкер ({@code BR-REP-4})
  * @param price       за сколько он выполнит задачу ({@code BR-BUDGET-8},
- *                    {@code BR-BUDGET-9})
+ *                    {@code BR-BUDGET-9}); {@code null} у постоянной работы
+ *                    ({@code BR-BUDGET-11})
  * @param me          кандидат ли это текущий пользователь
  */
 public record CandidateResponse(
@@ -23,8 +23,7 @@ public record CandidateResponse(
         String displayName,
         boolean hasAvatar,
         long support,
-        long reputation,
-        long price,
+        Long price,
         boolean me
 ) {
 }

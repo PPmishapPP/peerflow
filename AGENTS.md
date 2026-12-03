@@ -93,8 +93,9 @@ peerflow/
 ```
 
 Домены спек: `membership`, `voting`, `proposal-lifecycle`, `proposal-ranking`,
-`budget`, `discussion`, `spam-hiding`, `legitimacy`, `reputation`, `reporting`,
-`task-closure`, `product-baseline`, `web-client`.
+`budget`, `discussion`, `legitimacy`, `reputation`, `recognition`, `reporting`,
+`standing-work`, `subtask`, `task`, `task-closure`, `relevance`,
+`product-baseline`, `web-client`.
 
 ## Технологии и ограничения
 

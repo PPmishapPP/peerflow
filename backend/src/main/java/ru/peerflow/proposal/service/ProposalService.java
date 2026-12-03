@@ -40,6 +40,7 @@ import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.proposal.domain.ProposalStage;
 import ru.peerflow.proposal.domain.VotingOutcome;
 import ru.peerflow.proposal.domain.VotingRules;
+import ru.peerflow.proposal.domain.WorkTerms;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
 import ru.peerflow.proposal.web.dto.MemberVoteResponse;
@@ -106,13 +107,19 @@ public class ProposalService {
     private final Clock clock;
 
     /**
-     * Вносит предложение ({@code BR-OVER-2}, {@code BR-LIFE-1}).
+     * Вносит предложение ({@code BR-OVER-2}, {@code BR-LIFE-1},
+     * {@code BR-WORK-1}).
+     *
+     * <p>Вид работы и стоимость проверяет {@link WorkTerms}: у разовой работы
+     * обязателен потолок, у постоянной — ставка и обязанности, а потолка нет
+     * ({@code BR-BUDGET-11}). Здесь только сборка из запроса, чтобы правило
+     * жило в одном месте с доменом.
      *
      * @param authorId аккаунт из токена
-     * @param request  тема, описание и обязательный бюджет
+     * @param request  тема, описание и стоимость работы
      * @return созданное предложение в стадии «На обсуждении»
      * @throws MembershipRequiredException если автор не действующий член
-     * @throws IllegalArgumentException    если бюджет не положителен
+     * @throws IllegalArgumentException    если условия работы противоречивы
      */
     @Transactional
     public ProposalResponse create(UUID authorId, CreateProposalRequest request) {
@@ -122,7 +129,8 @@ public class ProposalService {
                 author.getCommunity(),
                 request.title().trim(),
                 request.description().trim(),
-                request.budget(),
+                WorkTerms.of(request.kind(), request.budget(), request.rate(),
+                        request.duties(), request.termEnd()),
                 clock.instant());
 
         Proposal saved = proposalRepository.save(proposal);
@@ -607,6 +615,10 @@ public class ProposalService {
                 proposal.getAuthor().getDisplayName(),
                 proposal.getAuthor().hasAvatar(),
                 proposal.getBudget(),
+                proposal.getKind(),
+                proposal.getRate(),
+                proposal.getDuties(),
+                proposal.getTermEnd(),
                 proposal.getStage(),
                 tally.votesFor(),
                 tally.votesAgainst(),

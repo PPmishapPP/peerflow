@@ -246,6 +246,15 @@ public class ReportService {
         Task task = loadTask(member, taskId);
         LeaderMandate mandate = requireLeader(task, member);
 
+        // BR-BUDGET-11: у постоянной работы бюджета нет — её стоимость это
+        // ставка, утверждённая вместе с решением (BR-WORK-2). Трата из ставки
+        // означала бы, что держатель распоряжается чужим признанием.
+        if (task.isStanding()) {
+            throw new IllegalStateException(
+                    "постоянная работа не тратит бюджет: её стоимость — ставка "
+                            + "признания, а не потолок");
+        }
+
         long budget = budgetOf(task);
         long spent = expenseRepository.totalSpent(mandate);
         long remaining = budget - spent;
@@ -392,7 +401,10 @@ public class ReportService {
                 // BR-BUDGET-4: остаток не бывает отрицательным, даже если
                 // исторические данные противоречат этому правилу.
                 Math.max(0, budget - spent),
+                // BR-BUDGET-11: у постоянной работы трат нет вовсе, поэтому
+                // кнопка «потратить» не показывается даже её держателю.
                 task.getStage() == TaskStage.IN_WORK
+                        && !task.isStanding()
                         && isLeader(task, viewer));
     }
 

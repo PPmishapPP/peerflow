@@ -23,7 +23,6 @@ import ru.peerflow.task.domain.TaskStage;
  * @param myVote              ответ текущего пользователя; {@code null} — не голосовал
  * @param deadline            когда голосование закроется по сроку
  * @param status              что происходит — текст для человека
- * @param reputationAwarded   сколько репутации начислено при закрытии
  */
 public record ClosureStateResponse(
         UUID taskId,
@@ -35,7 +34,6 @@ public record ClosureStateResponse(
         long votesAgainst,
         MyClosureVote myVote,
         Instant deadline,
-        String status,
-        long reputationAwarded
+        String status
 ) {
 }

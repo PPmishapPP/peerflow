@@ -56,6 +56,10 @@ peerflow:
     # BR-LIMIT-6: досрочное закрытие — при 30% проголосовавших и перевесе 2:1.
     proposal-early-close-ratio: 0.30
     proposal-early-close-lead: 2
+    # BR-RECOG-2: признание возобновляется по норме за сутки и копится не выше
+    # потолка; сверх потолка сгорает.
+    recognition-daily-norm: 100
+    recognition-cap: 1000
 
   security:
     # Токен доступа (BR-JOIN-1, BR-PRIV-1): JWT с подписью HMAC.

@@ -41,6 +41,10 @@ import org.springframework.validation.annotation.Validated;
  * @param proposalEarlyCloseLead перевес, при котором досрочное закрытие
  *                              срабатывает: {@code 2} означает «2:1»
  *                              ({@code BR-LIMIT-6}, {@code BR-VOTE-11})
+ * @param recognitionDailyNorm  сколько признания начисляется за сутки
+ *                              ({@code BR-RECOG-2}); по умолчанию 100
+ * @param recognitionCap        потолок запаса признания; сверх него норма
+ *                              сгорает ({@code BR-RECOG-2}); по умолчанию 1000
  */
 @Validated
 @ConfigurationProperties(prefix = "peerflow.thresholds")
@@ -64,7 +68,15 @@ public record PeerflowThresholds(
 
         @DefaultValue("2")
         @Min(value = 2, message = "перевес для досрочного закрытия — не меньше 2:1")
-        int proposalEarlyCloseLead
+        int proposalEarlyCloseLead,
+
+        @DefaultValue("100")
+        @Min(value = 1, message = "норма признания за сутки должна быть положительной")
+        long recognitionDailyNorm,
+
+        @DefaultValue("1000")
+        @Min(value = 1, message = "потолок признания должен быть положительным")
+        long recognitionCap
 ) {
 
     /**
@@ -76,6 +88,10 @@ public record PeerflowThresholds(
         if (relevanceWindow == null || relevanceWindow.isZero() || relevanceWindow.isNegative()) {
             throw new IllegalArgumentException(
                     "окно ожидания оценки должно быть положительным");
+        }
+        if (recognitionCap < recognitionDailyNorm) {
+            throw new IllegalArgumentException(
+                    "потолок признания не может быть меньше нормы за сутки");
         }
     }
 }

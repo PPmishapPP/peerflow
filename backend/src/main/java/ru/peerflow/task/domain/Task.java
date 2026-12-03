@@ -31,6 +31,7 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.proposal.domain.ProposalStage;
+import ru.peerflow.proposal.domain.WorkKind;
 import ru.peerflow.shared.domain.BaseEntity;
 
 /**
@@ -84,6 +85,16 @@ public class Task extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "stage", nullable = false, length = 16)
     private TaskStage stage = TaskStage.IN_WORK;
+
+    /**
+     * Почему задача закончилась ({@code BR-TASK-7}).
+     *
+     * <p>Пишется один раз вместе с закрытием и дальше только читается. У задачи
+     * в работе причины нет: «ещё не кончилась» — не причина.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "end_reason", length = 16)
+    private TaskEndReason endReason;
 
     /**
      * Бюджет задачи — цена действующего лидера ({@code BR-BUDGET-3},
@@ -198,15 +209,28 @@ public class Task extends BaseEntity {
     }
 
     /**
-     * Закрывает выполненную задачу ({@code BR-LIFE-9}).
+     * Закрывает задачу с причиной окончания ({@code BR-LIFE-9},
+     * {@code BR-TASK-7}).
      *
-     * @param now момент закрытия
+     * <p>Причина записывается один раз и не переписывается: задача не может
+     * закончиться дважды, а задним числом объяснение меняют только те, кому это
+     * выгодно. Поэтому закрытая задача отклоняет и повторное закрытие, и новую
+     * причину — независимо от того, каким путём её пытаются поставить.
+     *
+     * @param now    момент закрытия
+     * @param reason почему работа закончилась
      * @throws IllegalStateException если задача уже не в работе
      */
-    public void close(Instant now) {
+    public void close(Instant now, TaskEndReason reason) {
         Objects.requireNonNull(now, "момент закрытия обязателен");
+        Objects.requireNonNull(reason, "причина окончания обязательна");
         requireWorkOpen("закрыть можно только задачу в работе");
+        if (endReason != null) {
+            throw new IllegalStateException(
+                    "причина окончания уже записана: " + endReason);
+        }
         this.stage = TaskStage.CLOSED;
+        this.endReason = reason;
         this.decidedAt = now;
         this.closureOpenedAt = null;
     }
@@ -332,12 +356,47 @@ public class Task extends BaseEntity {
      * Потолок бюджета, утверждённый сообществом ({@code BR-BUDGET-2}).
      *
      * <p>Живёт у предложения и после решения не меняется — задача лишь
-     * сверяется с ним.
+     * сверяется с ним. У постоянной работы потолка нет: там ноль, и карточка
+     * показывает ставку вместо потолка ({@code BR-BUDGET-11}).
      *
-     * @return потолок в рублях
+     * @return потолок в рублях; ноль у постоянной работы
      */
     public long getCeiling() {
         return proposal.getBudget();
+    }
+
+    /**
+     * Вид работы ({@code BR-TASK-6}).
+     *
+     * <p>Читается через предложение, как и потолок: тип утвердило то же
+     * голосование «делаем», и копия в задаче стала бы вторым источником правды
+     * там, где меняться уже нельзя.
+     *
+     * @return разовая или постоянная работа
+     */
+    public WorkKind kind() {
+        return proposal.getKind();
+    }
+
+    /**
+     * Работа постоянная ({@code BR-TASK-6}).
+     *
+     * @return {@code true}, если задача ведёт постоянную обязанность
+     */
+    public boolean isStanding() {
+        return kind() == WorkKind.STANDING;
+    }
+
+    /**
+     * Ставка признания в сутки ({@code BR-WORK-2}).
+     *
+     * <p>Пусто у разовой работы: её стоимость — потолок и цена лидера, а не
+     * повторяющийся платёж.
+     *
+     * @return ставка в сутки; {@code null} у разовой работы
+     */
+    public Long rate() {
+        return proposal.getRate();
     }
 
     /**

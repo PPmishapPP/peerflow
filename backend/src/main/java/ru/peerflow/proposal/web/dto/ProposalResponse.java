@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import ru.peerflow.proposal.domain.ProposalStage;
+import ru.peerflow.proposal.domain.WorkKind;
 import ru.peerflow.relevance.domain.RelevanceMark;
 
 /**
@@ -36,7 +37,15 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param authorId       автор
  * @param authorName     имя автора
  * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
- * @param budget         потолок бюджета в рублях ({@code BR-BUDGET-2})
+ * @param budget         потолок бюджета; ноль у постоянной работы
+ *                       ({@code BR-BUDGET-11})
+ * @param kind           вид работы: разовая или постоянная ({@code BR-WORK-1})
+ * @param rate           ставка признания в сутки ({@code BR-WORK-2});
+ *                       {@code null} у разовой работы
+ * @param duties         обязанности постоянной работы ({@code BR-WORK-1});
+ *                       {@code null} у разовой
+ * @param termEnd        срок постоянной работы ({@code BR-WORK-7});
+ *                       {@code null} — бессрочная или разовая
  * @param stage          стадия предложения
  * @param votesFor       сколько голосов «делаем»
  * @param votesAgainst   сколько голосов «не делаем»
@@ -66,6 +75,10 @@ public record ProposalResponse(
         String authorName,
         boolean authorHasAvatar,
         long budget,
+        WorkKind kind,
+        Long rate,
+        String duties,
+        Instant termEnd,
         ProposalStage stage,
         long votesFor,
         long votesAgainst,

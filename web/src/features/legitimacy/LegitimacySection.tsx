@@ -182,7 +182,6 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
             </div>
             <div className="row small muted">
               <span>поддержка {candidate.support}</span>
-              <span>· репутация {candidate.reputation}</span>
               <span className="spacer" />
               {data.myDelegation === candidate.memberId ? (
                 <Button

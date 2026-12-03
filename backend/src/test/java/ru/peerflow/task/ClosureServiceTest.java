@@ -241,11 +241,12 @@ class ClosureServiceTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("При закрытии легитимность лидера переходит в репутацию (BR-REP-1)")
-    void legitimacyBecomesReputationOnClose() {
+    @DisplayName("При закрытии репутация не начисляется: её даёт только признание (BR-REP-1)")
+    void closureDoesNotAwardReputation() {
         User leader = electLeader();
         // Двое из трёх передали доверие лидеру — ровно столько, сколько он
-        // получил при выборах (BR-LEADER-3).
+        // получил при выборах (BR-LEADER-3). В прежней модели это стало бы
+        // репутацией; теперь поддержка остаётся историей доверия.
         long support = legitimacyService.standing(proposal()).supportersOf(leader.getId());
         assertThat(support).isEqualTo(2);
 
@@ -254,10 +255,11 @@ class ClosureServiceTest extends PostgresTestBase {
         ClosureStateResponse state = closureService.vote(
                 members.get(1).getId(), taskId(), true);
 
-        assertThat(state.reputationAwarded())
-                .as("оставшаяся легитимность — это и есть начисление")
-                .isEqualTo(support);
-        assertThat(reputationRepository.sumForMember(leader.getId())).isEqualTo(support);
+        assertThat(state.stage()).isEqualTo(TaskStage.CLOSED);
+        assertThat(reputationRepository.sumForMember(leader.getId()))
+                .as("остаток поддержки не становится репутацией")
+                .isZero();
+        assertThat(reputationRepository.findAll()).isEmpty();
     }
 
     @Test
@@ -275,19 +277,18 @@ class ClosureServiceTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Повторное закрытие невозможно: репутация не удваивается (BR-REP-1)")
+    @DisplayName("Повторное закрытие невозможно: записи не удваиваются (BR-REP-1)")
     void cannotCloseTwice() {
         User leader = electLeader();
         closureService.open(leader.getId(), taskId());
         closureService.vote(members.get(0).getId(), taskId(), true);
         closureService.vote(members.get(1).getId(), taskId(), true);
-        long awarded = reputationRepository.sumForMember(leader.getId());
 
         assertThatThrownBy(() -> closureService.open(leader.getId(), taskId()))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(closureService.state(leader.getId(), taskId()).reputationAwarded())
-                .isEqualTo(awarded);
-        assertThat(reputationRepository.findAll()).hasSize(1);
+        assertThat(closureService.state(leader.getId(), taskId()).stage())
+                .isEqualTo(TaskStage.CLOSED);
+        assertThat(reputationRepository.findAll()).isEmpty();
     }
 
     @Test

@@ -67,12 +67,15 @@ public class Candidacy extends BaseEntity {
      * <p>Цена — обязательство, а не пожелание: победив, лидер работает именно
      * за неё. Потолок здесь не хранится — он у предложения, и сравнивает с ним
      * та сторона, у которой он есть.
+     *
+     * <p>У постоянной работы цены нет ({@code BR-BUDGET-11}): её стоимость —
+     * ставка в сутки, утверждённая тем же голосованием, что и решение.
      */
     @Positive
-    @Column(name = "price", nullable = false)
-    private long price;
+    @Column(name = "price")
+    private Long price;
 
-    private Candidacy(Proposal proposal, User member, long price, Instant now) {
+    private Candidacy(Proposal proposal, User member, Long price, Instant now) {
         this.proposal = proposal;
         this.member = member;
         this.price = price;
@@ -87,14 +90,16 @@ public class Candidacy extends BaseEntity {
      *
      * @param proposal предложение
      * @param member   действующий член сообщества предложения
-     * @param price    цена: за сколько человек выполнит задачу; больше нуля
+     * @param price    цена; у разовой работы больше нуля и не выше потолка, у
+     *                 постоянной — {@code null}
      * @param now      момент выдвижения
      * @return кандидатура
-     * @throws IllegalArgumentException если цена не положительна или выше потолка
+     * @throws IllegalArgumentException если цена не соответствует виду работы
+     *                                  или выше потолка
      * @throws IllegalStateException    если голосование уже закрыто или человек
      *                                  не член сообщества предложения
      */
-    public static Candidacy nominate(Proposal proposal, User member, long price, Instant now) {
+    public static Candidacy nominate(Proposal proposal, User member, Long price, Instant now) {
         Objects.requireNonNull(proposal, "предложение обязательно");
         Objects.requireNonNull(member, "кандидат обязателен");
         Objects.requireNonNull(now, "момент выдвижения обязателен");
@@ -103,14 +108,7 @@ public class Candidacy extends BaseEntity {
             throw new IllegalStateException(
                     "выдвигаться может только член сообщества предложения");
         }
-        if (price <= 0) {
-            throw new IllegalArgumentException("кандидат должен назвать цену больше нуля");
-        }
-        if (price > proposal.getBudget()) {
-            throw new IllegalArgumentException(
-                    "цена кандидата больше потолка бюджета: " + price
-                            + " > " + proposal.getBudget());
-        }
+        requirePriceOfKind(proposal, price);
         proposal.requireVotingOpen();
         return new Candidacy(proposal, member, price, now);
     }
@@ -122,21 +120,42 @@ public class Candidacy extends BaseEntity {
      * <p>Передумать можно, пока идёт обсуждение: цена — предложение
      * сообществу, а не обязательство, данное однажды.
      *
-     * @param newPrice новая цена; больше нуля и не выше потолка
-     * @throws IllegalArgumentException если цена не положительна или выше потолка
+     * @param newPrice новая цена; у разовой больше нуля и не выше потолка, у
+     *                 постоянной — {@code null}
+     * @throws IllegalArgumentException если цена не соответствует виду работы
+     *                                  или выше потолка
      * @throws IllegalStateException    если обсуждение уже закончилось
      */
-    public void reprice(long newPrice) {
-        if (newPrice <= 0) {
-            throw new IllegalArgumentException("кандидат должен назвать цену больше нуля");
-        }
-        if (newPrice > proposal.getBudget()) {
-            throw new IllegalArgumentException(
-                    "цена кандидата больше потолка бюджета: " + newPrice
-                            + " > " + proposal.getBudget());
-        }
+    public void reprice(Long newPrice) {
+        requirePriceOfKind(proposal, newPrice);
         proposal.requireVotingOpen();
         this.price = newPrice;
+    }
+
+    /**
+     * Цена соответствует виду работы ({@code BR-BUDGET-8},
+     * {@code BR-BUDGET-11}).
+     *
+     * <p>Одно правило на выдвижение и на смену цены — как и у кандидата по
+     * задаче: «постоянная работа с ценой» не должна появляться ни на входе, ни
+     * по ходу обсуждения.
+     */
+    private static void requirePriceOfKind(Proposal proposal, Long price) {
+        if (proposal.isStanding()) {
+            if (price != null) {
+                throw new IllegalArgumentException(
+                        "у постоянной работы не бывает цены кандидата: есть ставка в сутки");
+            }
+            return;
+        }
+        if (price == null || price <= 0) {
+            throw new IllegalArgumentException("кандидат должен назвать цену больше нуля");
+        }
+        if (price > proposal.getBudget()) {
+            throw new IllegalArgumentException(
+                    "цена кандидата больше потолка бюджета: " + price
+                            + " > " + proposal.getBudget());
+        }
     }
 
     /**

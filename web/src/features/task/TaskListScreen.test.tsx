@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
-import { makeSubtask, makeSubtaskTree, makeTask } from '../../test/fakes';
+import { makeStandingState, makeStandingTask, makeSubtask, makeSubtaskTree, makeTask } from '../../test/fakes';
 import { TaskListScreen } from './TaskListScreen';
 
 /**
@@ -95,7 +95,7 @@ describe('раздел «Задачи»', () => {
       api: { tasks: vi.fn().mockResolvedValue([]) },
     });
 
-    expect(await screen.findByText('Задач в работе пока нет.')).toBeInTheDocument();
+    expect(await screen.findByText('Разовых задач в работе пока нет.')).toBeInTheDocument();
   });
 
   it('ошибка загрузки не оставляет пустой экран', async () => {
@@ -179,5 +179,91 @@ describe('раздел «Задачи»', () => {
 
     await screen.findByRole('heading', { name: 'Задачи' });
     expect(screen.queryByRole('button', { name: 'Раскрыть' })).not.toBeInTheDocument();
+  });
+
+  /**
+   * `BR-WEB-8`: работа разделена вкладками «Разовые / Постоянные» внутри
+   * раздела, а не шестым пунктом навигации. Оба списка приходят одним ответом,
+   * и клиент только отбирает строки по присланному `kind`.
+   */
+  it('вкладки «Разовые / Постоянные» показывают свой вид работы', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: {
+        tasks: vi.fn().mockResolvedValue([
+          makeTask({ id: 't1', title: 'Листовки' }),
+          makeStandingTask({ id: 't2', title: 'Бухгалтерия' }),
+        ]),
+      },
+    });
+
+    expect(await screen.findByText('Листовки')).toBeInTheDocument();
+    expect(screen.queryByText('Бухгалтерия')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Постоянные' }));
+
+    expect(await screen.findByText('Бухгалтерия')).toBeInTheDocument();
+    expect(screen.queryByText('Листовки')).not.toBeInTheDocument();
+  });
+
+  it('постоянная работа показывает ставку и подписчиков, а не потолок', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: {
+        tasks: vi.fn().mockResolvedValue([
+          makeStandingTask({
+            id: 't2',
+            title: 'Бухгалтерия',
+            standing: makeStandingState({
+              rate: 100,
+              subscribers: 2,
+              covered: 100,
+              shortfall: 0,
+            }),
+          }),
+        ]),
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Постоянные' }));
+
+    expect(await screen.findByText(/100.*в сутки/)).toBeInTheDocument();
+    expect(screen.getByText(/2 подписчика/)).toBeInTheDocument();
+    expect(screen.getByText('ставка покрыта')).toBeInTheDocument();
+    expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+  });
+
+  it('недобор постоянной работы виден в строке', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: {
+        tasks: vi.fn().mockResolvedValue([
+          makeStandingTask({ standing: makeStandingState({ covered: 40, shortfall: 60 }) }),
+        ]),
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Постоянные' }));
+
+    expect(await screen.findByText(/недобор/)).toBeInTheDocument();
+  });
+
+  it('пустая вкладка постоянных работ объясняет, что их нет', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: { tasks: vi.fn().mockResolvedValue([makeTask()]) },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Постоянные' }));
+
+    expect(await screen.findByText('Постоянной работы пока нет.')).toBeInTheDocument();
+  });
+
+  it('переключение вкладок не меняет навигацию сообщества (BR-WEB-2)', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: { tasks: vi.fn().mockResolvedValue([]) },
+    });
+
+    await screen.findByRole('heading', { name: 'Задачи' });
+    // Вкладки — не ссылки и не разделы: их роль — кнопки внутри группы.
+    const group = screen.getByRole('group', { name: 'Вид работы' });
+    expect(within(group).getAllByRole('button')).toHaveLength(2);
+    expect(within(group).queryAllByRole('link')).toHaveLength(0);
   });
 });

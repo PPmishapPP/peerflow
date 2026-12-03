@@ -108,6 +108,9 @@ public class MemberDirectoryService {
                 summary(target, legitimacy.reputation()),
                 target.getCreatedAt(),
                 legitimacy.reputation(),
+                // BR-RECOG-4: записи рядом с суммой — в чужом профиле так же,
+                // как в своём: витрина достижений открыта сообществу.
+                reputationService.entriesOf(targetMemberId),
                 votes,
                 legitimacy.delegations());
     }

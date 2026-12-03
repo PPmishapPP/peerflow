@@ -228,6 +228,180 @@ class FlywayMigrationTest extends PostgresTestBase {
                 .contains("<>");
     }
 
+    @Test
+    @DisplayName("Схема признания: жест, запас и источник репутации (BR-RECOG-1, BR-RECOG-3)")
+    void recognitionSchemaCarriesGiftsAndSupply() throws Exception {
+        assertThat(columnsOf("recognition_gift"))
+                .as("жест хранит дающего, получателя, работу и число (BR-RECOG-3)")
+                .contains("id", "from_member_id", "to_member_id", "subject_kind",
+                        "subject_id", "points", "created_at");
+
+        assertThat(checkConstraint("recognition_gift", "ck_recognition_gift_subject_kind"))
+                .as("предмет жеста — задача или подзадача (BR-RECOG-3)")
+                .contains("TASK", "SUBTASK");
+        assertThat(checkConstraint("recognition_gift", "ck_recognition_gift_points_positive"))
+                .as("жест передаёт признание, а не забирает его (BR-RECOG-3)")
+                .contains("points > 0");
+        assertThat(checkConstraint("recognition_gift", "ck_recognition_gift_not_self"))
+                .as("признать себя нельзя — это правило базы, а не сервиса (BR-RECOG-3)")
+                .contains("from_member_id")
+                .contains("<>");
+
+        assertThat(columnsOf("recognition_account"))
+                .as("запас — остаток и момент, к которому он относится (BR-RECOG-2)")
+                .contains("id", "member_id", "balance", "topped_up_at");
+        assertThat(indexDefinition("uk_recognition_account_member"))
+                .as("у человека один запас (BR-RECOG-1)")
+                .isNotNull()
+                .contains("UNIQUE");
+
+        assertThat(columnsOf("reputation_ledger"))
+                .as("запись репутации ссылается на жест и остаётся без задачи у подзадач")
+                .contains("recognition_gift_id")
+                .contains("task_id");
+        assertThat(checkConstraint("reputation_ledger", "ck_reputation_reason"))
+                .as("источник репутации — признание; старые строки остаются историей (BR-REP-1)")
+                .contains("TASK_CLOSED", "RECOGNITION");
+        assertThat(checkConstraint("reputation_ledger", "ck_reputation_work"))
+                .as("у записи есть работа: задача или жест (BR-REP-1)")
+                .contains("task_id IS NOT NULL", "recognition_gift_id IS NOT NULL");
+        assertThat(indexDefinition("uk_reputation_ledger_task"))
+                .as("ограничения «одна запись на задачу» больше нет (BR-REP-1)")
+                .isNull();
+        assertThat(indexDefinition("uk_reputation_ledger_gift"))
+                .as("один жест даёт ровно одну запись (BR-REP-1)")
+                .isNotNull()
+                .contains("UNIQUE");
+    }
+
+    @Test
+    @DisplayName("Схема постоянной работы: вид, ставка, срок и обязанности (BR-WORK-1, BR-WORK-2)")
+    void standingWorkSchemaLivesOnProposal() throws Exception {
+        assertThat(columnsOf("proposal"))
+                .as("вид работы, обязанности, срок и ставка живут у предложения (BR-TASK-6)")
+                .contains("kind", "duties", "term_end", "rate");
+
+        assertThat(checkConstraint("proposal", "ck_proposal_kind"))
+                .as("работа бывает разовой или постоянной (BR-WORK-1)")
+                .contains("ONE_OFF", "STANDING");
+
+        assertThat(checkConstraint("proposal", "ck_proposal_work"))
+                .as("постоянная работа не бывает с потолком, а разовая — со ставкой (BR-BUDGET-11)")
+                .contains("ONE_OFF", "STANDING")
+                .contains("rate IS NULL", "rate IS NOT NULL");
+
+        assertThat(checkConstraint("proposal", "ck_proposal_rate"))
+                .as("ставка положительна, а у разовой работы её нет (BR-WORK-2)")
+                .contains("rate > 0");
+
+        assertThat(checkConstraint("proposal", "ck_proposal_budget_positive"))
+                .as("у постоянной работы бюджет — ноль-заглушка, а не потолок (BR-BUDGET-11)")
+                .contains("budget >= 0");
+    }
+
+    @Test
+    @DisplayName("Схема причины окончания задачи (BR-TASK-7)")
+    void taskRemembersWhyItEnded() throws Exception {
+        assertThat(columnsOf("task"))
+                .as("задача помнит, почему закончилась (BR-TASK-7)")
+                .contains("end_reason");
+
+        assertThat(checkConstraint("task", "ck_task_end_reason"))
+                .as("причины: выполнена, прекращена, срок истёк (BR-TASK-7)")
+                .contains("COMPLETED", "TERMINATED", "TERM_EXPIRED");
+
+        assertThat(checkConstraint("task", "ck_task_end_reason_closed"))
+                .as("причина есть ровно у законченной задачи (BR-TASK-7)")
+                .contains("CLOSED", "end_reason IS NOT NULL");
+    }
+
+    @Test
+    @DisplayName("Схема подписки, периода и претензии (BR-WORK-3 – BR-WORK-6)")
+    void standingSubscriptionSchema() throws Exception {
+        assertThat(columnsOf("standing_subscription"))
+                .as("подписка хранит работу, члена и момент (BR-WORK-3)")
+                .contains("task_id", "member_id", "created_at");
+        assertThat(indexDefinition("uk_standing_subscription_task_member"))
+                .as("одна подписка человека на работу (BR-WORK-3)")
+                .isNotNull()
+                .contains("UNIQUE");
+
+        assertThat(columnsOf("standing_period"))
+                .as("период хранит сутки, держателя и подтверждение (BR-WORK-4)")
+                .contains("task_id", "period_start", "period_end", "holder_id", "confirmed_at");
+        assertThat(indexDefinition("uk_standing_period_task_start"))
+                .as("один период оплачивается один раз (BR-WORK-4)")
+                .isNotNull()
+                .contains("UNIQUE");
+        assertThat(checkConstraint("standing_period", "ck_standing_period_order"))
+                .as("период не может быть пустым (BR-RECOG-2)")
+                .contains("period_start < period_end");
+        assertThat(checkConstraint("standing_period", "ck_standing_period_day"))
+                .as("период — календарные сутки UTC (BR-RECOG-2)")
+                .contains("date_trunc");
+
+        assertThat(columnsOf("standing_complaint"))
+                .as("претензия хранит работу, жалующегося и разрешение (BR-WORK-6)")
+                .contains("task_id", "member_id", "opened_at", "resolved_at");
+        assertThat(indexDefinition("uk_standing_complaint_open"))
+                .as("открытая претензия у работы одна (BR-WORK-6)")
+                .isNotNull()
+                .contains("WHERE (resolved_at IS NULL)");
+
+        assertThat(columnsOf("standing_complaint_vote"))
+                .as("голос по претензии не переиспользуется от других голосований (BR-VOTE-17)")
+                .contains("complaint_id", "member_id", "terminate", "updated_at");
+        assertThat(indexDefinition("uk_standing_complaint_vote_member"))
+                .as("один голос на человека по претензии (BR-VOTE-17)")
+                .isNotNull()
+                .contains("UNIQUE");
+    }
+
+    @Test
+    @DisplayName("Схема оплаты по подписке: период в журнале признания (BR-WORK-4)")
+    void standingPaymentIsARecognitionGiftWithPeriod() throws Exception {
+        assertThat(columnsOf("recognition_gift"))
+                .as("перевод по подписке помнит сутки, за которые он сделан (BR-WORK-4)")
+                .contains("period_start");
+        assertThat(indexDefinition("uk_recognition_gift_period"))
+                .as("один подписчик оплачивает один период один раз (BR-WORK-4)")
+                .isNotNull()
+                .contains("UNIQUE")
+                .contains("WHERE (period_start IS NOT NULL)");
+    }
+
+    @Test
+    @DisplayName("Цена кандидата у постоянной работы не обязательна (BR-BUDGET-11)")
+    void candidatePriceIsOptional() throws Exception {
+        assertThat(nullableColumnsOf("candidate"))
+                .as("у постоянной работы цены кандидата нет (BR-BUDGET-11)")
+                .contains("price");
+        assertThat(nullableColumnsOf("candidacy"))
+                .as("то же для кандидатуры по предложению (BR-BUDGET-11)")
+                .contains("price");
+        assertThat(checkConstraint("candidate", "ck_candidate_price"))
+                .as("названная цена остаётся положительной (BR-BUDGET-8)")
+                .contains("price IS NULL")
+                .contains("price > 0");
+    }
+
+    private java.util.Set<String> nullableColumnsOf(String table) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(
+                        "select column_name from information_schema.columns"
+                                + " where table_schema = 'public' and table_name = ?"
+                                + " and is_nullable = 'YES'")) {
+            statement.setString(1, table);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                java.util.Set<String> columns = new java.util.HashSet<>();
+                while (resultSet.next()) {
+                    columns.add(resultSet.getString(1));
+                }
+                return columns;
+            }
+        }
+    }
+
     private java.util.Set<String> columnsOf(String table) throws Exception {
         try (Connection connection = dataSource.getConnection();
                 var statement = connection.prepareStatement(

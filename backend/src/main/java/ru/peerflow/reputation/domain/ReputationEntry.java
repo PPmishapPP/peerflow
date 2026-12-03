@@ -22,23 +22,34 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import ru.peerflow.community.domain.User;
+import ru.peerflow.recognition.domain.RecognitionGift;
+import ru.peerflow.recognition.domain.RecognitionSubject;
+import ru.peerflow.recognition.domain.RecognitionSubjectKind;
 import ru.peerflow.shared.domain.BaseEntity;
 import ru.peerflow.task.domain.Task;
 
 /**
- * Запись о начислении репутации за закрытую задачу ({@code BR-REP-1},
- * {@code BR-REP-3}).
+ * Запись о начислении репутации ({@code BR-REP-1}, {@code BR-REP-2}).
  *
- * <p>Репутация — журнал, а не счётчик: её назначение — витрина достижений
- * ({@code BR-REP-3}), и человек вправе видеть, за какую задачу он получил
- * очки. Счётчик пришлось бы пересчитывать, и объяснить число было бы нечем.
- *
- * <p>Единственное рабочее применение — тай-брейкер при выборе лидера
- * ({@code BR-REP-4}). Поэтому значение хранится целым числом: дробная
- * репутация не давала бы детерминированного сравнения.
+ * <p>Репутация — журнал, а не счётчик: её назначение — витрина достижений, и
+ * человек вправе видеть, кто и за какую работу её дал. Счётчик пришлось бы
+ * пересчитывать, и объяснить число было бы нечем.
  *
  * <p>Запись неизменяема: отозвать репутацию нельзя, иначе витрина достижений
- * стала бы предметом торга.
+ * стала бы предметом торга ({@code BR-RECOG-4}).
+ *
+ * <p>Оснований два:
+ * <ul>
+ *   <li>{@code TASK_CLOSED} — исторические строки прежней модели, когда
+ *       остаток поддержки лидера превращался в репутацию. Новых таких строк не
+ *       появляется: источник репутации — только признание ({@code BR-REP-1});</li>
+ *   <li>{@code RECOGNITION} — жест признания. Такая строка всегда ссылается на
+ *       жест, и один жест даёт ровно одну запись.</li>
+ * </ul>
+ *
+ * <p>Работа, за которую начислено, берётся у жеста: у старых строк она —
+ * задача ({@code task}), у новых — предмет жеста, задача или подзадача
+ * ({@code BR-RECOG-3}).
  */
 @Entity
 @Table(name = "reputation_ledger")
@@ -49,8 +60,14 @@ public class ReputationEntry extends BaseEntity {
     /** За что начислена репутация. */
     public enum Reason {
 
-        /** Задача закрыта сообществом ({@code BR-REP-1}). */
-        TASK_CLOSED
+        /**
+         * Задача закрыта сообществом — историческое основание
+         * ({@code BR-REP-1} до признания).
+         */
+        TASK_CLOSED,
+
+        /** Признание, переданное членом сообщества ({@code BR-RECOG-3}). */
+        RECOGNITION
     }
 
     @Id
@@ -63,10 +80,20 @@ public class ReputationEntry extends BaseEntity {
     @JoinColumn(name = "member_id", nullable = false, updatable = false)
     private User member;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "task_id", nullable = false, updatable = false)
+    /**
+     * Задача, за которую начислено; заполнена у исторических строк.
+     *
+     * <p>Новые записи признания ссылаются на жест ({@link #gift}), а работа
+     * берётся из него: она может быть подзадачей.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "task_id", updatable = false)
     private Task task;
+
+    /** Жест признания, которым начислено; {@code null} у старых строк. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recognition_gift_id", updatable = false)
+    private RecognitionGift gift;
 
     @Column(name = "points", nullable = false, updatable = false)
     private long points;
@@ -79,38 +106,55 @@ public class ReputationEntry extends BaseEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    private ReputationEntry(User member, Task task, long points,
-                            Reason reason, Instant now) {
+    private ReputationEntry(User member, Task task, RecognitionGift gift,
+                            long points, Reason reason, Instant now) {
         this.member = member;
         this.task = task;
+        this.gift = gift;
         this.points = points;
         this.reason = reason;
         this.createdAt = now;
     }
 
     /**
-     * Начисляет репутацию за закрытую задачу ({@code BR-REP-1}).
-     *
-     * <p>Начисление только положительное: репутация — достижение, а не штрафная
-     * шкала. Нулевую поддержку закрытие сюда не передаёт вовсе: пустая запись
-     * сделала бы «задачу закрыли» и «лидер ничего не достиг» неразличимыми.
+     * Начисляет репутацию за жест признания ({@code BR-REP-1},
+     * {@code BR-RECOG-3}).
      *
      * @param member кому начисляют
-     * @param task   за какую задачу
-     * @param points сколько очков; должно быть больше нуля
+     * @param gift   жест, которым начислено
      * @param now    момент начисления
      * @return запись журнала
      * @throws IllegalArgumentException если очков не положительно
      */
-    public static ReputationEntry forClosedTask(User member, Task task,
-                                                long points, Instant now) {
+    public static ReputationEntry forRecognition(User member, RecognitionGift gift,
+                                                 Instant now) {
         Objects.requireNonNull(member, "член сообщества обязателен");
-        Objects.requireNonNull(task, "задача обязательна");
+        Objects.requireNonNull(gift, "жест признания обязателен");
         Objects.requireNonNull(now, "момент начисления обязателен");
-        if (points <= 0) {
+        if (gift.getPoints() <= 0) {
             throw new IllegalArgumentException("репутация начисляется только положительная");
         }
-        return new ReputationEntry(member, task, points, Reason.TASK_CLOSED, now);
+        return new ReputationEntry(member, null, gift, gift.getPoints(),
+                Reason.RECOGNITION, now);
+    }
+
+    /**
+     * Работа, за которую начислена репутация.
+     *
+     * <p>У записи признания — предмет жеста; у исторической строки — закрытая
+     * задача. Витрина показывает основание вместе с работой
+     * ({@code BR-RECOG-4}).
+     *
+     * @return вид работы и её идентификатор; {@code null} у старых строк без задачи
+     */
+    public RecognitionSubject subject() {
+        if (gift != null) {
+            return gift.subject();
+        }
+        if (task != null) {
+            return new RecognitionSubject(RecognitionSubjectKind.TASK, task.getId());
+        }
+        return null;
     }
 
     @Override

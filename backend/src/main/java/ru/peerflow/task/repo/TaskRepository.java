@@ -67,4 +67,21 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
             where task.id = :id
             """)
     Optional<Task> findByIdWithProposal(UUID id);
+
+    /**
+     * Заголовки задач для витрины репутации ({@code BR-RECOG-4}).
+     *
+     * <p>Только два поля, а не сущности: витрине нужен заголовок работы, а
+     * тянуть ради него задачи с предложениями и сообществами — лишняя работа
+     * на каждой строке профиля.
+     *
+     * @param ids задачи
+     * @return пары «идентификатор задачи — тема предложения»
+     */
+    @Query("""
+            select task.id as id, task.proposal.title as title
+            from Task task
+            where task.id in :ids
+            """)
+    List<Object[]> titlesOf(Collection<UUID> ids);
 }

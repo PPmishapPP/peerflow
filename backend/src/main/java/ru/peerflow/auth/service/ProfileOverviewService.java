@@ -10,12 +10,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ru.peerflow.auth.web.dto.MyOverviewResponse;
 import ru.peerflow.auth.web.dto.ProfileResponse;
+import ru.peerflow.config.PeerflowThresholds;
 import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.legitimacy.web.dto.MyLegitimacyResponse;
 import ru.peerflow.legitimacy.web.dto.DelegationResponse;
 import ru.peerflow.legitimacy.web.dto.MyLeaderTaskResponse;
 import ru.peerflow.proposal.service.ProposalService;
 import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
+import ru.peerflow.recognition.domain.RecognitionSupply;
+import ru.peerflow.recognition.service.RecognitionService;
+import ru.peerflow.recognition.web.dto.RecognitionSupplyResponse;
+import ru.peerflow.reputation.service.ReputationService;
 import ru.peerflow.subtask.service.SubtaskService;
 import ru.peerflow.subtask.web.dto.MyExecutingSubtaskResponse;
 import ru.peerflow.task.service.TaskService;
@@ -52,10 +57,14 @@ public class ProfileOverviewService {
     private final TaskService taskService;
     private final ProposalService proposalService;
     private final SubtaskService subtaskService;
+    private final RecognitionService recognitionService;
+    private final ReputationService reputationService;
+    private final PeerflowThresholds thresholds;
 
     /**
-     * Профиль, репутация, передачи доверия, свои открытые голоса, свои задачи
-     * под мандатом лидера и подзадачи, где я исполнитель.
+     * Профиль, репутация и её записи, признание, передачи доверия, свои
+     * открытые голоса, свои задачи под мандатом лидера и подзадачи, где я
+     * исполнитель.
      *
      * @param userId аккаунт из токена
      * @return сводка профиля
@@ -65,8 +74,12 @@ public class ProfileOverviewService {
     public MyOverviewResponse overview(UUID userId) {
         ProfileResponse profile = authService.currentUser(userId);
         if (!profile.member()) {
+            // BR-RECOG-1: признания у непринятого нет, и норма ему не показывается
+            // как обещание — иначе экран ждал бы права, которого не будет.
             return new MyOverviewResponse(
-                    profile, 0L, List.of(), List.of(), List.of(), List.of());
+                    profile, 0L, List.of(),
+                    new RecognitionSupplyResponse(0, 0, 0),
+                    List.of(), List.of(), List.of(), List.of());
         }
 
         // Репутация и передачи приходят вместе (BR-LEGIT-2, BR-REP-2): это один
@@ -78,10 +91,15 @@ public class ProfileOverviewService {
         // поэтому он приходит тем же ответом, а не своим запросом.
         List<MyExecutingSubtaskResponse> executingSubtasks =
                 subtaskService.myExecutingSubtasks(userId);
+        // BR-RECOG-2, BR-RECOG-4: остаток и происхождение — рядом с суммой, и
+        // тоже в этом ответе: иначе витрина показывала бы два момента времени.
+        RecognitionSupply supply = recognitionService.supplyOf(userId);
 
         return new MyOverviewResponse(
                 profile,
                 legitimacy.reputation(),
+                reputationService.entriesOf(userId),
+                new RecognitionSupplyResponse(supply.balance(), supply.norm(), supply.cap()),
                 legitimacy.delegations(),
                 openVotes,
                 leaderTasks,

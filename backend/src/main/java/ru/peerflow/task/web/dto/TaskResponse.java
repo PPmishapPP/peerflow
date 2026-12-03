@@ -3,6 +3,8 @@ package ru.peerflow.task.web.dto;
 import java.time.Instant;
 import java.util.UUID;
 
+import ru.peerflow.proposal.domain.WorkKind;
+import ru.peerflow.task.domain.TaskEndReason;
 import ru.peerflow.task.domain.TaskStage;
 
 /**
@@ -30,9 +32,13 @@ import ru.peerflow.task.domain.TaskStage;
  * @param proposalId  предложение, из которого она создана ({@code BR-TASK-2})
  * @param title       тема предложения — по ней задачу узнают в списке
  * @param description описание работы
- * @param ceiling     утверждённый потолок бюджета ({@code BR-BUDGET-2})
+ * @param kind        вид работы: разовая или постоянная ({@code BR-TASK-6})
+ * @param endReason   почему задача закончилась ({@code BR-TASK-7});
+ *                    {@code null} — ещё в работе
+ * @param ceiling     утверждённый потолок бюджета ({@code BR-BUDGET-2});
+ *                    ноль у постоянной работы ({@code BR-BUDGET-11})
  * @param taskBudget  цена действующего лидера ({@code BR-BUDGET-3});
- *                    {@code null}, пока лидера нет
+ *                    {@code null}, пока лидера нет, и у постоянной работы
  * @param stage       стадия задачи ({@code BR-TASK-5})
  * @param leaderId    действующий лидер; {@code null} — лидера нет
  *                    ({@code BR-TASK-4})
@@ -41,19 +47,23 @@ import ru.peerflow.task.domain.TaskStage;
  * @param createdAt   когда сообщество сказало «делаем»
  * @param decidedAt   когда задачу закрыли; {@code null} — ещё в работе
  * @param closureOpen идёт ли голосование «выполнено / не выполнено»
- *                    ({@code BR-LIFE-8})
+ *                    ({@code BR-LIFE-8}); у постоянной работы всегда {@code false}
  * @param leader      является ли текущий человек действующим лидером —
  *                    по этому признаку клиент показывает кнопки
  * @param openSubtasks сколько подзадач открыто ({@code BR-SUB-8})
  * @param closedSubtasks сколько подзадач закрыто ({@code BR-SUB-8})
  * @param canDecompose может ли текущий человек создать подзадачу
  *                    ({@code BR-SUB-1})
+ * @param standing    ставка, подписки, недобор и подтверждение; {@code null} —
+ *                    работа разовая ({@code BR-WORK-4}, {@code BR-WORK-5})
  */
 public record TaskResponse(
         UUID id,
         UUID proposalId,
         String title,
         String description,
+        WorkKind kind,
+        TaskEndReason endReason,
         long ceiling,
         Long taskBudget,
         TaskStage stage,
@@ -66,6 +76,7 @@ public record TaskResponse(
         boolean leader,
         long openSubtasks,
         long closedSubtasks,
-        boolean canDecompose
+        boolean canDecompose,
+        StandingStateResponse standing
 ) {
 }

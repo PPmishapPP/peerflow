@@ -86,7 +86,6 @@ CREATE DATABASE peerflow OWNER usr;
 | [`V6__discussion.sql`](src/main/resources/db/migration/V6__discussion.sql) | Дискуссия: `message` и `message_reaction`, одна метка на человека (`BR-DISC-1`–`BR-DISC-3`) |
 | [`V7__legitimacy.sql`](src/main/resources/db/migration/V7__legitimacy.sql) | Журнал легитимности `legitimacy_event` с колонкой `seq` (порядок событий); триггер запрещает `UPDATE` (`BR-LEGIT-2`, `BR-LEGIT-3`) |
 | [`V8__leader.sql`](src/main/resources/db/migration/V8__leader.sql) | `candidate`, `leader_mandate` (частичный уникальный индекс действующего мандата), `proposal.voting_opened_at` (`BR-LEADER-1`, `BR-LEADER-3`) |
-| [`V9__reputation.sql`](src/main/resources/db/migration/V9__reputation.sql) | Журнал репутации `reputation_ledger`, одно начисление на задачу, триггер запрещает `UPDATE` (`BR-REP-1`) |
 | [`V10__report.sql`](src/main/resources/db/migration/V10__report.sql) | Отчёты: `attachment` (файлы лидера) и `budget_expense` (журнал трат; сумма > 0) (`BR-LIFE-7`, `BR-BUDGET-4`) |
 | [`V11__closure.sql`](src/main/resources/db/migration/V11__closure.sql) | `closure_vote` (голос «выполнено / нет», уникальность пары «задача + голосующий») и `proposal.closure_opened_at` (`BR-LIFE-9`, `BR-VOTE-5`) |
 | [`V12__candidate_price.sql`](src/main/resources/db/migration/V12__candidate_price.sql) | Бюджет как обязательство исполнителя: `candidate.price` (цена кандидата, > 0) и `proposal.task_budget` (цена действующего лидера) (`BR-BUDGET-2`, `BR-BUDGET-3`, `BR-BUDGET-8`, `BR-LEADER-1`) |
@@ -98,6 +97,7 @@ CREATE DATABASE peerflow OWNER usr;
 | [`V18__proposal_stages.sql`](src/main/resources/db/migration/V18__proposal_stages.sql) | Предложение остаётся архивом решения: `IN_WORK`/`CLOSED` переведены в `ACCEPTED`, `CHECK` сужен до `DISCUSSION`/`ACCEPTED`/`REJECTED`, удалены `proposal.task_budget` и `proposal.closure_opened_at` (`BR-LIFE-2`, `BR-LIFE-4`, `BR-TASK-1`) |
 | [`V19__subtask.sql`](src/main/resources/db/migration/V19__subtask.sql) | Дерево работы внутри задачи: `subtask` (задача, родитель self-FK, заголовок, описание, исполнитель nullable, стадия), `CHECK` непустых полей и стадии `IN_WORK`/`ON_REVIEW`/`CLOSED`, индекс `(task_id, parent_id, created_at)`, индекс по исполнителю (`BR-SUB-1`–`BR-SUB-3`, `BR-SUB-5`, `BR-SUB-8`, `BR-SUB-11`) |
 | [`V20__report_owner.sql`](src/main/resources/db/migration/V20__report_owner.sql) | Отчёт получает второго владельца: `report.task_id` стал nullable, добавлены `report.subtask_id` и снимок `report.author_role` (`LEADER`/`EXECUTOR`), `CHECK` «ровно один владелец», индекс `(subtask_id, created_at)` (`BR-LIFE-7`, `BR-SUB-4`) |
+| [`V21__recognition.sql`](src/main/resources/db/migration/V21__recognition.sql) | Признание: `recognition_gift` (кто, кому, за какую работу, сколько; «не себе», очки «> 0») и `recognition_account` (остаток на момент расчёта); `reputation_ledger.recognition_gift_id` с `UNIQUE`, `task_id` стал nullable, `CHECK` «работа или жест», прежний `UNIQUE (task_id)` удалён, причина `RECOGNITION` (`BR-RECOG-1`–`BR-RECOG-4`, `BR-REP-1`) |
 
 Что делает миграция при запуске:
 
@@ -198,6 +198,8 @@ cd backend; .\gradlew.bat webBuild
 | `GET` | `/api/tasks/{taskId}/subtasks/{subtaskId}/report` | токен + членство | Отчёты подзадачи и признак `frozen`; бюджета и трат здесь нет (`BR-SUB-4`, `BR-SUB-6`) |
 | `POST` | `/api/tasks/{taskId}/subtasks/{subtaskId}/reports` | токен + исполнитель или лидер | Отчёт под подзадачей: `multipart/form-data`, поле `text` и/или часть `file`. `201` (`BR-SUB-4`) |
 | `GET` | `/api/me/legitimacy` | токен | Своя репутация и кому передана легитимность, по задачам и предложениям (`BR-LEGIT-3`, `BR-REP-2`) |
+| `GET` | `/api/recognition` | токен + членство | Свой запас признания: остаток, норма за сутки и потолок (`BR-RECOG-2`) |
+| `POST` | `/api/recognition` | токен + членство | Передать признание за работу: `{"subjectKind": "TASK"\|"SUBTASK", "subjectId", "points"}`. `201` с новым остатком; нехватка — `409`, работа без исполнителя — `409`, себе — `400` (`BR-RECOG-3`) |
 | `GET` | `/api/tasks/{id}/report` | токен + членство | Отчёты, комментарии, журнал трат, бюджет, потрачено и остаток (`BR-LIFE-7`, `BR-BUDGET-4`) |
 | `POST` | `/api/tasks/{id}/reports` | токен + мандат лидера | Опубликовать отчёт: `multipart/form-data`, поле `text` и/или часть `file`. `201` (`BR-LIFE-7`) |
 | `POST` | `/api/tasks/{id}/expenses` | токен + мандат лидера | Записать трату (`{"amount": 500, "note": "аренда"}`). Трата сверх остатка — `400` (`BR-BUDGET-4`) |
@@ -205,7 +207,7 @@ cd backend; .\gradlew.bat webBuild
 | `POST` | `/api/reports/{id}/marks` | токен + членство | Метка «по делу» на отчёте; своё нельзя (`BR-REL-1`, `BR-REL-4`) |
 | `POST` | `/api/reports/{id}/comments/{commentId}/marks` | токен + членство | Метка «по делу» на комментарии отчёта (`BR-REL-1`) |
 | `GET` | `/api/attachments/{id}` | токен + членство | Скачать файл отчёта этого сообщества (`BR-LIFE-7`, `BR-PRIV-1`) |
-| `GET` | `/api/tasks/{id}/closure` | токен + членство | Состояние голосования «выполнено / нет»: счётчики, срок, свой ответ, начисленная репутация (`BR-LIFE-9`) |
+| `GET` | `/api/tasks/{id}/closure` | токен + членство | Состояние голосования «выполнено / нет»: счётчики, срок, свой ответ (`BR-LIFE-9`). Начисленной репутации здесь нет: её даёт только признание (`BR-REP-1`) |
 | `POST` | `/api/tasks/{id}/closure` | токен + мандат лидера | Лидер запускает процедуру закрытия. `201`; повторно — `409` (`BR-LIFE-8`) |
 | `POST` | `/api/tasks/{id}/closure/votes` | токен + членство | Голос «выполнено / нет», повторный меняет ответ (`BR-VOTE-5`) |
 | `GET` | `/api/events` | токен + членство | SSE-поток событий сообщества (`text/event-stream`): `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`; события отчёта и закрытия несут `taskId` (`BR-DISC-1`, `BR-VOTE-4`) |
@@ -310,6 +312,8 @@ data: {"type":"MESSAGE_POSTED","proposalId":"…","at":"2026-11-20T10:00:00Z"}
 | `peerflow.thresholds.proposal-voting-window` | `PT48H` | `BR-LIMIT-5` |
 | `peerflow.thresholds.proposal-early-close-ratio` | `0.30` | `BR-LIMIT-6` |
 | `peerflow.thresholds.proposal-early-close-lead` | `2` | `BR-VOTE-11` |
+| `peerflow.thresholds.recognition-daily-norm` | `100` | `BR-RECOG-2` |
+| `peerflow.thresholds.recognition-cap` | `1000` | `BR-RECOG-2` |
 
 ## Описание API и типы для веб-клиента
 
@@ -382,15 +386,15 @@ bash backend/deploy.sh
 | `PeerflowApplicationTests` | 3 | Контекст поднимается на PostgreSQL в контейнере, health открыт без аутентификации, подключение действительно к PostgreSQL |
 | `AuthControllerTest` | 17 | Регистрация (в том числе первый член сообщества, `BR-JOIN-3`), вход, `GET /api/auth/me`, правка профиля, единый ответ на неверный логин и пароль (`BR-JOIN-1`), `401` без токена (`BR-PRIV-1`), `403` без членства |
 | `MyAvatarControllerTest` | 10 | Замена, удаление и отдача фото: чужой тип — `400`, профиль без фото — `404`, кэш запрещён, без токена недоступно (`BR-JOIN-7`, `BR-WEB-12`, `BR-PRIV-1`) |
-| `MyOverviewControllerTest` | 10 | Сводка профиля одним ответом: репутация, доверие, свои голоса, задачи с мандатом, подзадачи исполнителя; пустая сводка не ошибочная (`BR-WEB-11`, `BR-SUB-11`) |
+| `MyOverviewControllerTest` | 12 | Сводка профиля одним ответом: репутация и её записи, запас признания, доверие, свои голоса, задачи с мандатом, подзадачи исполнителя; пустая сводка не ошибочная (`BR-WEB-11`, `BR-SUB-11`, `BR-RECOG-2`, `BR-RECOG-4`) |
 | `JoinRequestServiceTest` | 13 | Подача заявки, повторная подача (`409`), порог приёма, досрочное отклонение, агрегат «заявка + голоса», запрет голоса вне сообщества |
 | `JoinRequestControllerTest` | 16 | Все четыре эндпоинта заявок: коды `201`/`204`/`400`/`403`/`404`/`409`, содержимое ответов |
 | `JoinRequestThresholdTest` | 4 | Арифметика порога `max(1, ceil(действующих × 0.30))`, включая округление вверх |
 | `UserRepositoryTest` | 10 | Поиск по логину, подсчёт действующих членов, уникальность логина, статусы `app_user`, список членов без удалённых и непринятых |
 | `UserTest` | 5 | Правка имени и описания в домене: обрезка, пустое имя, ограничения длины, логин не меняется (`BR-JOIN-6`) |
-| `MemberDirectoryServiceTest` | 10 | Список членов и чужой профиль одним ответом: репутация и голоса считаются серверами-владельцами, пустые блоки объяснены, чужая община неразличима (`BR-JOIN-8`, `BR-JOIN-9`, `BR-PRIV-1`) |
+| `MemberDirectoryServiceTest` | 12 | Список членов и чужой профиль одним ответом: репутация и её записи, голоса, пустые блоки объяснены, чужая община неразличима (`BR-JOIN-8`, `BR-JOIN-9`, `BR-PRIV-1`, `BR-RECOG-4`) |
 | `MemberDirectoryControllerTest` | 8 | Точки «Члены» и чужого профиля: закрытость, форма ответа, `404` на чужого и несуществующего (`BR-JOIN-8`, `BR-JOIN-9`, `BR-PRIV-1`) |
-| `PeerflowThresholdsTest` | 6 | Значения по умолчанию (включая окно ожидания `PT5H`), переопределение из конфигурации, отказ при выходящих за границы значениях; настройки порога удержания больше нет (`BR-LIMIT-1` удалён) |
+| `PeerflowThresholdsTest` | 8 | Значения по умолчанию (включая окно ожидания `PT5H` и норму признания), переопределение из конфигурации, отказ при выходящих за границы значениях и при потолке меньше нормы; настройки порога удержания больше нет (`BR-LIMIT-1` удалён, `BR-RECOG-2`) |
 | `FlywayMigrationTest` | 9 | Миграции накатываются при старте, неприменённых и упавших нет, повторный `migrate()` ничего не меняет, `gen_random_uuid()` создан, в истории Flyway есть успешные записи; владение работой переехало на задачу, `UNIQUE (proposal_id)`, один действующий мандат, `CHECK` владельца отчёта в `pg_constraint` |
 | `ProposalStageMigrationTest` | 1 | V18 на непустой базе: накат до V17, вставка предложений в `IN_WORK`/`CLOSED`/`DISCUSSION`/`REJECTED`, затем V18; принятые и закрытые становятся `ACCEPTED`, остальные не меняются. Ловит порядок «снять ограничение, потом обновить строки» |
 | `ProposalServiceTest` | 16 | Создание предложения с бюджетом, отказ без бюджета и с неположительным, список только предложений без решения, сортировки, переход стадий, ровно одна задача на решение |
@@ -404,13 +408,13 @@ bash backend/deploy.sh
 | `RelevanceTest` | 12 | Правило значимости: перевес меток, блок ожидания, границы окна 5 часов, `+2/−2` как оценённое |
 | `LegitimacyServiceTest` | 21 | Передача и отзыв доверия, независимость по задачам, смена лидера, «себе нельзя», повтор не пишет журнал |
 | `LegitimacyControllerTest` | 22 | Точки легитимности по предложению и по задаче, выдвижение, передача, отзыв, `GET /api/me/legitimacy` |
-| `LeaderElectionTest` | 21 | Тай-брейкеры выбора лидера, обгон только при строго большей поддержке, конец поддержки, задача без лидера остаётся в работе |
+| `LeaderElectionTest` | 23 | Тай-брейкеры выбора лидера, обгон только при строго большей поддержке, конец поддержки, задача без лидера остаётся в работе, обойдённый лидер не получает репутации (`BR-LEADER-9`, `BR-REP-1`) |
 | `ReportServiceTest` | 24 | Публикация отчёта (текст, файл, оба), право лидера, порядок отчётов, комментарии и ответ лидера, траты и остаток, закрытая задача только читается |
 | `ReportControllerTest` | 13 | `GET /tasks/{id}/report`, `POST /tasks/{id}/reports` (multipart), `POST /reports/{id}/comments` и метки, `POST /tasks/{id}/expenses`, скачивание вложения, коды ошибок |
 | `SubtaskReportTest` | 10 | Отчёт под подзадачей: исполнитель и лидер, снимок роли автора, ответ только ведущего, отделение от отчётов задачи, отсутствие бюджета, заморозка закрытой задачей, сквозной сценарий до чтения закрытой ветки (`BR-SUB-4`, `BR-SUB-6`, `BR-SUB-9`, `BR-RISK-2`) |
 | `TaskControllerTest` | 9 | Карточка задачи, флаг лидера, задача без лидера, закрытая задача по прямому адресу и её уход из раздела, отказ на адрес предложения |
 | `TaskListTest` | 5 | Раздел «Задачи»: сортировки по цене и новизне, задачи без лидера в конце, прогресс подзадач в строке и нулевой прогресс без них, закрытая задача уходит из раздела (`BR-RANK-4`, `BR-RANK-5`, `BR-SUB-8`) |
-| `ClosureServiceTest` | 17 | Открытие процедуры, голоса «выполнено / нет», пересчёт итога, переход легитимности в репутацию, отказ от закрытия, сброс голосов при обгоне |
+| `ClosureServiceTest` | 17 | Открытие процедуры, голоса «выполнено / нет», пересчёт итога, отказ от закрытия, сброс голосов при обгоне; закрытие не начисляет репутацию (`BR-LIFE-9`, `BR-REP-1`) |
 | `TaskTest` | 8 | Переходы задачи без сервисов: создание только по принятому решению, запуск процедуры один раз, «не выполнено», закрытие, обгон, бюджет внутри потолка |
 | `ClosureControllerTest` | 9 | Точки закрытия через HTTP: `201` на открытие, `403` не лидеру, `409` при повторном запуске, изоляция сообществ |
 | `SubtaskTest` | 10 | Переходы подзадачи без сервисов: создание и обрезка полей, родитель из той же задачи, заявка, повторная заявка, закрытие только с проверки, возврат в работу, пустой исполнитель значит лидера (`BR-SUB-1`–`BR-SUB-5`) |
@@ -421,6 +425,10 @@ bash backend/deploy.sh
 | `SubtaskControllerTest` | 13 | Контракт подзадач через HTTP: плоский список с `depth`, `201` на создание, `PUT` исполнителя, `403`/`404`/`409` на отказы, `frozen` у закрытой задачи, закрытость без токена (`BR-SUB-1`–`BR-SUB-10`, `BR-PRIV-1`) |
 | `EventStreamTest` | 8 | SSE-поток: `ready`, событие сообщения и голоса, отчёт и закрытие приходят с `taskId`, изоляция сообществ, `403` не члену, `401` без токена, отписка освобождает подписку |
 | `WebClientTest` | 7 | Раздача веб-клиента (`BR-WEB-1`): оболочка и пути роутера открыты без токена, `index.html` отдаётся на прямой заход, отсутствующий `.js` — `404`, `/api/**` закрыт и не подменяется HTML |
+| `RecognitionGiftTest` | 4 | Жест признания без сервисов: положительные единицы, непустой предмет, запрет признать себя (`BR-RECOG-3`) |
+| `RecognitionSupplyTest` | 9 | Чистый расчёт запаса: первые сутки, повторное чтение, следующий день, месяц отсутствия, потолок, нулевой остаток, календарные сутки по UTC (`BR-RECOG-2`) |
+| `RecognitionServiceTest` | 15 | Жест на контейнере: получатель выводится по работе (лидер, последний мандат, исполнитель подзадачи), списание и нехватка запаса, себе нельзя, работа без исполнителя, пополнение по суткам, сценарии `BR-REP-1` |
+| `RecognitionControllerTest` | 8 | `GET`/`POST /api/recognition`: остаток и норма, `201` с уменьшенным остатком, `409` на нехватку и на работу без исполнителя, `400` на ноль, `403` не члену, `401` без токена (`BR-RECOG-1`–`BR-RECOG-3`) |
 
 Интеграционные тесты идут на **настоящем PostgreSQL в контейнере**
 (Testcontainers), а не на H2: H2 не воспроизводит типы, ограничения и поведение

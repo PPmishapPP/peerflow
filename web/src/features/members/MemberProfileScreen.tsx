@@ -5,6 +5,7 @@ import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { ErrorState, Skeleton } from '../../shared/ui/components';
 import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
 import { formatDate, formatDateTime, formatTenure } from '../../shared/format';
+import { ReputationShowcase } from '../reputation/ReputationShowcase';
 
 /**
  * Профиль другого члена сообщества (`BR-JOIN-9`, `BR-LEGIT-8`,
@@ -14,6 +15,9 @@ import { formatDate, formatDateTime, formatTenure } from '../../shared/format';
  * одним ответом (`GET /api/members/{userId}/overview`): экран показывает один
  * момент времени, а не четыре. Иначе голосование, закрытое между запросами,
  * выглядело бы одновременно открытым и решённым.
+ *
+ * <p>Репутация показана записями, а сумма — её сводкой (`BR-RECOG-4`): по
+ * каждой строке видно, кто признал и за какую работу.
  *
  * <p>Стадии, состояния голосования и признак идущего закрытия — ответ сервера
  * (`BR-WEB-5`): клиент показывает их, но не выводит из дат и счётчиков сам.
@@ -95,8 +99,12 @@ export function MemberProfileScreen() {
               <strong>{data.reputation}</strong>
             </div>
             <p className="small muted">
-              Репутация — витрина выполненных задач. Она не даёт власти и не заменяет голос.
+              Репутация — витрина признанной работы. Она не даёт власти и не
+              заменяет голос.
             </p>
+            {/* Сумма — сводка записей (`BR-RECOG-4`): видно, кто и за что
+                признал, а не только число. */}
+            <ReputationShowcase entries={data.reputationEntries} />
           </section>
 
           <section className="card stack" aria-labelledby="member-votes-title">

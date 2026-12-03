@@ -144,6 +144,12 @@ class MyOverviewControllerTest extends PostgresTestBase {
     @Autowired
     private ru.peerflow.subtask.repo.SubtaskRepository subtaskRepository;
 
+    @Autowired
+    private ru.peerflow.recognition.repo.RecognitionAccountRepository accountRepository;
+
+    @Autowired
+    private ru.peerflow.recognition.repo.RecognitionGiftRepository giftRepository;
+
     private Community community;
     private User anna;
     private User boris;
@@ -326,6 +332,62 @@ class MyOverviewControllerTest extends PostgresTestBase {
                 .isEqualTo(anna.getId().toString());
     }
 
+    @Test
+    @DisplayName("Сводка приносит остаток признания и его норму (BR-RECOG-2)")
+    void overviewCarriesRecognitionSupply() throws Exception {
+        JsonNode overview = overview(anna);
+
+        JsonNode recognition = overview.path("recognition");
+        assertThat(recognition.path("balance").asLong())
+                .as("новый член получает потолок, а не ноль")
+                .isEqualTo(1000);
+        assertThat(recognition.path("dailyNorm").asLong()).isEqualTo(100);
+        assertThat(recognition.path("cap").asLong()).isEqualTo(1000);
+    }
+
+    @Test
+    @DisplayName("Сводка показывает записи, из которых сложилась репутация (BR-RECOG-4)")
+    void overviewCarriesReputationEntries() throws Exception {
+        nominate(boris);
+        acceptProposal();
+        UUID taskId = taskId();
+        mockMvc.perform(post("/api/tasks/{id}/legitimacy/{candidate}", taskId, boris.getId())
+                        .header("Authorization", bearer(anna)))
+                .andExpect(status().isOk());
+
+        giveRecognition(anna, "TASK", taskId, 5);
+
+        JsonNode entries = overview(boris).path("reputationEntries");
+        assertThat(entries).hasSize(1);
+        JsonNode entry = entries.get(0);
+        assertThat(entry.path("points").asLong()).isEqualTo(5);
+        assertThat(entry.path("fromId").asText()).isEqualTo(anna.getId().toString());
+        assertThat(entry.path("fromName").asText()).isEqualTo("Анна");
+        assertThat(entry.path("reason").asText()).isEqualTo("признание");
+        assertThat(entry.path("subject").path("kind").asText()).isEqualTo("TASK");
+        assertThat(entry.path("subject").path("title").asText())
+                .as("запись называет работу, за которую признали")
+                .isEqualTo("Аренда помещения");
+        assertThat(overview(boris).path("reputation").asLong())
+                .as("сумма — сводка тех же записей")
+                .isEqualTo(5);
+
+        assertThat(overview(anna).path("recognition").path("balance").asLong())
+                .as("жест списал признание дающего (BR-RECOG-3)")
+                .isEqualTo(995);
+    }
+
+    private void giveRecognition(User giver, String subjectKind, UUID subjectId, long points)
+            throws Exception {
+        mockMvc.perform(post("/api/recognition")
+                        .header("Authorization", bearer(giver))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"subjectKind": "%s", "subjectId": "%s", "points": %d}
+                                """.formatted(subjectKind, subjectId, points)))
+                .andExpect(status().isCreated());
+    }
+
     /**
      * Создаёт подзадачу под задачей лидером (Борис) с исполнителем Анной.
      *
@@ -428,6 +490,8 @@ class MyOverviewControllerTest extends PostgresTestBase {
     }
 
     private void cleanDatabase() {
+        giftRepository.deleteAll();
+        accountRepository.deleteAll();
         expenseRepository.deleteAll();
         attachmentRepository.deleteAll();
         reportCommentRepository.deleteAll();

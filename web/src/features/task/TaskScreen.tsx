@@ -5,12 +5,13 @@ import { useSession } from '../../shared/session/SessionProvider';
 import { useLiveRefresh } from '../../shared/realtime/useLiveRefresh';
 import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../../shared/ui/components';
 import { PersonAvatar, PersonName } from '../../shared/ui/PersonAvatar';
-import { formatDateTime, formatMoney } from '../../shared/format';
+import { formatDate, formatDateTime, formatDeadline, formatMoney, plural } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { Task } from '../../shared/api/types';
 import { LegitimacySection } from '../legitimacy/LegitimacySection';
 import { TaskClosureSection } from '../closure/TaskClosureSection';
 import { PublishReportForm, ReportBlock } from '../report/ReportBlock';
+import { RecognitionForm } from '../reputation/RecognitionForm';
 import { SubtaskTreeSection } from '../subtask/SubtaskTreeSection';
 
 /**
@@ -23,6 +24,10 @@ import { SubtaskTreeSection } from '../subtask/SubtaskTreeSection';
  *
  * <p>Кнопки отчёта и запуска закрытия показывает сервер (`task.leader`):
  * правило «кто вправе» одно, и клиент его не выводит сам (`BR-WEB-5`).
+ *
+ * <p>У постоянной работы вместо состояния закрытия — ставка, срок, подписки и
+ * подтверждение (`BR-TASK-3`). Различие видно по блоку `standing`: сервер
+ * присылает его только там, где он имеет смысл, и клиент не выводит это сам.
  */
 export function TaskScreen() {
   const { api, realtime } = useSession();
@@ -49,6 +54,8 @@ export function TaskScreen() {
     return <ErrorState message="Задача не найдена." />;
   }
 
+  const standing = data.standing;
+
   return (
     <div className="screen">
       <header className="screen-header">
@@ -60,16 +67,33 @@ export function TaskScreen() {
       <article className="card stack">
         <div className="row">
           <span className="badge">{data.stage === 'CLOSED' ? 'Закрыта' : 'В работе'}</span>
+          {/* Причина окончания видна и не переписывается (`BR-TASK-7`). */}
+          {data.endReason && <span className="badge">{endReasonLabel[data.endReason]}</span>}
           {data.closureOpen && <span className="badge badge-warning">идёт закрытие</span>}
         </div>
         <h1>{data.title}</h1>
         <p className="message-text">{data.description}</p>
         <div className="row">
-          <span className="badge">{formatMoney(data.ceiling)} потолок</span>
-          {data.taskBudget != null && (
-            <span className="badge badge-accent">
-              {formatMoney(data.taskBudget)} бюджет задачи
-            </span>
+          {standing ? (
+            <>
+              <span className="badge badge-accent">
+                {formatMoney(standing.rate)} в сутки
+              </span>
+              <span className="badge">
+                {standing.termEnd
+                  ? `до ${formatDate(standing.termEnd)}`
+                  : 'бессрочная'}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="badge">{formatMoney(data.ceiling)} потолок</span>
+              {data.taskBudget != null && (
+                <span className="badge badge-accent">
+                  {formatMoney(data.taskBudget)} бюджет задачи
+                </span>
+              )}
+            </>
           )}
           <span className="spacer" />
           {data.leaderName ? (
@@ -80,11 +104,14 @@ export function TaskScreen() {
                 hasAvatar={data.leaderHasAvatar}
               />
               <span>
-                лидер <PersonName userId={data.leaderId} name={data.leaderName} />
+                {standing ? 'держатель ' : 'лидер '}
+                <PersonName userId={data.leaderId} name={data.leaderName} />
               </span>
             </span>
           ) : (
-            <span className="small muted">лидера нет — ждём кандидата</span>
+            <span className="small muted">
+              {standing ? 'держателя нет — ждём кандидата' : 'лидера нет — ждём кандидата'}
+            </span>
           )}
         </div>
         <div className="row">
@@ -101,12 +128,36 @@ export function TaskScreen() {
         <div className="stack">
           <SubtaskTreeSection task={data} />
           <LegitimacySection subject={{ kind: 'task', task: data }} />
-          <TaskClosureSection task={data} />
+          {standing ? <StandingSection task={data} /> : <TaskClosureSection task={data} />}
         </div>
       </div>
+
+      {/* Благодарность за работу (`BR-RECOG-3`). Кому уйдёт признание,
+          решает сервер; клиент называет работу для человека. */}
+      <RecognitionForm
+        kind="TASK"
+        subjectId={data.id}
+        toWhom={
+          data.leaderName
+            ? `${standing ? 'держателю' : 'лидеру'} задачи ${data.leaderName}`
+            : 'исполнителю задачи'
+        }
+      />
     </div>
   );
 }
+
+/**
+ * Причина окончания словами (`BR-TASK-7`).
+ *
+ * <p>Перевод строки сервера в подпись, а не правило: клиент не решает, почему
+ * задача закончилась, — он только называет присланную причину.
+ */
+const endReasonLabel: Record<NonNullable<Task['endReason']>, string> = {
+  COMPLETED: 'выполнена',
+  TERMINATED: 'прекращена сообществом',
+  TERM_EXPIRED: 'срок истёк',
+};
 
 /**
  * Отчёты задачи, их файлы, комментарии и траты (`BR-LIFE-7`, `BR-REPORT-1`,
@@ -144,26 +195,28 @@ function TaskReportSection({ task }: { task: Task }) {
 
   return (
     <>
-      <section className="card stack" aria-labelledby="budget-title">
-        <h2 id="budget-title">Бюджет</h2>
-        <div className="row">
-          <span className="badge">бюджет задачи {formatMoney(data.budget)}</span>
-          <span className="badge">потрачено {formatMoney(data.spent)}</span>
-          <span className="badge badge-accent">остаток {formatMoney(data.remaining)}</span>
-        </div>
-        <div
-          className="scale"
-          role="img"
-          aria-label={`Потрачено ${data.spent} из ${data.budget}`}
-        >
+      {!task.standing && (
+        <section className="card stack" aria-labelledby="budget-title">
+          <h2 id="budget-title">Бюджет</h2>
+          <div className="row">
+            <span className="badge">бюджет задачи {formatMoney(data.budget)}</span>
+            <span className="badge">потрачено {formatMoney(data.spent)}</span>
+            <span className="badge badge-accent">остаток {formatMoney(data.remaining)}</span>
+          </div>
           <div
-            className="scale-fill"
-            style={{
-              width: `${data.budget > 0 ? Math.min(100, (data.spent / data.budget) * 100) : 0}%`,
-            }}
-          />
-        </div>
-      </section>
+            className="scale"
+            role="img"
+            aria-label={`Потрачено ${data.spent} из ${data.budget}`}
+          >
+            <div
+              className="scale-fill"
+              style={{
+                width: `${data.budget > 0 ? Math.min(100, (data.spent / data.budget) * 100) : 0}%`,
+              }}
+            />
+          </div>
+        </section>
+      )}
 
       {data.canReport && (
         <PublishReportForm
@@ -223,6 +276,221 @@ function TaskReportSection({ task }: { task: Task }) {
         )}
       </section>
     </>
+  );
+}
+
+/**
+ * Постоянная работа: ставка, подписки, подтверждение и претензия
+ * (`BR-WORK-2` – `BR-WORK-6`, `BR-VOTE-17`).
+ *
+ * <p>Заменяет состояние закрытия (`BR-TASK-3`): у постоянной работы нет
+ * «выполнено / не выполнено» — она кончается сроком или решением сообщества
+ * (`BR-WORK-7`), поэтому кнопки запуска закрытия здесь нет вовсе.
+ *
+ * <p>Все числа и все признаки «что я могу сделать» приходят с сервера
+ * (`BR-WEB-5`): клиент не делит ставку между подписчиками и не решает сам,
+ * закрыт ли разбор претензии. Каждое действие возвращает карточку с уже
+ * пересчитанным состоянием, поэтому после нажатия клиент просто перечитывает её.
+ */
+function StandingSection({ task }: { task: Task }) {
+  const { api } = useSession();
+  const queryClient = useQueryClient();
+  const standing = task.standing;
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['task', task.id] });
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    queryClient.invalidateQueries({ queryKey: ['recognition'] });
+  };
+
+  const subscribe = useMutation({
+    mutationFn: () => api.subscribeToTask(task.id),
+    onSuccess: refresh,
+  });
+  const unsubscribe = useMutation({
+    mutationFn: () => api.unsubscribeFromTask(task.id),
+    onSuccess: refresh,
+  });
+  const confirm = useMutation({
+    mutationFn: () => api.confirmStandingTask(task.id),
+    onSuccess: refresh,
+  });
+  const complain = useMutation({
+    mutationFn: () => api.complainAboutTask(task.id),
+    onSuccess: refresh,
+  });
+  const vote = useMutation({
+    mutationFn: (terminate: boolean) => api.voteOnComplaint(task.id, terminate),
+    onSuccess: refresh,
+  });
+
+  if (!standing) {
+    return null;
+  }
+
+  const pending =
+    subscribe.isPending ||
+    unsubscribe.isPending ||
+    confirm.isPending ||
+    complain.isPending ||
+    vote.isPending;
+  const mutationError = subscribe.error ?? unsubscribe.error ?? confirm.error
+    ?? complain.error ?? vote.error;
+  const closed = task.stage === 'CLOSED';
+
+  return (
+    <section className="card stack" aria-labelledby="standing-title">
+      <h2 id="standing-title">Постоянная работа</h2>
+
+      {mutationError && (
+        <Alert tone="error">
+          {mutationError instanceof ApiError
+            ? mutationError.message
+            : 'Действие не сохранилось.'}
+        </Alert>
+      )}
+
+      <div className="row">
+        <span className="badge badge-accent">{formatMoney(standing.rate)} в сутки</span>
+        <span className="badge">
+          {standing.termEnd ? `до ${formatDate(standing.termEnd)}` : 'бессрочная'}
+        </span>
+        <span className="badge">
+          {standing.subscribers}{' '}
+          {plural(standing.subscribers, 'подписчик', 'подписчика', 'подписчиков')}
+        </span>
+      </div>
+
+      <div className="row">
+        <span className="badge">покрыто {formatMoney(standing.covered)}</span>
+        {standing.shortfall > 0 ? (
+          <span className="badge badge-warning">
+            недобор {formatMoney(standing.shortfall)}
+          </span>
+        ) : (
+          <span className="badge badge-success">ставка покрыта</span>
+        )}
+        {standing.myShare != null && (
+          <span className="badge">моя доля {formatMoney(standing.myShare)}</span>
+        )}
+      </div>
+
+      {standing.shortfall > 0 && !closed && (
+        <p className="small muted">
+          Недобор — часть ставки, которую пока никто не оплачивает. Работа от
+          этого не останавливается: сообщество видит, что обязанность держится на
+          меньшем числе людей.
+        </p>
+      )}
+
+      {/* Подписка (`BR-WORK-3`): добровольная доля, а не голос и не власть. */}
+      {!closed && (
+        <div className="row">
+          {standing.subscribed ? (
+            <Button
+              variant="ghost"
+              disabled={pending}
+              onClick={() => unsubscribe.mutate()}
+            >
+              {unsubscribe.isPending ? 'Отписываемся…' : 'Отписаться'}
+            </Button>
+          ) : standing.canSubscribe ? (
+            <Button
+              variant="primary"
+              disabled={pending}
+              onClick={() => subscribe.mutate()}
+            >
+              {subscribe.isPending ? 'Подписываемся…' : 'Подписаться'}
+            </Button>
+          ) : (
+            <span className="small muted">
+              {standing.holder
+                ? 'Вы держатель: на свою работу подписаться нельзя.'
+                : 'Подписка недоступна.'}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Подтверждение продолжения (`BR-WORK-5`). Без него работа не
+          заканчивается — она ждёт нового держателя. */}
+      {!closed && (
+        <div className="stack">
+          {standing.periodConfirmedAt ? (
+            <p className="small muted">
+              Период подтверждён {formatDateTime(standing.periodConfirmedAt)}.
+            </p>
+          ) : standing.canConfirm ? (
+            <div className="row">
+              <Button
+                variant="primary"
+                disabled={pending}
+                onClick={() => confirm.mutate()}
+              >
+                {confirm.isPending ? 'Подтверждаем…' : 'Подтвердить продолжение'}
+              </Button>
+              <span className="small muted">
+                Без подтверждения оплата останавливается, и работа ждёт нового
+                держателя.
+              </span>
+            </div>
+          ) : (
+            <p className="small muted">
+              {standing.holder
+                ? 'Текущий период подтверждён.'
+                : 'Продолжение подтверждает держатель работы.'}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Претензия (`BR-WORK-6`, `BR-VOTE-17`). */}
+      {standing.complaintOpen ? (
+        <div className="stack">
+          <h3>Разбор претензии</h3>
+          {standing.complaintStatus && <p>{standing.complaintStatus}</p>}
+          {standing.complaintDeadline && (
+            <p className="small muted">
+              Голосование закроется {formatDeadline(standing.complaintDeadline)}.
+            </p>
+          )}
+          <div className="vote-row">
+            <button
+              type="button"
+              className="vote-btn"
+              data-choice="yes"
+              aria-pressed={standing.myComplaintVote === false}
+              disabled={pending || closed}
+              onClick={() => vote.mutate(false)}
+            >
+              Продолжать
+            </button>
+            <button
+              type="button"
+              className="vote-btn"
+              data-choice="no"
+              aria-pressed={standing.myComplaintVote === true}
+              disabled={pending || closed}
+              onClick={() => vote.mutate(true)}
+            >
+              Прекратить
+            </button>
+          </div>
+        </div>
+      ) : (
+        !closed &&
+        standing.canComplain && (
+          <div className="row">
+            <Button variant="ghost" disabled={pending} onClick={() => complain.mutate()}>
+              {complain.isPending ? 'Отправляем…' : 'Подать претензию'}
+            </Button>
+            <span className="small muted">
+              Претензия останавливает оплату и открывает голосование сообщества.
+            </span>
+          </div>
+        )
+      )}
+    </section>
   );
 }
 

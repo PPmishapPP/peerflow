@@ -9,6 +9,7 @@ import { formatDateTime } from '../../shared/format';
 import { ApiError } from '../../shared/api/client';
 import type { Subtask, SubtaskReport } from '../../shared/api/types';
 import { PublishReportForm, ReportBlock } from '../report/ReportBlock';
+import { RecognitionForm } from '../reputation/RecognitionForm';
 
 /**
  * Страница подзадачи (`BR-WEB-3`, `BR-SUB-4`, `BR-SUB-5`, `BR-SUB-6`).
@@ -112,6 +113,20 @@ export function SubtaskScreen() {
       {data.canAssignExecutor && <ExecutorForm subtask={data} />}
 
       <SubtaskReportSection subtask={data} />
+
+      {/* Благодарность за подзадачу (`BR-RECOG-3`): получатель — назначенный
+          исполнитель, а если его нет — лидер задачи. Кого именно, решает
+          сервер; клиент называет его для человека. Признать можно и закрытую
+          работу — это не действие над веткой, а отдельный жест. */}
+      <RecognitionForm
+        kind="SUBTASK"
+        subjectId={data.id}
+        toWhom={
+          data.executorName
+            ? `исполнителю ${data.executorName}`
+            : 'исполнителю подзадачи'
+        }
+      />
     </div>
   );
 }

@@ -22,10 +22,13 @@ import ru.peerflow.discussion.service.MessageNotFoundException;
 import ru.peerflow.legitimacy.service.CandidateNotFoundException;
 import ru.peerflow.legitimacy.service.NotLeaderException;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
+import ru.peerflow.recognition.service.InsufficientRecognitionException;
+import ru.peerflow.recognition.service.RecognitionTargetException;
 import ru.peerflow.report.service.AttachmentNotFoundException;
 import ru.peerflow.report.service.CommentNotFoundException;
 import ru.peerflow.report.service.ReportNotFoundException;
 import ru.peerflow.subtask.service.SubtaskNotFoundException;
+import ru.peerflow.standing.service.StandingCostExceededException;
 import ru.peerflow.task.service.TaskNotFoundException;
 
 /**
@@ -113,6 +116,23 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail onIllegalArgument(IllegalArgumentException e) {
         return problem(HttpStatus.BAD_REQUEST, "Некорректные данные", e.getMessage());
+    }
+
+    /**
+     * Сумма подписок не помещается в дневную норму признания
+     * ({@code BR-WORK-3}).
+     *
+     * <p>{@code 409}, а не {@code 400}: данные верны, отказать может только
+     * текущее состояние подписок. Причина видна человеку, чтобы он мог
+     * отказаться от другой подписки и повторить.
+     */
+    @ExceptionHandler(StandingCostExceededException.class)
+    public ProblemDetail onStandingCostExceeded(StandingCostExceededException e) {
+        ProblemDetail detail = problem(HttpStatus.CONFLICT,
+                "Норма признания уже занята", e.getMessage());
+        detail.setProperty("norm", e.norm());
+        detail.setProperty("required", e.required());
+        return detail;
     }
 
     /**
@@ -272,6 +292,29 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail onIllegalState(IllegalStateException e) {
         return problem(HttpStatus.CONFLICT, "Действие уже невозможно", e.getMessage());
+    }
+
+    /**
+     * Не хватает признания на жест ({@code BR-RECOG-3}).
+     *
+     * <p>Запас считается на момент действия, и клиентское число может
+     * устареть: это не ошибка ввода, поэтому {@code 409}, а не {@code 400}.
+     */
+    @ExceptionHandler(InsufficientRecognitionException.class)
+    public ProblemDetail onInsufficientRecognition(InsufficientRecognitionException e) {
+        return problem(HttpStatus.CONFLICT, "Не хватает признания", e.getMessage());
+    }
+
+    /**
+     * У работы нет исполнителя, а признание передают за работу
+     * ({@code BR-RECOG-3}).
+     *
+     * <p>Награждать некого: данные верны, но действие сейчас не имеет смысла.
+     * Поэтому {@code 409}, а не {@code 400}.
+     */
+    @ExceptionHandler(RecognitionTargetException.class)
+    public ProblemDetail onRecognitionTarget(RecognitionTargetException e) {
+        return problem(HttpStatus.CONFLICT, "Признать некого", e.getMessage());
     }
 
     private ProblemDetail problem(HttpStatus status, String title, String detail) {

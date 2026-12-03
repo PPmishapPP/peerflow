@@ -57,6 +57,35 @@ describe('легитимность', () => {
     expect(screen.getByText(/остаётся в работе/)).toBeInTheDocument();
   });
 
+  it('в доске кандидатов нет репутации — только поддержка (BR-REP-3)', async () => {
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({
+            proposalId: 'p1',
+            taskId: 't1',
+            candidates: [
+              {
+                memberId: 'u2',
+                displayName: 'Борис',
+                hasAvatar: false,
+                support: 3,
+                price: 8_000,
+                me: false,
+              },
+            ],
+          }),
+        ),
+      },
+    });
+
+    expect(await screen.findByText('поддержка 3')).toBeInTheDocument();
+    // Показанного рядом с поддержкой числа репутации нет: иначе «показано —
+    // значит участвует» вернуло бы двусмысленность, из-за которой требование
+    // и переписывалось.
+    expect(screen.queryByText(/репутация/)).not.toBeInTheDocument();
+  });
+
   it('на предложении доверие передаётся по предложению', async () => {
     const delegate = vi.fn().mockResolvedValue(
       makeLegitimacyBoard({
@@ -67,7 +96,6 @@ describe('легитимность', () => {
             displayName: 'Борис',
             hasAvatar: false,
             support: 3,
-            reputation: 2,
             price: 8_000,
             me: false,
           },
@@ -84,7 +112,6 @@ describe('легитимность', () => {
                 displayName: 'Борис',
                 hasAvatar: false,
                 support: 2,
-                reputation: 2,
                 price: 8_000,
                 me: false,
               },
@@ -113,7 +140,6 @@ describe('легитимность', () => {
             displayName: 'Борис',
             hasAvatar: false,
             support: 3,
-            reputation: 2,
             price: 8_000,
             me: false,
           },
@@ -132,7 +158,6 @@ describe('легитимность', () => {
                 displayName: 'Борис',
                 hasAvatar: false,
                 support: 2,
-                reputation: 2,
                 price: 8_000,
                 me: false,
               },
@@ -159,7 +184,6 @@ describe('легитимность', () => {
             displayName: 'Борис',
             hasAvatar: false,
             support: 2,
-            reputation: 2,
             price: 8_000,
             me: false,
           },
@@ -179,7 +203,6 @@ describe('легитимность', () => {
                 displayName: 'Борис',
                 hasAvatar: false,
                 support: 2,
-                reputation: 2,
                 price: 8_000,
                 me: false,
               },

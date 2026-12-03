@@ -2,6 +2,7 @@ import type { ApiClient } from './client';
 import type {
   AuthResponse,
   ClosureState,
+  CreateProposalInput,
   JoinRequest,
   LegitimacyBoard,
   MemberProfile,
@@ -12,6 +13,8 @@ import type {
   Profile,
   Proposal,
   ProposalSort,
+  RecognitionSubjectKind,
+  RecognitionSupply,
   Report,
   ReportComment,
   ReportEntry,
@@ -75,7 +78,7 @@ export interface Api {
 
   proposals(sort: ProposalSort): Promise<Proposal[]>;
   proposal(id: string): Promise<Proposal>;
-  createProposal(input: { title: string; description: string; budget: number }): Promise<Proposal>;
+  createProposal(input: CreateProposalInput): Promise<Proposal>;
   voteProposal(id: string, inFavor: boolean): Promise<Proposal>;
   markProposal(id: string, kind: 'UP' | 'DOWN'): Promise<Proposal>;
 
@@ -85,6 +88,24 @@ export interface Api {
    */
   tasks(sort: TaskSort): Promise<Task[]>;
   task(id: string): Promise<Task>;
+
+  /**
+   * Подписка на постоянную работу (`BR-WORK-3`).
+   *
+   * <p>Повторный вызов — тот же факт, а не вторая доля: клиент может не
+   * различать «подписаться» и «переподписаться» после перезагрузки. Ответ —
+   * карточка работы с уже пересчитанными подписками и недобором, чтобы клиент
+   * не считал деление сам (`BR-WEB-5`).
+   */
+  subscribeToTask(taskId: string): Promise<Task>;
+  /** Отказ от подписки; работа от этого не заканчивается (`BR-WORK-3`). */
+  unsubscribeFromTask(taskId: string): Promise<Task>;
+  /** Подтверждение продолжения на текущие сутки; только держатель (`BR-WORK-5`). */
+  confirmStandingTask(taskId: string): Promise<Task>;
+  /** Претензия к постоянной работе: останавливает оплату (`BR-WORK-6`). */
+  complainAboutTask(taskId: string): Promise<Task>;
+  /** Голос по претензии: `terminate` — прекратить, иначе продолжать (`BR-VOTE-17`). */
+  voteOnComplaint(taskId: string, terminate: boolean): Promise<Task>;
 
   /** Дерево подзадач плоским списком с глубиной (`BR-SUB-8`). */
   subtasks(taskId: string): Promise<SubtaskTree>;
@@ -144,6 +165,26 @@ export interface Api {
   closure(taskId: string): Promise<ClosureState>;
   openClosure(taskId: string): Promise<ClosureState>;
   voteClosure(taskId: string, completed: boolean): Promise<ClosureState>;
+
+  /**
+   * Свой запас признания (`BR-RECOG-2`).
+   *
+   * <p>Отдельный запрос от профиля: форма благодарности нуждается в остатке
+   * на момент показа, а профиль собирает свой ответ из блоков. Остаток читается
+   * перед жестом, а не выводится клиентом из числа прошлых благодарностей.
+   */
+  recognition(): Promise<RecognitionSupply>;
+  /**
+   * Передать признание за работу (`BR-RECOG-3`).
+   *
+   * <p>Получателя сервер выводит по работе, поэтому в теле только вид, работа
+   * и число единиц. Ответ — новый остаток: он уже уменьшен на жест.
+   */
+  giveRecognition(input: {
+    subjectKind: RecognitionSubjectKind;
+    subjectId: string;
+    points: number;
+  }): Promise<RecognitionSupply>;
 }
 
 export function createApi(client: ApiClient): Api {
@@ -197,6 +238,20 @@ export function createApi(client: ApiClient): Api {
 
     tasks: (sort) => client.get<Task[]>(`/api/tasks?sort=${sort}`),
     task: (id) => client.get<Task>(`/api/tasks/${id}`),
+
+    // Постоянная работа (`BR-WORK-3` – `BR-WORK-6`, `BR-VOTE-17`). Каждый
+    // ответ — карточка работы с уже пересчитанными числами: клиент не выводит
+    // доли и недобор сам (`BR-WEB-5`).
+    subscribeToTask: (taskId) =>
+      client.post<Task>(`/api/tasks/${taskId}/subscription`),
+    unsubscribeFromTask: (taskId) =>
+      client.delete<Task>(`/api/tasks/${taskId}/subscription`),
+    confirmStandingTask: (taskId) =>
+      client.post<Task>(`/api/tasks/${taskId}/confirm`),
+    complainAboutTask: (taskId) =>
+      client.post<Task>(`/api/tasks/${taskId}/complaints`),
+    voteOnComplaint: (taskId, terminate) =>
+      client.post<Task>(`/api/tasks/${taskId}/complaints/votes`, { terminate }),
 
     // Подзадачи живут по адресу задачи: отдельного «подзадачи без задачи» нет
     // (`BR-SUB-1`). Порядок и глубина приходят с сервера (`BR-SUB-8`).
@@ -267,5 +322,10 @@ export function createApi(client: ApiClient): Api {
     openClosure: (taskId) => client.post<ClosureState>(`/api/tasks/${taskId}/closure`),
     voteClosure: (taskId, completed) =>
       client.post<ClosureState>(`/api/tasks/${taskId}/closure/votes`, { completed }),
+
+    // Признание (`BR-RECOG-2`, `BR-RECOG-3`). Свой запас читается отдельно от
+    // профиля; ответ на жест — уже уменьшенный остаток.
+    recognition: () => client.get<RecognitionSupply>('/api/recognition'),
+    giveRecognition: (input) => client.post<RecognitionSupply>('/api/recognition', input),
   };
 }

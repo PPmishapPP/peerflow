@@ -10,8 +10,8 @@ import type { Task } from '../../shared/api/types';
  * `BR-OVER-9`, `BR-TASK-5`).
  *
  * <p>Лидер лишь запускает процедуру, решает сообщество. Ответ «не выполнено»
- * возвращает задачу в работу; при закрытии остаток легитимности лидера
- * становится репутацией — это показывает сервер (`reputationAwarded`).
+ * возвращает задачу в работу. Закрытие репутацию не начисляет: её даёт только
+ * признание членов (`BR-REP-1`), поэтому здесь нет награды за закрытие.
  *
  * <p>Кнопка запуска видна только действующему лидеру: признак `task.leader`
  * посчитал сервер, и клиент не выводит его сам (`BR-WEB-5`). В закрытой задаче
@@ -79,12 +79,6 @@ export function TaskClosureSection({ task }: { task: Task }) {
       )}
 
       {data.status && <p>{data.status}</p>}
-
-      {data.reputationAwarded > 0 && (
-        <Alert tone="info">
-          Задача закрыта как выполненная. Лидер получил репутацию: {data.reputationAwarded}.
-        </Alert>
-      )}
 
       {!closed && !data.open && data.deadline == null && (
         <div className="stack">

@@ -23,9 +23,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import lombok.AccessLevel;
@@ -50,7 +50,11 @@ import ru.peerflow.shared.domain.BaseEntity;
  *
  * <p>Главные правила собраны здесь, а не в сервисе:
  * <ul>
- *   <li>бюджет обязателен и положителен ({@code BR-BUDGET-2});</li>
+ *   <li>вид работы задаётся при внесении и не меняется
+ *       ({@code BR-WORK-1}, {@code BR-TASK-6});</li>
+ *   <li>у разовой работы бюджет — обязательный положительный потолок, у
+ *       постоянной — положительная ставка в сутки и обязанности вместо потолка
+ *       ({@code BR-BUDGET-2}, {@code BR-WORK-2}, {@code BR-BUDGET-11});</li>
  *   <li>голосовать может только действующий член сообщества, один голос на
  *       человека ({@code BR-VOTE-1}, {@code BR-VOTE-2});</li>
  *   <li>голос можно поменять, пока голосование не закрыто
@@ -102,6 +106,18 @@ public class Proposal extends BaseEntity {
     private String description;
 
     /**
+     * Вид работы ({@code BR-WORK-1}, {@code BR-TASK-6}).
+     *
+     * <p>Задаётся при внесении и после решения не меняется: этим же решением
+     * утверждается стоимость работы. Значение по умолчанию — разовая, чтобы
+     * строки, внесённые до появления постоянной работы, читались как раньше.
+     */
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kind", nullable = false, length = 16)
+    private WorkKind kind = WorkKind.ONE_OFF;
+
+    /**
      * Потолок бюджета в рублях ({@code BR-BUDGET-1}, {@code BR-BUDGET-2}).
      *
      * <p>Это именно потолок: автор задаёт верхнюю границу того, сколько задача
@@ -114,10 +130,49 @@ public class Proposal extends BaseEntity {
      * <p>В MVP бюджет виртуальный — это учёт, а не касса
      * ({@code BR-BUDGET-6}). Копейки не нужны: целое число не даёт ошибок
      * округления и совпадает с тем, что человек вводит на экране.
+     *
+     * <p>У постоянной работы потолка нет ({@code BR-BUDGET-11}), и здесь стоит
+     * ноль. Nullable не выбран осознанно: бюджет читают сортировка, отчёты и
+     * ответ клиента, и пустое значение разошлось бы по десятку мест, где ноль
+     * уже означает «потолка нет».
      */
-    @Positive
+    @Min(0)
     @Column(name = "budget", nullable = false, updatable = false)
     private long budget;
+
+    /**
+     * Ставка признания в сутки ({@code BR-WORK-2}).
+     *
+     * <p>Заменяет потолок у постоянной работы: потолок отвечает «сколько всего»,
+     * а ставка — «сколько в сутки, пока работа идёт». Автор задаёт её вместе с
+     * предложением, и то же голосование «делаем» её утверждает — отдельного
+     * голосования о цене нет ({@code BR-LIFE-4}). После решения ставка
+     * неизменна: поменять её можно только новым предложением.
+     *
+     * <p>Пусто у разовой работы: «ставки нет» и «ставка ноль» — разные вещи.
+     */
+    @Column(name = "rate", updatable = false)
+    private Long rate;
+
+    /**
+     * Обязанности постоянной работы ({@code BR-WORK-1}).
+     *
+     * <p>Описание отвечает «что и зачем делаем», обязанности — «что человек
+     * должен делать каждый день». Для разовой работы их нет: её результат
+     * виден, и перечислять процесс незачем.
+     */
+    @Column(name = "duties", updatable = false, columnDefinition = "text")
+    private String duties;
+
+    /**
+     * Срок постоянной работы ({@code BR-WORK-1}, {@code BR-WORK-7}).
+     *
+     * <p>Пусто — работа бессрочная, и заканчивается она только решением
+     * сообщества о прекращении. У разовой работы срока нет вовсе: её закрывают
+     * по выполнению ({@code BR-LIFE-8}).
+     */
+    @Column(name = "term_end", updatable = false)
+    private Instant termEnd;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -156,12 +211,16 @@ public class Proposal extends BaseEntity {
     private Set<ProposalReaction> reactions = new LinkedHashSet<>();
 
     private Proposal(User author, Community community, String title,
-                     String description, long budget) {
+                     String description, WorkTerms terms) {
         this.author = author;
         this.community = community;
         this.title = title;
         this.description = description;
-        this.budget = budget;
+        this.kind = terms.kind();
+        this.budget = terms.budget() == null ? 0 : terms.budget();
+        this.rate = terms.rate();
+        this.duties = terms.duties();
+        this.termEnd = terms.termEnd();
     }
 
     /**
@@ -172,6 +231,9 @@ public class Proposal extends BaseEntity {
      * что есть верхняя граница ({@code BR-BUDGET-2}, {@code BR-BUDGET-3}).
      * Конкретную цену называет кандидат в лидеры
      * ({@link ru.peerflow.legitimacy.domain.Candidacy}).
+     *
+     * <p>Эта перегрузка — для разовой работы; постоянная вносится через
+     * {@link #create(User, Community, String, String, WorkTerms, Instant)}.
      *
      * @param author      действующий член сообщества
      * @param community   сообщество, где предлагают
@@ -187,19 +249,69 @@ public class Proposal extends BaseEntity {
      */
     public static Proposal create(User author, Community community, String title,
                                   String description, Long budget, Instant now) {
-        Objects.requireNonNull(author, "автор обязателен");
-        Objects.requireNonNull(community, "сообщество обязательно");
-        Objects.requireNonNull(now, "момент внесения обязателен");
-        if (budget == null || budget <= 0) {
+        if (budget == null) {
             throw new IllegalArgumentException("предложение без потолка бюджета внести нельзя");
         }
+        return create(author, community, title, description, WorkTerms.oneOff(budget), now);
+    }
+
+    /**
+     * Вносит предложение с явно выбранным видом работы ({@code BR-WORK-1},
+     * {@code BR-WORK-2}).
+     *
+     * <p>Вид и стоимость проверяет {@link WorkTerms}: у разовой работы — только
+     * потолок, у постоянной — ставка и обязанности при отсутствии потолка.
+     * Одна проверка на два входа (домен и запрос клиента) не даёт появиться
+     * состоянию «постоянная работа с потолком».
+     *
+     * @param author      действующий член сообщества
+     * @param community   сообщество, где предлагают
+     * @param title       тема предложения
+     * @param description описание
+     * @param terms       вид работы и её стоимость
+     * @param now         момент внесения
+     * @return новое предложение в стадии {@link ProposalStage#DISCUSSION}
+     * @throws IllegalArgumentException если условия работы противоречивы
+     * @throws IllegalStateException    если автор не действующий член
+     *                                  сообщества ({@code BR-VOTE-1})
+     */
+    public static Proposal create(User author, Community community, String title,
+                                  String description, WorkTerms terms, Instant now) {
+        Objects.requireNonNull(author, "автор обязателен");
+        Objects.requireNonNull(community, "сообщество обязательно");
+        Objects.requireNonNull(terms, "условия работы обязательны");
+        Objects.requireNonNull(now, "момент внесения обязателен");
         if (!author.isActiveMember() || !Objects.equals(author.getCommunity(), community)) {
             throw new IllegalStateException("вносить предложение может только член сообщества");
         }
-        Proposal proposal = new Proposal(author, community, title, description, budget);
+        Proposal proposal = new Proposal(author, community, title, description, terms);
         proposal.createdAt = now;
         proposal.votingOpenedAt = now;
         return proposal;
+    }
+
+    /**
+     * Работа постоянная ({@code BR-WORK-1}).
+     *
+     * @return {@code true}, если это постоянная обязанность, а не разовая задача
+     */
+    public boolean isStanding() {
+        return kind == WorkKind.STANDING;
+    }
+
+    /**
+     * Истёк ли срок постоянной работы ({@code BR-WORK-7}).
+     *
+     * <p>Сравнение при чтении, а не по таймеру: срок — дата, записанная при
+     * внесении, и она не продлевается от того, что действие не выполняли
+     * вручную.
+     *
+     * @param now момент проверки
+     * @return {@code true}, если срок был задан и уже наступил
+     */
+    public boolean termExpiredAt(Instant now) {
+        Objects.requireNonNull(now, "момент проверки обязателен");
+        return termEnd != null && !now.isBefore(termEnd);
     }
 
     /**

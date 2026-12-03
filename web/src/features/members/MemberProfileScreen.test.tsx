@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '../../test/render';
-import { makeDelegation, makeMemberProfile, makeMemberSummary, makeMemberVote } from '../../test/fakes';
+import { makeDelegation, makeMemberProfile, makeMemberSummary, makeMemberVote, makeReputationEntry } from '../../test/fakes';
 import { MemberProfileScreen } from './MemberProfileScreen';
 
 /**
@@ -176,5 +176,37 @@ describe('профиль члена', () => {
       'href',
       '/members',
     );
+  });
+
+  it('витрина чужого профиля называет дающего и работу (BR-RECOG-4)', async () => {
+    renderScreen(<MemberProfileScreen />, {
+      api: {
+        memberOverview: vi.fn().mockResolvedValue(
+          makeMemberProfile({
+            reputation: 8,
+            reputationEntries: [
+              makeReputationEntry({
+                id: 'rep2',
+                fromName: 'Анна',
+                fromId: 'u1',
+                points: 8,
+                reason: 'закрытие задачи',
+                subject: { kind: 'TASK', id: 't3', title: 'Ремонт крыши', taskId: null },
+              }),
+            ],
+          }),
+        ),
+      },
+      route: '/members/u2',
+      path: '/members/:userId',
+    });
+
+    expect(await screen.findByRole('link', { name: 'Ремонт крыши' })).toHaveAttribute(
+      'href',
+      '/tasks/t3',
+    );
+    expect(screen.getByText('+8')).toBeInTheDocument();
+    // Основание — подпись сервера: историческую запись не выдаём за признание.
+    expect(screen.getByText(/закрытие задачи/)).toBeInTheDocument();
   });
 });

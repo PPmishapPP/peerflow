@@ -3,7 +3,6 @@ package ru.peerflow.legitimacy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +19,7 @@ import ru.peerflow.community.domain.Community;
 import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.CommunityRepository;
 import ru.peerflow.community.repo.UserRepository;
+import ru.peerflow.legitimacy.domain.LeaderElection;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.domain.MandateEndReason;
 import ru.peerflow.legitimacy.repo.CandidacyRepository;
@@ -52,10 +52,11 @@ import ru.peerflow.task.service.ClosureService;
  * {@code BR-LEADER-3}, {@code BR-LEADER-4}, {@code BR-LEADER-9},
  * {@code BR-LEADER-10}, {@code BR-LEADER-11}, {@code BR-TASK-4}).
  *
- * <p>Тай-брейкеры проверяются по одному: поддержка, затем репутация, затем дата
- * вступления. Именно в этом порядке они записаны в бизнес-описании
- * ({@code BR-LEADER-4}), и перепутанный порядок дал бы «победителя», которого
- * сообщество не выбирало.
+ * <p>Тай-брейкер теперь один — устойчивый случайный ключ пары «предмет +
+ * человек» ({@code BR-LEADER-4}). Поэтому проверяется не порядок слоёв, а два
+ * свойства: случайность не включается при строгом преимуществе по поддержке, а
+ * при равенстве она не зависит ни от репутации, ни от даты вступления и не
+ * меняется от перечитывания.
  *
  * <p>Порога удержания больше нет: мандат кончается, когда лидера обошли
  * (строго большая поддержка) или когда поддержка кончилась вовсе. Задача при
@@ -190,7 +191,7 @@ class LeaderElectionTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Тай-брейкер 1: больше легитимности важнее репутации (BR-LEADER-4)")
+    @DisplayName("Большая поддержка важнее накоплений (BR-LEADER-3, BR-REP-3)")
     void supportBeatsReputation() {
         User boris = members.get(1);
         User veronika = members.get(2);
@@ -204,45 +205,93 @@ class LeaderElectionTest extends PostgresTestBase {
         acceptProposal();
 
         assertThat(board().leader().memberId())
-                .as("репутация — второй тай-брейкер, а не первый")
+                .as("репутация не тай-брейкер и не первый слой: решает поддержка")
                 .isEqualTo(boris.getId());
     }
 
     @Test
-    @DisplayName("Тай-брейкер 2: при равной легитимности решает репутация (BR-REP-4)")
-    void reputationBreaksTieOnEqualSupport() {
+    @DisplayName("Ни репутация, ни дата вступления не дают преимущества (BR-LEADER-4, BR-REP-3)")
+    void unevenReputationAndTenureGiveNoAdvantage() {
+        // Один и тот же человек с форой по репутации и выслуге не выигрывает
+        // всякий раз: ключ считается от пары «предмет + человек», а не от
+        // накоплений. Проверяем на множестве задач — иначе тест ловил бы
+        // одну случайную удачу.
+        int favoredWins = 0;
+        int total = 200;
+        for (int i = 0; i < total; i++) {
+            UUID subject = UUID.nameUUIDFromBytes(("subject-" + i).getBytes());
+            LeaderElection.CandidateScore favored = new LeaderElection.CandidateScore(
+                    subject, UUID.nameUUIDFromBytes("a".getBytes()), "Ветеран", 1);
+            LeaderElection.CandidateScore newcomer = new LeaderElection.CandidateScore(
+                    subject, UUID.nameUUIDFromBytes("b".getBytes()), "Новичок", 1);
+
+            UUID winner = LeaderElection.elect(List.of(favored, newcomer))
+                    .orElseThrow().candidateId();
+            if (winner.equals(favored.candidateId())) {
+                favoredWins++;
+            }
+        }
+
+        assertThat(favoredWins)
+                .as("форы по репутации и дате вступления в ключе нет — иначе "
+                        + "один из двоих выигрывал бы всегда")
+                .isBetween(1, total - 1);
+    }
+
+    @Test
+    @DisplayName("При строгом преимуществе по поддержке случайность не включается (BR-LEADER-3)")
+    void strictSupportAdvantageIsNotRandom() {
+        List<LeaderElection.CandidateScore> scores = List.of(
+                new LeaderElection.CandidateScore(UUID.randomUUID(), members.get(1).getId(), "Слабый", 1),
+                new LeaderElection.CandidateScore(UUID.randomUUID(), members.get(2).getId(), "Сильный", 2));
+
+        assertThat(LeaderElection.elect(scores).orElseThrow().candidateId())
+                .isEqualTo(members.get(2).getId());
+    }
+
+    @Test
+    @DisplayName("Равная поддержка даёт устойчивый выбор при перечитывании (BR-LEADER-4)")
+    void equalSupportElectionIsStable() {
         User boris = members.get(1);
         User veronika = members.get(2);
         nominate(boris);
         nominate(veronika);
         delegate(members.get(3), boris);
         delegate(members.get(4), veronika);
-        addReputation(veronika, 12);
 
         acceptProposal();
 
-        assertThat(board().leader().memberId()).isEqualTo(veronika.getId());
+        UUID elected = board().leader().memberId();
+        for (int i = 0; i < 5; i++) {
+            assertThat(board().leader().memberId())
+                    .as("случайный ключ — функция от пары, а не от момента чтения")
+                    .isEqualTo(elected);
+        }
+        assertThat(mandateRepository.findAllForTask(task()))
+                .as("мандат выдаётся один раз, а не переизбирается на каждом чтении")
+                .hasSize(1);
     }
 
     @Test
-    @DisplayName("Тай-брейкер 3: при равной репутации решает дата вступления (BR-LEADER-4)")
-    void joinedAtBreaksTieOnEqualReputation() {
-        User early = members.get(1);
-        User late = members.get(2);
-        // Даты проставляем явно: иначе оба «вступили сейчас», и порядок зависел
-        // бы от миллисекунд, а не от правила.
-        setJoinedAt(early, Instant.parse("2025-01-01T00:00:00Z"));
-        setJoinedAt(late, Instant.parse("2026-01-01T00:00:00Z"));
-        nominate(early);
-        nominate(late);
-        delegate(members.get(3), early);
-        delegate(members.get(4), late);
-
+    @DisplayName("Третий равный кандидат не отбирает мандат (BR-LEADER-9, BR-LEADER-4)")
+    void thirdEqualCandidateDoesNotUnseatLeader() {
+        User boris = members.get(1);
+        User veronika = members.get(2);
+        nominate(boris);
+        nominate(veronika);
+        delegate(members.get(3), boris);
+        delegate(members.get(4), veronika);
         acceptProposal();
+        UUID elected = board().leader().memberId();
+
+        // Третий кандидат с той же поддержкой: случайный выбор заново не идёт.
+        nominateForTask(members.get(5), BUDGET);
+        delegateToTask(members.get(6), members.get(5));
 
         assertThat(board().leader().memberId())
-                .as("раньше вступил — при прочих равных становится лидером")
-                .isEqualTo(early.getId());
+                .as("равенство не переизбирает лидера, иначе мандат прыгал бы")
+                .isEqualTo(elected);
+        assertThat(mandateRepository.findAllForTask(task())).hasSize(1);
     }
 
     @Test
@@ -524,7 +573,7 @@ class LeaderElectionTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Обойдённый лидер репутацию не получает (BR-LEADER-11)")
+    @DisplayName("Обойдённый лидер репутацию не получает: её даёт только признание (BR-LEADER-11, BR-REP-1)")
     void overtakenLeaderGetsNoReputation() {
         User boris = members.get(1);
         User veronika = members.get(2);
@@ -552,8 +601,11 @@ class LeaderElectionTest extends PostgresTestBase {
                 .as("обойдённому лидеру репутация не начисляется")
                 .isZero();
         assertThat(reputationRepository.sumForMember(veronika.getId()))
-                .as("репутацию получает тот, кто довёл задачу до закрытия")
-                .isEqualTo(3);
+                .as("закрытие задачи репутации не даёт: её приносит только признание (BR-REP-1)")
+                .isZero();
+        assertThat(reputationRepository.findAll())
+                .as("журнал остаётся пустым, пока работу никто не признал")
+                .isEmpty();
     }
 
     /**
@@ -639,7 +691,7 @@ class LeaderElectionTest extends PostgresTestBase {
      *
      * <p>Репутация — это достижение за закрытую работу ({@code BR-REP-1}), а не
      * произвольное число. Поэтому сначала появляется настоящая задача, затем в
-     * журнал пишется начисление за неё: тай-брейкер должен видеть данные той же
+     * журнал пишется начисление за неё: проверка должна видеть данные той же
      * формы, что и в жизни.
      */
     private void addReputation(User member, long points) {
@@ -658,11 +710,6 @@ class LeaderElectionTest extends PostgresTestBase {
                 insert into reputation_ledger (member_id, task_id, points, reason)
                 values (?, ?, ?, 'TASK_CLOSED')
                 """, member.getId(), otherTask.getId(), points);
-    }
-
-    private void setJoinedAt(User member, Instant joinedAt) {
-        jdbcTemplate.update("update app_user set joined_at = ? where id = ?",
-                java.sql.Timestamp.from(joinedAt), member.getId());
     }
 
     private User member(String login, String displayName) {

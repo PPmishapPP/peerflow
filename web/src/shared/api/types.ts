@@ -43,13 +43,20 @@ export type TaskSort = 'price' | 'new';
 export type MessageSort = 'relevant' | 'new';
 
 /**
- * Почему кончился мандат (`BR-LEADER-9`, `BR-LEADER-10`, `BR-LIFE-9`).
+ * Почему кончился мандат (`BR-LEADER-9`, `BR-LEADER-10`, `BR-LIFE-9`,
+ * `BR-WORK-5`).
  *
  * <p>`OVERTAKEN` — лидера обошёл более поддержанный кандидат; `UNSUPPORTED` —
- * поддержка кончилась; `TASK_CLOSED` — задача закрыта сообществом. Порога
- * удержания больше нет, поэтому `MANDATE_LOST` не существует.
+ * поддержка кончилась; `TASK_CLOSED` — задача закрыта сообществом;
+ * `CONFIRMATION_MISSED` — держатель постоянной работы не подтвердил
+ * продолжение. Порога удержания больше нет, поэтому `MANDATE_LOST` не
+ * существует.
  */
-export type MandateEndReason = 'OVERTAKEN' | 'UNSUPPORTED' | 'TASK_CLOSED';
+export type MandateEndReason =
+  | 'OVERTAKEN'
+  | 'UNSUPPORTED'
+  | 'TASK_CLOSED'
+  | 'CONFIRMATION_MISSED';
 
 export type JoinRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
 
@@ -80,6 +87,27 @@ export interface MyVote {
   castAt: string;
 }
 
+/**
+ * Вход создания предложения (`BR-WORK-1`, `BR-WORK-2`, `BR-BUDGET-2`,
+ * `BR-BUDGET-11`).
+ *
+ * <p>Стоимость входит в предложение вместе с видом работы: у разовой это
+ * потолок бюджета, у постоянной — ставка в сутки и обязанности. Отдельного
+ * голосования о цене нет (`BR-LIFE-4`), поэтому клиент присылает ровно то, за
+ * что сообщество будет голосовать.
+ */
+export type CreateProposalInput =
+  | { kind?: 'ONE_OFF'; title: string; description: string; budget: number }
+  | {
+      kind: 'STANDING';
+      title: string;
+      description: string;
+      rate: number;
+      duties: string;
+      /** Срок; `null` — бессрочная работа (`BR-WORK-7`). */
+      termEnd: string | null;
+    };
+
 export interface Proposal {
   id: string;
   title: string;
@@ -88,8 +116,16 @@ export interface Proposal {
   authorName: string;
   /** Есть ли у автора фото (`BR-WEB-12`). */
   authorHasAvatar: boolean;
-  /** Утверждённый потолок бюджета (`BR-BUDGET-2`). */
+  /** Утверждённый потолок бюджета (`BR-BUDGET-2`); у постоянной работы 0. */
   budget: number;
+  /** Вид работы (`BR-WORK-1`). */
+  kind: WorkKind;
+  /** Ставка признания в сутки; `null` у разовой работы (`BR-WORK-2`). */
+  rate: number | null;
+  /** Обязанности постоянной работы; `null` у разовой (`BR-WORK-1`). */
+  duties: string | null;
+  /** Срок постоянной работы; `null` — бессрочная или разовая (`BR-WORK-7`). */
+  termEnd: string | null;
   stage: ProposalStage;
   votesFor: number;
   votesAgainst: number;
@@ -111,11 +147,73 @@ export interface Proposal {
 }
 
 /**
+ * Вид работы (`BR-WORK-1`): разовая задача или постоянная обязанность.
+ *
+ * <p>Тип задаёт предложение и после решения он не меняется (`BR-TASK-6`).
+ */
+export type WorkKind = 'ONE_OFF' | 'STANDING';
+
+/**
+ * Почему задача закончилась (`BR-TASK-7`).
+ *
+ * <p>`COMPLETED` — разовая работа признана выполненной; `TERMINATED` —
+ * сообщество прекратило постоянную работу; `TERM_EXPIRED` — истёк срок
+ * постоянной работы. Причина видна человеку и не переписывается.
+ */
+export type TaskEndReason = 'COMPLETED' | 'TERMINATED' | 'TERM_EXPIRED';
+
+/**
+ * Состояние постоянной работы на странице задачи (`BR-WORK-2` – `BR-WORK-6`).
+ *
+ * <p>Все числа считает сервер (`BR-WEB-5`): число подписчиков, покрытие,
+ * недобор и свою долю. Клиент не выводит их из ставки сам — деление с остатком
+ * по кругу это правило, и оно не должно разъезжаться между экранами.
+ *
+ * <p>`canSubscribe`, `canConfirm` и `canComplain` — ответы сервера на вопрос
+ * «что человек может сделать», а не расчёт клиента: у клиента нет данных о
+ * мандате и открытой претензии.
+ */
+export interface StandingState {
+  /** Ставка признания в сутки (`BR-WORK-2`). */
+  rate: number;
+  /** Срок; `null` — работа бессрочная (`BR-WORK-1`). */
+  termEnd: string | null;
+  subscribers: number;
+  /** Сколько ставки покрыто подписками за период. */
+  covered: number;
+  /** Недобор: ставка минус покрытое (`BR-WORK-4`). */
+  shortfall: number;
+  /** Своя доля в сутки, если человек подписан; иначе `null`. */
+  myShare: number | null;
+  subscribed: boolean;
+  canSubscribe: boolean;
+  /** Текущий человек — действующий держатель. */
+  holder: boolean;
+  /** Начало текущих суток — период, который подтверждают. */
+  periodStart: string;
+  /** Когда держатель подтвердил текущий период; `null` — ещё нет (`BR-WORK-5`). */
+  periodConfirmedAt: string | null;
+  canConfirm: boolean;
+  /** Идёт ли разбор претензии (`BR-WORK-6`). */
+  complaintOpen: boolean;
+  /** Чем сейчас кончается разбор — словами сервера (`BR-VOTE-17`). */
+  complaintStatus: string | null;
+  /** Когда голосование по претензии закроется само. */
+  complaintDeadline: string | null;
+  /** Свой голос по претензии: `true` «прекратить», `false` «продолжать», `null` — не голосовал. */
+  myComplaintVote: boolean | null;
+  canComplain: boolean;
+}
+
+/**
  * Задача — работа по принятому предложению (`BR-TASK-2`, `BR-TASK-3`).
  *
  * <p>`leader` — ответ сервера на вопрос «я ли лидер этой задачи». Клиент по
  * нему показывает кнопки отчёта и закрытия и не выводит это правило сам: у
  * клиента нет данных о мандате (`BR-WEB-5`).
+ *
+ * <p>`standing` есть только у постоянной работы; у разовой он `null`, и клиент
+ * по этому признаку решает, какой карточке что показывать (`BR-TASK-3`).
  */
 export interface Task {
   id: string;
@@ -123,7 +221,11 @@ export interface Task {
   proposalId: string;
   title: string;
   description: string;
-  /** Потолок, утверждённый сообществом (`BR-BUDGET-2`). */
+  /** Вид работы (`BR-TASK-6`). */
+  kind: WorkKind;
+  /** Почему задача закончилась; `null` — ещё в работе (`BR-TASK-7`). */
+  endReason: TaskEndReason | null;
+  /** Потолок, утверждённый сообществом (`BR-BUDGET-2`); у постоянной — 0. */
   ceiling: number;
   /** Цена действующего лидера; `null`, пока лидера нет (`BR-BUDGET-3`). */
   taskBudget: number | null;
@@ -143,6 +245,8 @@ export interface Task {
   closedSubtasks: number;
   /** Может ли текущий человек создать подзадачу (`BR-SUB-1`). */
   canDecompose: boolean;
+  /** Ставка, подписки и подтверждение; `null` — работа разовая (`BR-WORK-4`). */
+  standing: StandingState | null;
 }
 
 /**
@@ -250,7 +354,6 @@ export interface Candidate {
   /** Есть ли у кандидата фото (`BR-WEB-12`). */
   hasAvatar: boolean;
   support: number;
-  reputation: number;
   price: number;
   me: boolean;
 }
@@ -305,6 +408,46 @@ export interface Delegation {
   closureOpen: boolean;
 }
 
+/**
+ * Запас признания глазами клиента (`BR-RECOG-2`).
+ *
+ * <p>Все три числа считает сервер: клиент не выводит остаток из дат и жестов
+ * (`BR-WEB-5`). Норма — сколько возвращается за сутки, потолок — выше него
+ * запас не копится.
+ */
+export interface RecognitionSupply {
+  balance: number;
+  dailyNorm: number;
+  cap: number;
+}
+
+/** Вид работы, за которую передают признание (`BR-RECOG-3`). */
+export type RecognitionSubjectKind = 'TASK' | 'SUBTASK';
+
+/**
+ * Запись витрины репутации: кто, за какую работу и сколько (`BR-RECOG-4`).
+ *
+ * <p>`reason` — основание начисления подписью сервера: у исторических записей
+ * это закрытие задачи, у новых — признание. Клиент показывает подпись и не
+ * выводит её сам (`BR-WEB-5`).
+ */
+export interface ReputationEntry {
+  id: string;
+  fromId: string | null;
+  fromName: string | null;
+  fromHasAvatar: boolean;
+  subject: {
+    kind: RecognitionSubjectKind;
+    id: string;
+    title: string;
+    /** Задача подзадачи; `null`, если работа — сама задача (`BR-WEB-8`). */
+    taskId: string | null;
+  } | null;
+  points: number;
+  reason: string;
+  createdAt: string;
+}
+
 export interface MyLegitimacy {
   reputation: number;
   delegations: Delegation[];
@@ -356,6 +499,10 @@ export interface MyLeaderTask {
 export interface MyOverview {
   profile: Profile;
   reputation: number;
+  /** Записи, из которых сложилась репутация (`BR-RECOG-4`). */
+  reputationEntries: ReputationEntry[];
+  /** Мой запас признания и норма (`BR-RECOG-2`). */
+  recognition: RecognitionSupply;
   delegations: Delegation[];
   openVotes: MyOpenVote[];
   leaderTasks: MyLeaderTask[];
@@ -419,6 +566,8 @@ export interface MemberProfile {
    */
   registeredAt: string;
   reputation: number;
+  /** Записи, из которых сложилась репутация (`BR-RECOG-4`). */
+  reputationEntries: ReputationEntry[];
   votes: MemberVote[];
   delegations: Delegation[];
 }
@@ -519,7 +668,6 @@ export interface ClosureState {
   myVote: MyClosureVote | null;
   deadline: string | null;
   status: string | null;
-  reputationAwarded: number;
 }
 
 export interface JoinRequest {

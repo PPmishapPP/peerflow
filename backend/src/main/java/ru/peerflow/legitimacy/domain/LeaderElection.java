@@ -1,6 +1,6 @@
 package ru.peerflow.legitimacy.domain;
 
-import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -16,14 +16,16 @@ import java.util.UUID;
  * компаратором, а не в SQL и не в сервисе:
  * <ol>
  *   <li>больше легитимности — выше ({@code BR-LEADER-3});</li>
- *   <li>при равенстве — больше репутации ({@code BR-REP-4});</li>
- *   <li>при равенстве — раньше вступил в сообщество
- *       ({@code BR-LEADER-4}).</li>
+ *   <li>при равенстве — случайный, но устойчивый ключ ({@code BR-LEADER-4}).</li>
  * </ol>
  *
- * <p>Последний тай-брейкер обязателен, иначе два кандидата с одинаковой
- * поддержкой «прыгали» бы между запросами, и лидер менялся бы от простого
- * обновления экрана.
+ * <p>Случайность вписана в тот же ряд: ключ — детерминированная функция пары
+ * «предмет + человек», а не вызов генератора. Поэтому результат непредсказуем
+ * для участников, но одинаков при каждом перечитывании: иначе лидер менялся бы
+ * от простого обновления экрана.
+ *
+ * <p>Репутация и дата вступления тай-брейкерами больше не являются: выслуга и
+ * накопления — не заслуга при выборе ({@code BR-REP-3}).
  */
 public final class LeaderElection {
 
@@ -33,27 +35,26 @@ public final class LeaderElection {
     /**
      * Кандидат с его показателями на момент выборов.
      *
+     * @param subjectId   предложение или задача — соль случайного ключа
      * @param candidateId аккаунт
      * @param displayName имя для человека
      * @param support     сколько легитимности передано
-     * @param reputation  накопленная репутация ({@code BR-REP-4})
-     * @param joinedAt    когда вступил в сообщество
      */
     public record CandidateScore(
+            UUID subjectId,
             UUID candidateId,
             String displayName,
-            long support,
-            long reputation,
-            Instant joinedAt
+            long support
     ) {
         public CandidateScore {
+            Objects.requireNonNull(subjectId, "предмет обязателен");
             Objects.requireNonNull(candidateId, "кандидат обязателен");
         }
     }
 
     /**
      * Сравнение кандидатов по правилам сообщества
-     * ({@code BR-LEADER-3}, {@code BR-LEADER-4}, {@code BR-REP-4}).
+     * ({@code BR-LEADER-3}, {@code BR-LEADER-4}).
      *
      * <p>Каждый слой записан отдельно и явно «по убыванию»: вложенный
      * {@code reversed()} над цепочкой легко прочитать наоборот и молча
@@ -61,15 +62,24 @@ public final class LeaderElection {
      */
     private static final Comparator<CandidateScore> BY_MANDATE = Comparator
             .comparingLong(CandidateScore::support).reversed()
-            .thenComparing(Comparator.comparingLong(CandidateScore::reputation).reversed())
-            // Раньше вступил — выше. Отсутствие даты считается «самым поздним»:
-            // не вступивший не может обогнать вступившего.
-            .thenComparing(score -> score.joinedAt() == null
-                    ? Instant.MAX
-                    : score.joinedAt())
-            // Последний слой — идентификатор: порядок должен быть полным,
-            // иначе результат зависел бы от порядка строк в базе.
-            .thenComparing(score -> score.candidateId().toString());
+            .thenComparing(LeaderElection::randomKey);
+
+    /**
+     * Устойчивый случайный ключ пары «предмет + человек»
+     * ({@code BR-LEADER-4}).
+     *
+     * <p>Имя UUID считается из тех же двух значений, поэтому повторный вызов
+     * даёт то же самое. Соль — идентификатор предмета: один и тот же человек в
+     * разных задачах получает разные ключи, и «везучий» кандидат не выигрывает
+     * везде.
+     *
+     * @param score кандидат с показателями
+     * @return ключ, по которому равенство поддержки решается случайно
+     */
+    private static UUID randomKey(CandidateScore score) {
+        String seed = score.subjectId() + "|" + score.candidateId();
+        return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8));
+    }
 
     /**
      * Упорядочивает кандидатов от сильнейшего к слабейшему.
@@ -105,13 +115,13 @@ public final class LeaderElection {
      * <p>Обгон — строгое неравенство: при равной поддержке лидер не меняется
      * ({@code BR-LEADER-9}). Иначе два равных кандидата «перекидывали» бы
      * мандат друг другу от каждого обновления экрана, и правило «лидер —
-     * наибольшая поддержка» превратилось бы в «лидер — первый по алфавиту».
+     * наибольшая поддержка» превратилось бы в «лидер — первый по ключу».
      *
      * <p>Победитель выбирается тем же компаратором, что и на выборах: при
      * обгоне сравнивать надо не только с лидером, но и между обогнавшими.
      *
-     * @param scores   кандидаты с показателями
-     * @param leaderId действующий лидер
+     * @param scores        кандидаты с показателями
+     * @param leaderId      действующий лидер
      * @param leaderSupport сколько поддержки у действующего лидера сейчас
      * @return обогнавший кандидат; пусто, если обгона нет
      */
