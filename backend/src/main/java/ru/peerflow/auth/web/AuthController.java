@@ -1,6 +1,5 @@
 package ru.peerflow.auth.web;
 
-import java.io.IOException;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
@@ -61,7 +60,7 @@ public class AuthController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AuthResponse> register(@Valid @RequestPart("request") RegisterRequest request,
                                                  @RequestPart(value = "avatar", required = false)
-                                                 MultipartFile avatar) throws IOException {
+                                                 MultipartFile avatar) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(authService.register(request, avatar));
     }

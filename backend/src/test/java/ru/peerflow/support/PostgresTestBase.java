@@ -2,7 +2,7 @@ package ru.peerflow.support;
 
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
@@ -42,8 +42,8 @@ public abstract class PostgresTestBase {
             System.getProperty("peerflow.testcontainers.postgres.image", "postgres:16-alpine");
 
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse(POSTGRES_IMAGE));
+    static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse(POSTGRES_IMAGE));
 
     static {
         POSTGRES.start();

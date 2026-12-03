@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import ru.peerflow.config.StorageProperties;
+import ru.peerflow.shared.storage.StorageFailureException;
 
 /**
  * Сохранение файлов отчётов на диск сервера ({@code BR-LIFE-7}).
@@ -61,9 +62,9 @@ public class ReportStorage {
      * @return путь вида {@code reports/<uuid>.pdf}
      * @throws IllegalArgumentException если файл пуст, слишком большой или
      *                                  имеет недопустимый тип
-     * @throws IOException              если не удалось записать файл
+     * @throws StorageFailureException  если не удалось записать файл
      */
-    public String store(MultipartFile file) throws IOException {
+    public String store(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("файл отчёта пуст");
         }
@@ -80,8 +81,6 @@ public class ReportStorage {
 
         String fileName = UUID.randomUUID() + "." + extension;
         Path directory = properties.rootPath().resolve(REPORTS_DIR);
-        Files.createDirectories(directory);
-
         Path target = directory.resolve(fileName).normalize();
         // Страховка от выхода за пределы каталога вложений: имя мы генерируем
         // сами, но путь всё равно проверяем.
@@ -89,8 +88,15 @@ public class ReportStorage {
             throw new IllegalArgumentException("недопустимый путь файла");
         }
 
-        try (InputStream source = file.getInputStream()) {
-            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+        try {
+            Files.createDirectories(directory);
+            try (InputStream source = file.getInputStream()) {
+                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            // Наружу отдаём свой тип: обычный IOException не должен попадать в
+            // общий обработчик, иначе под него ложатся не связанные с диском сбои.
+            throw new StorageFailureException("не удалось сохранить файл отчёта", e);
         }
         return REPORTS_DIR + "/" + fileName;
     }

@@ -100,7 +100,7 @@ peerflow/
 
 ## Технологии и ограничения
 
-- Бэкенд: Java 21, Spring Boot 3.x, Gradle, PostgreSQL, Flyway, JPA/Hibernate,
+- Бэкенд: Java 21, Spring Boot 4.x, Gradle, PostgreSQL, Flyway, JPA/Hibernate,
   JUnit 5 + Testcontainers.
 - Клиент: веб-версия в `web/` (React + TypeScript + Vite) — единственный
   поддерживаемый клиент (`BR-CLIENT-1`). `android/` заморожен: код остаётся,

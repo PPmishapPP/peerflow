@@ -1,6 +1,5 @@
 package ru.peerflow.community.service;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -28,6 +27,7 @@ import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.community.web.dto.JoinRequestResponse;
 import ru.peerflow.community.web.dto.SubmitJoinRequestRequest;
 import ru.peerflow.config.PeerflowThresholds;
+import ru.peerflow.shared.storage.StorageFailureException;
 
 /**
  * Приём новых участников ({@code BR-JOIN-4}, {@code BR-JOIN-5}).
@@ -71,12 +71,12 @@ public class JoinRequestService {
      * @throws JoinRequestAlreadySubmittedException если заявка уже в работе
      * @throws IllegalStateException                если аккаунт уже в сообществе
      * @throws IllegalArgumentException             если фото не принято
-     * @throws IOException                          если фото не удалось сохранить
+     * @throws StorageFailureException               если фото не удалось сохранить
      */
     @Transactional
     public JoinRequestResponse submit(UUID userId,
                                       SubmitJoinRequestRequest request,
-                                      MultipartFile avatar) throws IOException {
+                                      MultipartFile avatar) {
         User applicant = loadUser(userId);
         Community community = loadCommunity();
 

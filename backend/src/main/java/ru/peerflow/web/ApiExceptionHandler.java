@@ -1,6 +1,5 @@
 package ru.peerflow.web;
 
-import java.io.IOException;
 import java.time.Instant;
 
 import org.springframework.http.HttpStatus;
@@ -27,6 +26,7 @@ import ru.peerflow.recognition.service.RecognitionTargetException;
 import ru.peerflow.report.service.AttachmentNotFoundException;
 import ru.peerflow.report.service.CommentNotFoundException;
 import ru.peerflow.report.service.ReportNotFoundException;
+import ru.peerflow.shared.storage.StorageFailureException;
 import ru.peerflow.subtask.service.SubtaskNotFoundException;
 import ru.peerflow.standing.service.StandingCostExceededException;
 import ru.peerflow.task.service.TaskNotFoundException;
@@ -85,14 +85,12 @@ public class ApiExceptionHandler {
     /**
      * Тело запроса не читается: битый JSON, не тот тип поля и т.п.
      *
-     * <p>Обработчик обязателен именно для этого типа, хотя ниже уже есть
-     * обработчик {@link IOException}: Spring, не найдя точного совпадения,
-     * подбирает обработчик по <em>причине</em> исключения
+     * <p>Отдельный обработчик нужен, потому что Spring, не найдя точного
+     * совпадения, подбирает обработчик и по <em>причине</em> исключения
      * ({@code ExceptionHandlerMethodResolver#resolveExceptionMapping}). Причина
-     * {@code HttpMessageNotReadableException} — Jackson {@code JsonParseException},
-     * а он наследник {@code IOException}. Без явного обработчика битый JSON
-     * попадал бы в {@link #onStorageFailure(IOException)} и отдавал {@code 500}
-     * «Не удалось сохранить файл» вместо честного {@code 400}.
+     * {@code HttpMessageNotReadableException} — исключение разбора JSON, и оно
+     * тоже {@code IOException}. Без явного обработчика часть таких ошибок
+     * уходила бы в общий разбор как сбой чтения тела.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail onUnreadableBody(HttpMessageNotReadableException e) {
@@ -103,9 +101,18 @@ public class ApiExceptionHandler {
     /**
      * Не удалось записать вложение на диск. Это наша проблема, не человека —
      * поэтому {@code 500}, а не {@code 400}.
+     *
+     * <p>Раньше здесь стоял обработчик {@code IOException} целиком. Он ловил
+     * не только отказ диска, но и любое другое {@code IOException}, включая
+     * штатный разрыв соединения с SSE-подписчиком
+     * ({@code AsyncRequestNotUsableException}). Ответ {@code application/problem+json}
+     * в уже открытый поток {@code text/event-stream} не влезает, и вместо
+     * тихого отключения в лог попадал стек. Теперь сбой хранилища приходит
+     * своим типом, а посторонние {@code IOException} идут обычным путём
+     * контейнера.
      */
-    @ExceptionHandler(IOException.class)
-    public ProblemDetail onStorageFailure(IOException e) {
+    @ExceptionHandler(StorageFailureException.class)
+    public ProblemDetail onStorageFailure(StorageFailureException e) {
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Не удалось сохранить файл",
                 "попробуйте позже");
     }

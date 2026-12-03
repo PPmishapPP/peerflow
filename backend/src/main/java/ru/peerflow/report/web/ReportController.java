@@ -38,6 +38,7 @@ import ru.peerflow.report.web.dto.ReportEntry;
 import ru.peerflow.report.web.dto.ReportResponse;
 import ru.peerflow.report.web.dto.SpendRequest;
 import ru.peerflow.report.web.dto.SubtaskReportResponse;
+import ru.peerflow.shared.storage.StorageFailureException;
 
 /**
  * Отчёты лидера, комментарии, файлы и траты бюджета ({@code BR-LIFE-7},
@@ -85,7 +86,7 @@ public class ReportController {
      * @param file           файл отчёта; может не прилагаться, если есть текст
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return {@code 201 Created} с состоянием отчётов задачи
-     * @throws IOException если файл не удалось сохранить
+     * @throws StorageFailureException если файл не удалось сохранить
      */
     @PostMapping(
             path = "/tasks/{taskId}/reports",
@@ -98,7 +99,7 @@ public class ReportController {
             // конвертер давал бы «нет подходящего конвертера» вместо отчёта.
             @RequestParam(value = "text", required = false) String text,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            Authentication authentication) throws IOException {
+            Authentication authentication) {
         UUID memberId = UUID.fromString(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(reportService.post(memberId, taskId, text, file));
@@ -117,7 +118,7 @@ public class ReportController {
      * @param file           файл отчёта; может не прилагаться, если есть текст
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return {@code 201 Created} с отчётами подзадачи
-     * @throws IOException если файл не удалось сохранить
+     * @throws StorageFailureException если файл не удалось сохранить
      */
     @PostMapping(
             path = "/tasks/{taskId}/subtasks/{subtaskId}/reports",
@@ -128,7 +129,7 @@ public class ReportController {
             @PathVariable UUID subtaskId,
             @RequestParam(value = "text", required = false) String text,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            Authentication authentication) throws IOException {
+            Authentication authentication) {
         UUID memberId = UUID.fromString(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(reportService.postToSubtask(
@@ -247,11 +248,10 @@ public class ReportController {
      * @param attachmentId   вложение
      * @param authentication текущая аутентификация из JWT-фильтра
      * @return файл с именем, которое дал человек
-     * @throws IOException если файл не читается
      */
     @GetMapping(path = "/attachments/{attachmentId}")
     public ResponseEntity<Resource> download(@PathVariable UUID attachmentId,
-                                             Authentication authentication) throws IOException {
+                                             Authentication authentication) {
         UUID memberId = UUID.fromString(authentication.getName());
         ReportService.AttachmentFile found = reportService.file(memberId, attachmentId);
         Resource resource = new FileSystemResource(found.path());
@@ -260,10 +260,18 @@ public class ReportController {
             // ещё есть, а скачать нечего. Для клиента это «не найдено».
             throw new AttachmentNotFoundException(attachmentId);
         }
+        long size;
+        try {
+            size = Files.size(found.path());
+        } catch (IOException e) {
+            // Файл исчез между проверкой и чтением размера — для клиента это
+            // то же самое, что его нет.
+            throw new AttachmentNotFoundException(attachmentId);
+        }
         // BR-PRIV-1: файл отчёта — не публичный ресурс, кэшировать его нельзя.
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(found.attachment().getContentType()))
-                .contentLength(Files.size(found.path()))
+                .contentLength(size)
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(found.attachment().getFileName(), StandardCharsets.UTF_8)

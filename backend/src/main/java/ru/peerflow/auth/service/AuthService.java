@@ -1,6 +1,5 @@
 package ru.peerflow.auth.service;
 
-import java.io.IOException;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
@@ -63,10 +62,10 @@ public class AuthService {
      * @return токен и данные аккаунта
      * @throws LoginAlreadyTakenException если логин уже занят
      * @throws IllegalArgumentException   если аватар не принят
-     * @throws IOException                если аватар не удалось сохранить
+     * @throws StorageFailureException    если аватар не удалось сохранить
      */
     @Transactional
-    public AuthResponse register(RegisterRequest request, MultipartFile avatar) throws IOException {
+    public AuthResponse register(RegisterRequest request, MultipartFile avatar) {
         if (userRepository.existsByLogin(request.login())) {
             throw new LoginAlreadyTakenException(request.login());
         }
@@ -180,10 +179,10 @@ public class AuthService {
      * @return обновлённый профиль
      * @throws AccountNotFoundException если аккаунт не найден
      * @throws IllegalArgumentException если файл не принят
-     * @throws IOException              если файл не удалось сохранить
+     * @throws StorageFailureException   если файл не удалось сохранить
      */
     @Transactional
-    public ProfileResponse replaceAvatar(UUID userId, MultipartFile avatar) throws IOException {
+    public ProfileResponse replaceAvatar(UUID userId, MultipartFile avatar) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AccountNotFoundException(userId));
 

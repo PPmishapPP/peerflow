@@ -1,6 +1,5 @@
 package ru.peerflow.report.service;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -24,6 +23,7 @@ import ru.peerflow.community.domain.User;
 import ru.peerflow.community.repo.UserRepository;
 import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.config.PeerflowThresholds;
+import ru.peerflow.shared.storage.StorageFailureException;
 import ru.peerflow.legitimacy.domain.LeaderMandate;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.service.NotLeaderException;
@@ -126,11 +126,11 @@ public class ReportService {
      * @throws IllegalStateException       если задача закрыта
      * @throws IllegalArgumentException    если нет ни текста, ни файла либо
      *                                     файл не принят
-     * @throws IOException                 если файл не удалось сохранить
+     * @throws StorageFailureException      если файл не удалось сохранить
      */
     @Transactional
     public ReportResponse post(UUID memberId, UUID taskId, String text,
-                               MultipartFile file) throws IOException {
+                               MultipartFile file) {
         User member = loadActiveMember(memberId);
         Task task = loadTask(member, taskId);
         requireLeader(task, member);
@@ -165,11 +165,11 @@ public class ReportService {
      * @throws NotLeaderException          если отчёт публикует не ведущий
      * @throws IllegalStateException       если задача закрыта
      * @throws IllegalArgumentException    если нет ни текста, ни файла
-     * @throws IOException                 если файл не удалось сохранить
+     * @throws StorageFailureException      если файл не удалось сохранить
      */
     @Transactional
     public SubtaskReportResponse postToSubtask(UUID memberId, UUID taskId, UUID subtaskId,
-                                               String text, MultipartFile file) throws IOException {
+                                               String text, MultipartFile file) {
         User member = loadActiveMember(memberId);
         Task task = loadTask(member, taskId);
         task.requireWorkOpen("отчёт по подзадаче доступен только задаче в работе");
@@ -658,8 +658,7 @@ public class ReportService {
      * <p>Файл сохраняется до записи в базу: если диск недоступен, в базе не
      * останется вложения, которое нечем открыть.
      */
-    private Report save(Report report, String text, MultipartFile file, User author)
-            throws IOException {
+    private Report save(Report report, String text, MultipartFile file, User author) {
         boolean hasFile = file != null && !file.isEmpty();
         String path = hasFile ? storage.store(file) : null;
 

@@ -57,7 +57,7 @@
 - **Веб-клиент** (`web/`) — единственный поддерживаемый клиент (`BR-CLIENT-1`).
   React + TypeScript + Vite. Собирается в статику, которую раздаёт сервер: тот
   же origin, что у API, поэтому CORS нет.
-- **Сервер** (`backend/`) — Java 21 + Spring Boot 3.5. Хранит состояние,
+- **Сервер** (`backend/`) — Java 21 + Spring Boot 4.2. Хранит состояние,
   считает правила. Реализованы домены `auth` (вход, токены), `community`
   (члены, заявки на вступление, голоса), `proposal` (предложения, потолок
   бюджета, вид работы и ставка, сортировки, голосование «делаем / не делаем»),
@@ -479,9 +479,10 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`backend/build.gradle.kts`](../backend/build.gradle.kts) | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper); Lombok, MapStruct, springdoc | Инфраструктура |
+| [`backend/build.gradle.kts`](../backend/build.gradle.kts) | Java 21, Spring Boot 4.2.0, Gradle 8.14.8 (wrapper); Lombok, MapStruct, springdoc 3.2 | Инфраструктура |
 | [`backend/…/shared/domain/BaseEntity.java`](../backend/src/main/java/ru/peerflow/shared/domain/BaseEntity.java) | `@MappedSuperclass`: `id` и единственные в проекте `equals`/`hashCode` — по идентификатору и с поправкой на прокси Hibernate | — |
 | [`backend/…/shared/mapper/BaseMapperConfig.java`](../backend/src/main/java/ru/peerflow/shared/mapper/BaseMapperConfig.java) | Общие настройки MapStruct: `spring`, `unmappedTargetPolicy = ERROR` | — |
+| [`backend/…/shared/storage/StorageFailureException.java`](../backend/src/main/java/ru/peerflow/shared/storage/StorageFailureException.java) | Отказ записи вложения на диск: непроверяемое исключение, отдельный тип, чтобы не смешиваться с сетевыми `IOException` (разрыв SSE) и с ошибками разбора тела | `BR-JOIN-7`, `BR-LIFE-7` |
 | [`backend/…/config/OpenApiConfig.java`](../backend/src/main/java/ru/peerflow/config/OpenApiConfig.java) | Описание API из контроллеров; `/v3/api-docs` — источник типов для `web/` | — |
 | [`backend/…/PeerflowApplication.java`](../backend/src/main/java/ru/peerflow/PeerflowApplication.java) | Точка входа, `@ConfigurationPropertiesScan` | — |
 | [`backend/…/config/PeerflowThresholds.java`](../backend/src/main/java/ru/peerflow/config/PeerflowThresholds.java) | Типизированные пороги MVP с проверкой границ, включая окно ожидания оценки `relevanceWindow`, норму признания `recognitionDailyNorm` и потолок `recognitionCap` | `BR-LIMIT-3`, `BR-LIMIT-5`, `BR-LIMIT-6`, `BR-LIMIT-7`, `BR-RECOG-2` |
@@ -489,7 +490,7 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`backend/…/config/SecurityConfig.java`](../backend/src/main/java/ru/peerflow/config/SecurityConfig.java) | Безопасность: health, `/api/auth/register|login` и оболочка клиента (`GET /**`) открыты; `/api/**` требует JWT; сессий нет | `BR-PRIV-1`, `BR-WEB-1` |
 | [`backend/…/config/WebClientConfig.java`](../backend/src/main/java/ru/peerflow/config/WebClientConfig.java) | Раздача собранного клиента из `static/` и SPA-фолбэк на `index.html` для путей роутера; `/api/**` и файлы с расширением не подменяются | `BR-WEB-1` |
 | [`backend/…/config/JwtProperties.java`](../backend/src/main/java/ru/peerflow/config/JwtProperties.java), [`JwtConfig.java`](../backend/src/main/java/ru/peerflow/config/JwtConfig.java) | Настройки и бин разбора JWT (HS256) | `BR-JOIN-1` |
-| [`backend/…/web/ApiExceptionHandler.java`](../backend/src/main/java/ru/peerflow/web/ApiExceptionHandler.java) | Перевод доменных исключений в `ProblemDetail` с русским текстом | — |
+| [`backend/…/web/ApiExceptionHandler.java`](../backend/src/main/java/ru/peerflow/web/ApiExceptionHandler.java) | Перевод доменных исключений в `ProblemDetail` с русским текстом; отказ хранилища — только по `StorageFailureException` | — |
 | [`backend/src/main/resources/application.yml`](../backend/src/main/resources/application.yml) | Рабочие умолчания БД для локальной разработки, JPA `validate`, Flyway, Actuator, секрет JWT, `relevance-window: PT5H`, норма и потолок признания | `BR-LIMIT-7`, `BR-RECOG-2` |
 | [`backend/src/main/resources/application-local.yml.example`](../backend/src/main/resources/application-local.yml.example) | Шаблон локального переопределения настроек БД | — |
 | [`backend/…/support/PostgresTestBase.java`](../backend/src/test/java/ru/peerflow/support/PostgresTestBase.java) | База интеграционных тестов: настоящий PostgreSQL в контейнере, настройки подставляет `@ServiceConnection` | — |
@@ -1057,6 +1058,16 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 (`BR-TASK-1`, `BR-REPORT-1`). In-memory достаточно, пока сервер один; при
 переходе к нескольким узлам меняется только `EventPublisher`.
 
+**Отключение клиента — штатное событие, а не ошибка.** Когда браузер уходит
+(закрыл вкладку, потерял сеть), очередная отправка в `SseEmitter` бросает
+`IOException`; `EventPublisher` ловит его, убирает подписку и ничего не
+дописывает после сбоя (Spring не рекомендует `complete`/`completeWithError`
+после неудачной отправки). Контейнер сообщает о разрыве через
+`AsyncRequestNotUsableException`. Важно, чтобы этот `IOException` не попадал в
+`ApiExceptionHandler`: ответ `problem+json` в открытый `text/event-stream` не
+влезает. Поэтому отказ хранилища имеет собственный тип, а не «любой
+`IOException`» — см. `shared/storage/StorageFailureException`.
+
 ### Где живёт правило голосования
 
 Правило закрытия — одна функция от времени и голосов
@@ -1250,11 +1261,18 @@ Flyway накатывает неприменённое до старта кон�
 - **Обработчики ошибок в `ApiExceptionHandler` точечные.** Spring подбирает
   `@ExceptionHandler` и по типу исключения, и по его *причине*
   (`ExceptionHandlerMethodResolver`). Поэтому общий обработчик
-  `@ExceptionHandler(IOException.class)` (ошибки записи файла) перехватывал бы
-  `HttpMessageNotReadableException` — у неё причина `JsonParseException`, тоже
-  наследник `IOException` — и битый JSON отдавал бы `500`. От этого защищает
-  отдельный обработчик `HttpMessageNotReadableException` → `400`, объявленный
-  явно.
+  `@ExceptionHandler(IOException.class)` не годится сразу по двум причинам:
+  под него ложатся `HttpMessageNotReadableException` — у неё причина
+  `JsonParseException`, тоже наследник `IOException` — и штатный разрыв
+  SSE-соединения (`AsyncRequestNotUsableException`, тоже `IOException`).
+  Первое отдавало бы `500` вместо `400` на битый JSON, второе — пыталось
+  записать `application/problem+json` в уже открытый поток `text/event-stream`,
+  отчего при каждом отключении клиента в лог попадал стек
+  `HttpMessageNotWritableException`. Защита: битый JSON ловит отдельный
+  обработчик `HttpMessageNotReadableException` → `400`, а отказ хранилища
+  приходит своим типом `StorageFailureException` (см. `shared/storage/`) → `500`.
+  Прочие `IOException` уходят контейнеру и, если это отключение клиента,
+  логируются штатно, без стека.
 - **Бойлерплейт генерируется, правило пишется руками.** Геттеры/сеттеры и
   конструкторы — Lombok; перенос полей в плоский ответ — MapStruct; описание
   API — springdoc. Если поле ответа требует вычисления, маппер не
@@ -1340,8 +1358,8 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 |---|---|
 | Клиент Android | Android (compileSdk 37, minSdk 26), Kotlin 2.3, Jetpack Compose (Material 3), Hilt, Navigation Compose, Retrofit 3 + OkHttp 5 + kotlinx-serialization |
 | Веб-клиент | React 18 + TypeScript, Vite 6, TanStack Query, React Router, `react-hook-form` + `zod` (`@hookform/resolvers`) для форм; `openapi-typescript` для типов из `/v3/api-docs`; сборка — статика, раздаётся сервером |
-| Сервер | Java 21, Spring Boot 3.5.16, Gradle 9.8.2 (wrapper), Spring Security 6 (stateless JWT HS256), Lombok (геттеры, конструкторы), MapStruct 1.6 (плоские ответы), springdoc-openapi 2.8 (`/v3/api-docs`, Swagger UI) |
-| Данные | PostgreSQL (локальная установка), Flyway, JPA/Hibernate |
+| Сервер | Java 21, Spring Boot 4.2.0 (Spring Framework 7.1, Tomcat 11), Gradle 8.14.8 (wrapper), Spring Security 7.2 (stateless JWT HS256), Lombok (геттеры, конструкторы), MapStruct 1.6 (плоские ответы), Jackson 3 (`tools.jackson`), springdoc-openapi 3.2 (`/v3/api-docs`, Swagger UI) |
+| Данные | PostgreSQL (локальная установка), Flyway, JPA/Hibernate 7.4 |
 | Тесты | Бэкенд: JUnit 5, Testcontainers с PostgreSQL 16 (`PostgresTestBase`). Android: JUnit 4, kotlinx-coroutines-test, фейки репозиториев. Веб: Vitest, Testing Library, jsdom на фейковом `fetch` |
 | Realtime | SSE (односторонний поток «сервер → клиент»): Spring `SseEmitter`; Android — OkHttp с построчным разбором, веб — `fetch` + `ReadableStream` |
 

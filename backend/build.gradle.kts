@@ -1,6 +1,6 @@
 plugins {
     java
-    id("org.springframework.boot") version "3.5.16"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -19,7 +19,8 @@ java {
 val mapstructVersion = "1.6.3"
 
 // springdoc тоже вне BOM Spring Boot: версия привязана к мажорной версии Boot.
-val springdocVersion = "2.8.9"
+// 3.x — линия для Boot 4 (2.x работает только с Boot 3).
+val springdocVersion = "3.2.1"
 
 repositories {
     mavenCentral()
@@ -39,7 +40,7 @@ dependencies {
     // Lombok, и молча отдаёт пустые поля.
     annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
 
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-security")
     // JWT (Bearer): выпуск токена при входе и его проверка на каждом запросе.
@@ -53,17 +54,23 @@ dependencies {
     // а не в рантайме. Описание строится по коду, поэтому не может устареть
     // отдельно от него.
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:$springdocVersion")
-    implementation("org.flywaydb:flyway-core")
+    // Boot 4 вынес авто-конфигурацию Flyway в отдельный модуль: без стартера
+    // миграции просто не запускаются, и схема остаётся пустой.
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation("org.springframework.security:spring-security-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    // Boot 4 разделил модули: `TestRestTemplate` живёт в resttestclient, а
+    // `RestTemplateBuilder`, который ему нужен, — в restclient.
+    testImplementation("org.springframework.boot:spring-boot-restclient")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     // Тесты идут на настоящем PostgreSQL в контейнере: H2 не повторяет
     // поведение PostgreSQL (типы, ограничения, расширения, Flyway).
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.testcontainers:junit-jupiter")
-    testImplementation("org.testcontainers:postgresql")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

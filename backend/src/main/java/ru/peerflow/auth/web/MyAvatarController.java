@@ -54,8 +54,7 @@ public class MyAvatarController {
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ProfileResponse replaceAvatar(Authentication authentication,
-                                         @RequestPart("avatar") MultipartFile avatar)
-            throws IOException {
+                                         @RequestPart("avatar") MultipartFile avatar) {
         return authService.replaceAvatar(currentUserId(authentication), avatar);
     }
 
@@ -74,17 +73,25 @@ public class MyAvatarController {
      */
     @GetMapping("/avatars/{userId}")
     public ResponseEntity<Resource> avatar(Authentication authentication,
-                                           @PathVariable UUID userId) throws IOException {
+                                           @PathVariable UUID userId) {
         AvatarStorage.StoredAvatar avatar = authService.avatar(currentUserId(authentication), userId);
         Path path = avatar.path();
         Resource resource = new FileSystemResource(path);
         if (!resource.exists()) {
             throw new AvatarNotFoundException(userId);
         }
+        long size;
+        try {
+            size = Files.size(path);
+        } catch (IOException e) {
+            // Файл исчез между проверкой и чтением размера — для клиента это
+            // то же самое, что его нет.
+            throw new AvatarNotFoundException(userId);
+        }
         return ResponseEntity.status(HttpStatus.OK)
                 .contentType(MediaTypeFactory.getMediaType(avatar.fileName())
                         .orElse(MediaType.APPLICATION_OCTET_STREAM))
-                .contentLength(Files.size(path))
+                .contentLength(size)
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline().build().toString())

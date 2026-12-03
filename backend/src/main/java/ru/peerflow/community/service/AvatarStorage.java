@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import ru.peerflow.config.StorageProperties;
+import ru.peerflow.shared.storage.StorageFailureException;
 
 /**
  * Сохранение аватаров на диск сервера.
@@ -70,9 +71,9 @@ public class AvatarStorage {
      * @return относительный путь вида {@code avatars/<uuid>.png}
      * @throws IllegalArgumentException если файл пуст, слишком большой или
      *                                  не является поддерживаемым изображением
-     * @throws IOException              если не удалось записать файл
+     * @throws StorageFailureException  если не удалось записать файл
      */
-    public String store(MultipartFile avatar) throws IOException {
+    public String store(MultipartFile avatar) {
         return store(avatar, () -> UUID.randomUUID().toString());
     }
 
@@ -88,9 +89,9 @@ public class AvatarStorage {
      * @return относительный путь вида {@code avatars/<userId>-<epochMillis>.png}
      * @throws IllegalArgumentException если файл пуст, слишком большой или
      *                                  не является поддерживаемым изображением
-     * @throws IOException              если не удалось записать файл
+     * @throws StorageFailureException  если не удалось записать файл
      */
-    public String store(MultipartFile avatar, UUID userId) throws IOException {
+    public String store(MultipartFile avatar, UUID userId) {
         return store(avatar, () -> userId + "-" + nextRevision());
     }
 
@@ -143,7 +144,7 @@ public class AvatarStorage {
         }
     }
 
-    private String store(MultipartFile avatar, Supplier<String> baseName) throws IOException {
+    private String store(MultipartFile avatar, Supplier<String> baseName) {
         if (avatar == null || avatar.isEmpty()) {
             throw new IllegalArgumentException("файл аватара пуст");
         }
@@ -160,8 +161,6 @@ public class AvatarStorage {
 
         String fileName = baseName.get() + "." + extension;
         Path directory = properties.rootPath().resolve(AVATARS_DIR);
-        Files.createDirectories(directory);
-
         Path target = directory.resolve(fileName).normalize();
         // Страховка от выхода за пределы каталога вложений: имя файла мы
         // генерируем сами, но путь всё равно проверяем.
@@ -169,8 +168,15 @@ public class AvatarStorage {
             throw new IllegalArgumentException("недопустимый путь файла");
         }
 
-        try (InputStream source = avatar.getInputStream()) {
-            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+        try {
+            Files.createDirectories(directory);
+            try (InputStream source = avatar.getInputStream()) {
+                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            // Наружу отдаём свой тип: обычный IOException не должен попадать в
+            // общий обработчик, иначе под него ложатся не связанные с диском сбои.
+            throw new StorageFailureException("не удалось сохранить аватар", e);
         }
         return AVATARS_DIR + "/" + fileName;
     }

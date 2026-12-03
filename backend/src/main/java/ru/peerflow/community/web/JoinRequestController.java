@@ -67,7 +67,7 @@ public class JoinRequestController {
     public ResponseEntity<JoinRequestResponse> submit(
             @Valid @RequestPart("request") SubmitJoinRequestRequest request,
             @RequestPart(value = "avatar", required = false) MultipartFile avatar,
-            Authentication authentication) throws IOException {
+            Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(joinRequestService.submit(userId, request, avatar));
@@ -132,17 +132,25 @@ public class JoinRequestController {
      */
     @GetMapping("/{requestId}/avatar")
     public ResponseEntity<Resource> avatar(@PathVariable UUID requestId,
-                                           Authentication authentication) throws IOException {
+                                           Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
         AvatarStorage.StoredAvatar avatar = joinRequestService.avatar(userId, requestId);
         Resource resource = new FileSystemResource(avatar.path());
         if (!resource.exists()) {
             throw new AvatarNotFoundException(requestId);
         }
+        long size;
+        try {
+            size = Files.size(avatar.path());
+        } catch (IOException e) {
+            // Файл исчез между проверкой и чтением размера — для клиента это
+            // то же самое, что его нет.
+            throw new AvatarNotFoundException(requestId);
+        }
         return ResponseEntity.status(HttpStatus.OK)
                 .contentType(MediaTypeFactory.getMediaType(avatar.fileName())
                         .orElse(MediaType.APPLICATION_OCTET_STREAM))
-                .contentLength(Files.size(avatar.path()))
+                .contentLength(size)
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline().build().toString())

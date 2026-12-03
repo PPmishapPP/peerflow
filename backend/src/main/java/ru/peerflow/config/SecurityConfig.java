@@ -3,7 +3,7 @@ package ru.peerflow.config;
 import java.io.IOException;
 import java.time.Instant;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -44,13 +44,13 @@ public class SecurityConfig {
      * Цепочка фильтров: открытые точки входа, JWT для остального.
      *
      * @param http                конфигуратор безопасности
-     * @param objectMapper        сериализация тела ошибок
+     * @param jsonMapper          сериализация тела ошибок
      * @return настроенная цепочка
      * @throws Exception если конфигурация не собралась
      */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   ObjectMapper objectMapper) throws Exception {
+                                                   JsonMapper jsonMapper) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .httpBasic(basic -> basic.disable())
@@ -79,13 +79,13 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(Customizer.withDefaults())
                         .authenticationEntryPoint((request, response, exception) -> writeProblem(
-                                request, response, objectMapper,
+                                request, response, jsonMapper,
                                 HttpStatus.UNAUTHORIZED, "Требуется вход",
                                 "токен отсутствует, истёк или недействителен")))
                 // BR-PRIV-1: обращаемся к защищённому контенту без прав.
                 .exceptionHandling(exceptions -> exceptions
                         .accessDeniedHandler((request, response, exception) -> writeProblem(
-                                request, response, objectMapper,
+                                request, response, jsonMapper,
                                 HttpStatus.FORBIDDEN, "Доступ запрещён",
                                 "недостаточно прав для этого действия")))
                 .build();
@@ -99,7 +99,7 @@ public class SecurityConfig {
      */
     private static void writeProblem(HttpServletRequest request,
                                      HttpServletResponse response,
-                                     ObjectMapper objectMapper,
+                                     JsonMapper jsonMapper,
                                      HttpStatus status,
                                      String title,
                                      String detail) throws IOException {
@@ -111,6 +111,6 @@ public class SecurityConfig {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(response.getOutputStream(), problem);
+        jsonMapper.writeValue(response.getOutputStream(), problem);
     }
 }
