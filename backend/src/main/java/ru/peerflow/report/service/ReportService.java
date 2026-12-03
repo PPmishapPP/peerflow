@@ -32,6 +32,7 @@ import ru.peerflow.realtime.EventType;
 import ru.peerflow.relevance.domain.RelevanceMark;
 import ru.peerflow.report.domain.Attachment;
 import ru.peerflow.report.domain.BudgetExpense;
+import ru.peerflow.report.domain.BudgetMonth;
 import ru.peerflow.report.domain.Report;
 import ru.peerflow.report.domain.ReportAuthorRole;
 import ru.peerflow.report.domain.ReportComment;
@@ -226,7 +227,13 @@ public class ReportService {
     }
 
     /**
-     * Записывает трату бюджета ({@code BR-BUDGET-4}).
+     * Записывает трату бюджета ({@code BR-BUDGET-4}, {@code BR-BUDGET-13}).
+     *
+     * <p>У разовой работы лимит — остаток цены лидера в рамках мандата; у
+     * постоянной — остаток текущего календарного месяца по {@code BR-BUDGET-14}.
+     * Месячный остаток считается по тратам всей работы за месяц, чей бы мандат
+     * их ни записал: бюджет выделен работе, а не держателю, и после смены
+     * держателя сумма не удваивается.
      *
      * @param memberId аккаунт из токена
      * @param taskId   задача
@@ -238,7 +245,7 @@ public class ReportService {
      * @throws NotLeaderException          если тратит не лидер
      * @throws IllegalStateException       если задача закрыта
      * @throws IllegalArgumentException    если сумма не положительна или
-     *                                     больше остатка
+     *                                     больше остатка, либо бюджета нет
      */
     @Transactional
     public ReportResponse spend(UUID memberId, UUID taskId, long amount, String note) {
@@ -246,21 +253,19 @@ public class ReportService {
         Task task = loadTask(member, taskId);
         LeaderMandate mandate = requireLeader(task, member);
 
-        // BR-BUDGET-11: у постоянной работы бюджета нет — её стоимость это
-        // ставка, утверждённая вместе с решением (BR-WORK-2). Трата из ставки
-        // означала бы, что держатель распоряжается чужим признанием.
-        if (task.isStanding()) {
+        Long budget = budgetOf(task);
+        if (budget == null) {
+            // BR-BUDGET-4, BR-BUDGET-12: работы без денег не тратят. Причина
+            // видна человеку, а не молчаливое «ничего не произошло».
             throw new IllegalStateException(
-                    "постоянная работа не тратит бюджет: её стоимость — ставка "
-                            + "признания, а не потолок");
+                    "у работы нет денежного бюджета: тратить нечего");
         }
 
-        long budget = budgetOf(task);
-        long spent = expenseRepository.totalSpent(mandate);
+        long spent = spentOf(task, mandate);
         long remaining = budget - spent;
         if (amount > remaining) {
-            // BR-BUDGET-4: бюджет задачи — не бесконечный счёт. Трата сверх
-            // остатка сделала бы «остаток» отрицательным и бессмысленным.
+            // BR-BUDGET-4, BR-BUDGET-13: остаток — не бесконечный счёт. Трата
+            // сверх него сделала бы «остаток» отрицательным и бессмысленным.
             throw new IllegalArgumentException(
                     "трата больше остатка бюджета: осталось " + remaining);
         }
@@ -390,8 +395,10 @@ public class ReportService {
             expenses.add(reportMapper.toResponse(expense));
         }
 
-        long spent = spentOf(task);
-        long budget = budgetOf(task);
+        long spent = spentOf(task, mandateRepository.findActive(task).orElse(null));
+        Long budget = budgetOf(task);
+        boolean working = task.getStage() == TaskStage.IN_WORK;
+        boolean leader = isLeader(task, viewer);
         return new ReportResponse(
                 task.getId(),
                 entries,
@@ -399,13 +406,14 @@ public class ReportService {
                 budget,
                 spent,
                 // BR-BUDGET-4: остаток не бывает отрицательным, даже если
-                // исторические данные противоречат этому правилу.
-                Math.max(0, budget - spent),
-                // BR-BUDGET-11: у постоянной работы трат нет вовсе, поэтому
-                // кнопка «потратить» не показывается даже её держателю.
-                task.getStage() == TaskStage.IN_WORK
-                        && !task.isStanding()
-                        && isLeader(task, viewer));
+                // исторические данные противоречат этому правилу. Нет бюджета —
+                // нет и остатка: ноль показывал бы «денег ровно на ноль».
+                budget == null ? null : Math.max(0, budget - spent),
+                // BR-LIFE-7: отчёт публикует действующий лидер в работе.
+                working && leader,
+                // BR-BUDGET-4: тратить может тот же лидер, но только если у
+                // работы есть бюджет. У бесплатной работы кнопки траты нет.
+                working && leader && budget != null);
     }
 
     private SubtaskReportResponse subtaskReportOf(Subtask subtask, User viewer) {
@@ -537,33 +545,47 @@ public class ReportService {
     }
 
     /**
-     * Бюджет задачи: цена действующего лидера, а пока его нет — потолок
-     * ({@code BR-LIFE-6}, {@code BR-BUDGET-2}, {@code BR-BUDGET-10}).
+     * Бюджет работы для отчёта и трат ({@code BR-BUDGET-2}, {@code BR-BUDGET-3},
+     * {@code BR-BUDGET-10}, {@code BR-BUDGET-13}).
      *
-     * <p>Пока лидера нет, показываем потолок как ожидаемый бюджет: сообщество
-     * уже утвердило, на какую сумму рассчитывает, и ноль выглядел бы так, будто
-     * задача ничего не стоит. Тратить при этом некому — {@code requireLeader}
-     * не пропустит трату, — но человек видит, ради какой суммы ищется
-     * исполнитель.
+     * <p>У разовой работы это цена действующего лидера, а пока его нет —
+     * утверждённый потолок как ожидаемый бюджет: сообщество уже решило, на
+     * какую сумму рассчитывает, и ноль выглядел бы так, будто работа ничего не
+     * стоит. У постоянной работы — месячный бюджет, утверждённый автором.
+     *
+     * <p>{@code null} значит «денег нет» и уходит клиенту как отсутствие, а не
+     * как ноль ({@code BR-BUDGET-12}).
      *
      * @param task задача
-     * @return бюджет задачи или утверждённый потолок
+     * @return бюджет или {@code null}, если денег нет
      */
-    private long budgetOf(Task task) {
+    private Long budgetOf(Task task) {
+        if (task.isStanding()) {
+            return task.monthlyBudget();
+        }
         Long budget = task.getTaskBudget();
-        return budget == null ? task.getCeiling() : budget;
+        return budget == null ? task.ceiling() : budget;
     }
 
     /**
-     * Потрачено в рамках действующего мандата ({@code BR-BUDGET-7}).
+     * Потрачено в текущем счёте ({@code BR-BUDGET-7}, {@code BR-BUDGET-14}).
      *
-     * @param task задача
-     * @return потрачено; {@code 0}, если лидера нет или он ещё не тратил
+     * <p>У разовой работы — по действующему мандату: после смены лидера у
+     * задачи новая цена и новая попытка. У постоянной — по всей работе за
+     * календарный месяц, чей бы мандат ни записал трату: месячный бюджет
+     * выделен работе, а не держателю.
+     *
+     * @param task    задача
+     * @param mandate действующий мандат или {@code null}
+     * @return потрачено; {@code 0}, если трат не было
      */
-    private long spentOf(Task task) {
-        return mandateRepository.findActive(task)
-                .map(expenseRepository::totalSpent)
-                .orElse(0L);
+    private long spentOf(Task task, LeaderMandate mandate) {
+        if (task.isStanding()) {
+            Instant now = clock.instant();
+            return expenseRepository.totalSpentInMonth(
+                    task, BudgetMonth.startOf(now), BudgetMonth.nextStartOf(now));
+        }
+        return mandate == null ? 0L : expenseRepository.totalSpent(mandate);
     }
 
     /**

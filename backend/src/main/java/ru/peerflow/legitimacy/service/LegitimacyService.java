@@ -166,7 +166,8 @@ public class LegitimacyService {
      *
      * @param memberId   аккаунт из токена
      * @param proposalId предложение
-     * @param price      цена; больше нуля
+     * @param price      цена: {@code null} — согласен с потолком, {@code 0} —
+     *                   бесплатно, больше нуля — своя цена ({@code BR-BUDGET-12})
      * @return доска предложения после выдвижения
      */
     @Transactional
@@ -503,18 +504,14 @@ public class LegitimacyService {
     }
 
     private void grantMandate(Task task, Candidate elected, Instant now) {
-        // BR-BUDGET-11: у постоянной работы бюджета нет вовсе — её стоимость
-        // ставка в сутки, и цену кандидат не называет. Бюджет задачи остаётся
-        // пустым: «лидера нет» и «потолка нет» там уже различимы иначе.
+        // BR-BUDGET-11: у постоянной работы денежная сумма — месячный бюджет,
+        // утверждённый автором, а не цена кандидата. Цену кандидат не называет,
+        // и бюджет задачи остаётся пустым: остаток месяца считается иначе.
         if (!task.isStanding()) {
-            // BR-BUDGET-3: потолок утверждён решением «делаем», а лидер
-            // работает за свою цену внутри него. Проверяем здесь, потому что
-            // менять цену можно было до выборов, а потолок — нет.
-            elected.requirePriceWithin(task.getCeiling());
-            // BR-BUDGET-3, BR-BUDGET-7: бюджет задачи — цена действующего
-            // лидера; другого источника у него нет, поэтому меняется он вместе
-            // с мандатом.
-            task.assignTaskBudget(elected.requirePrice());
+            // BR-BUDGET-3, BR-BUDGET-7, BR-BUDGET-12: бюджет задачи — цена
+            // действующего лидера (пусто = потолок, ноль = бесплатно). Меняется
+            // он вместе с мандатом, потому что другого источника у него нет.
+            task.assignTaskBudget(elected.getPrice());
         }
         mandateRepository.save(LeaderMandate.grant(
                 task, elected.getMember(), supportOf(elected), now));
@@ -626,7 +623,7 @@ public class LegitimacyService {
                 mandate.getLeader().hasAvatar(),
                 support,
                 mandate.getInitialSupport(),
-                budget == null ? 0 : budget,
+                budget,
                 mandate.getStartedAt(),
                 mandate.isActive(),
                 mandate.getEndReason());

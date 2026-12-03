@@ -78,6 +78,30 @@ describe('страница задачи', () => {
     expect(screen.getByText(/остаток 7\s500/)).toBeInTheDocument();
   });
 
+  it('работа без денег не показывает денежный блок и нулей (BR-WEB-15)', async () => {
+    renderTask({
+      task: { ceiling: null, taskBudget: null },
+      report: { budget: null, remaining: null, spent: 0 },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Отчёты' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Бюджет' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/потолок/, { selector: '.badge' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/бюджет задачи/, { selector: '.badge' })).not.toBeInTheDocument();
+  });
+
+  it('постоянная работа с месячным бюджетом показывает остаток месяца (BR-BUDGET-13)', async () => {
+    renderTask({
+      task: makeStandingTask({
+        standing: makeStandingState({ monthlyBudget: 50_000, monthRemaining: 30_000 }),
+      }),
+      report: { budget: 50_000, remaining: 30_000 },
+    });
+
+    expect(await screen.findByText(/50\s000.*в месяц/)).toBeInTheDocument();
+    expect(screen.getByText(/остаток месяца 30\s000/)).toBeInTheDocument();
+  });
+
   it('порядок отчётов берётся из ответа, а не пересортировывается по меткам', async () => {
     renderTask({
       report: {
@@ -204,7 +228,7 @@ describe('страница задачи', () => {
     const spend = vi.fn();
     renderTask({
       task: { leader: true },
-      report: { canReport: true, remaining: 1_000 },
+      report: { canReport: true, canSpend: true, remaining: 1_000 },
       api: { spend },
     });
 

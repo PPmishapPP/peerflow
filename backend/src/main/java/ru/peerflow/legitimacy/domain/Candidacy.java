@@ -14,7 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -68,10 +68,12 @@ public class Candidacy extends BaseEntity {
      * за неё. Потолок здесь не хранится — он у предложения, и сравнивает с ним
      * та сторона, у которой он есть.
      *
-     * <p>У постоянной работы цены нет ({@code BR-BUDGET-11}): её стоимость —
-     * ставка в сутки, утверждённая тем же голосованием, что и решение.
+     * <p>Три состояния ({@code BR-BUDGET-12}): {@code null} — «согласен с
+     * утверждённым потолком», {@code 0} — «делаю бесплатно», {@code > 0} — своя
+     * цена. У постоянной работы цены нет вовсе ({@code BR-BUDGET-11}): деньги
+     * торгует автор, а держатель торгуется поддержкой.
      */
-    @Positive
+    @PositiveOrZero
     @Column(name = "price")
     private Long price;
 
@@ -90,8 +92,9 @@ public class Candidacy extends BaseEntity {
      *
      * @param proposal предложение
      * @param member   действующий член сообщества предложения
-     * @param price    цена; у разовой работы больше нуля и не выше потолка, у
-     *                 постоянной — {@code null}
+     * @param price    цена: {@code null} — согласен с потолком, {@code 0} —
+     *                 бесплатно, {@code > 0} — своя цена не выше потолка, если
+     *                 он есть; у постоянной работы — {@code null}
      * @param now      момент выдвижения
      * @return кандидатура
      * @throws IllegalArgumentException если цена не соответствует виду работы
@@ -120,8 +123,9 @@ public class Candidacy extends BaseEntity {
      * <p>Передумать можно, пока идёт обсуждение: цена — предложение
      * сообществу, а не обязательство, данное однажды.
      *
-     * @param newPrice новая цена; у разовой больше нуля и не выше потолка, у
-     *                 постоянной — {@code null}
+     * @param newPrice новая цена: {@code null} — согласен с потолком, {@code 0}
+     *                 — бесплатно, {@code > 0} — своя цена; у постоянной —
+     *                 {@code null}
      * @throws IllegalArgumentException если цена не соответствует виду работы
      *                                  или выше потолка
      * @throws IllegalStateException    если обсуждение уже закончилось
@@ -134,27 +138,32 @@ public class Candidacy extends BaseEntity {
 
     /**
      * Цена соответствует виду работы ({@code BR-BUDGET-8},
-     * {@code BR-BUDGET-11}).
+     * {@code BR-BUDGET-11}, {@code BR-BUDGET-12}).
      *
      * <p>Одно правило на выдвижение и на смену цены — как и у кандидата по
      * задаче: «постоянная работа с ценой» не должна появляться ни на входе, ни
-     * по ходу обсуждения.
+     * по ходу обсуждения. Пусто и ноль — разные состояния: пусто значит «согласен
+     * с потолком», ноль — осознанный отказ от денег.
      */
     private static void requirePriceOfKind(Proposal proposal, Long price) {
         if (proposal.isStanding()) {
             if (price != null) {
                 throw new IllegalArgumentException(
-                        "у постоянной работы не бывает цены кандидата: есть ставка в сутки");
+                        "у постоянной работы не бывает цены кандидата: деньги задаёт автор");
             }
             return;
         }
-        if (price == null || price <= 0) {
-            throw new IllegalArgumentException("кандидат должен назвать цену больше нуля");
+        if (price == null) {
+            return;
         }
-        if (price > proposal.getBudget()) {
+        if (price < 0) {
+            throw new IllegalArgumentException("цена кандидата не бывает отрицательной");
+        }
+        Long ceiling = proposal.getBudget();
+        if (ceiling != null && price > ceiling) {
             throw new IllegalArgumentException(
                     "цена кандидата больше потолка бюджета: " + price
-                            + " > " + proposal.getBudget());
+                            + " > " + ceiling);
         }
     }
 

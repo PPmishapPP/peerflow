@@ -270,6 +270,29 @@ class ProposalRankingTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Сортировка по бюджету: предложения без бюджета идут после (BR-RANK-4)")
+    void sortsNoBudgetProposalsLast() {
+        create(anna, "Дешёвое", 1000);
+        createNoBudget(anna, "Без денег");
+        create(anna, "Дорогое", 50000);
+
+        assertThat(proposalService.list(anna.getId(), ProposalSort.BUDGET))
+                .extracting(ProposalResponse::title)
+                .containsExactly("Дорогое", "Дешёвое", "Без денег");
+    }
+
+    @Test
+    @DisplayName("Сортировка по бюджету: при равном бюджете выше более новое (BR-RANK-4)")
+    void tiedBudgetFallsBackToNewest() {
+        createWithDistinctTime(anna, "Старое", 5000);
+        createWithDistinctTime(anna, "Новое", 5000);
+
+        assertThat(proposalService.list(anna.getId(), ProposalSort.BUDGET))
+                .extracting(ProposalResponse::title)
+                .containsExactly("Новое", "Старое");
+    }
+
+    @Test
     @DisplayName("Сортировка по новизне: свежее сверху (BR-RANK-4)")
     void sortsByNewest() {
         createWithDistinctTime(anna, "Первое");
@@ -344,6 +367,13 @@ class ProposalRankingTest extends PostgresTestBase {
                 new CreateProposalRequest(title, "Описание предложения", budget));
     }
 
+    /** Разовая работа без денег: потолка нет ({@code BR-BUDGET-2}). */
+    private ProposalResponse createNoBudget(User author, String title) {
+        return proposalService.create(
+                author.getId(),
+                new CreateProposalRequest(title, "Описание предложения", (Long) null));
+    }
+
     /**
      * Четвёртый участник — для случаев, где Анна, Борис и Вера уже заняты
      * другой ролью в сценарии.
@@ -362,6 +392,12 @@ class ProposalRankingTest extends PostgresTestBase {
     private ProposalResponse createWithDistinctTime(User author, String title) {
         sleepBriefly();
         return create(author, title, 1000);
+    }
+
+    /** То же, но с явным бюджетом — для проверки тай-брейка. */
+    private ProposalResponse createWithDistinctTime(User author, String title, long budget) {
+        sleepBriefly();
+        return create(author, title, budget);
     }
 
     private void sleepBriefly() {

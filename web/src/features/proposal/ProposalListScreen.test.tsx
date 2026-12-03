@@ -80,17 +80,50 @@ describe('раздел «Предложения»', () => {
             id: 's1',
             title: 'Мыть подъезд',
             kind: 'STANDING',
-            budget: 0,
+            budget: null,
             rate: 100,
           }),
         ]),
       },
     });
 
-    // Потолок у постоянной работы нулевой, и «0 ₽ потолок» читался бы как
+    // Потолка у постоянной работы нет вовсе, и «0 ₽ потолок» читался бы как
     // бесплатная работа. Стоимость постоянной работы — ставка в сутки.
     expect(await screen.findByText('100 ₽ в сутки')).toBeInTheDocument();
     expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+  });
+
+  it('постоянная работа с месячным бюджетом показывает его (BR-BUDGET-13)', async () => {
+    renderScreen(<ProposalListScreen />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue([
+          makeProposal({
+            id: 's1',
+            title: 'Бухгалтерия',
+            kind: 'STANDING',
+            budget: null,
+            monthlyBudget: 50_000,
+            rate: 100,
+          }),
+        ]),
+      },
+    });
+
+    expect(await screen.findByText(/50\s000.*в месяц/)).toBeInTheDocument();
+  });
+
+  it('предложение без денег не показывает «0 ₽ потолок» (BR-BUDGET-12)', async () => {
+    renderScreen(<ProposalListScreen />, {
+      api: {
+        proposals: vi.fn().mockResolvedValue([
+          makeProposal({ id: 'p1', title: 'Субботник', budget: null }),
+        ]),
+      },
+    });
+
+    expect(await screen.findByText('Субботник')).toBeInTheDocument();
+    expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\s₽/)).not.toBeInTheDocument();
   });
 
   it('своё предложение помечено, метки недоступны', async () => {

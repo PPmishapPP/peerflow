@@ -299,6 +299,34 @@ class ReportControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Работа без денег: в ответе null вместо нулей (BR-BUDGET-12, BR-WEB-15)")
+    void workWithoutMoneyReturnsNulls() throws Exception {
+        UUID noBudgetProposal = proposalService.create(members.get(0).getId(),
+                new CreateProposalRequest("Субботник", "Описание", (Long) null)).id();
+        User leader = members.get(2);
+        legitimacyService.nominate(leader.getId(), noBudgetProposal, null);
+        legitimacyService.delegate(members.get(0).getId(), noBudgetProposal, leader.getId());
+        legitimacyService.delegate(members.get(1).getId(), noBudgetProposal, leader.getId());
+        proposalService.vote(members.get(0).getId(), noBudgetProposal, true);
+        proposalService.vote(members.get(1).getId(), noBudgetProposal, true);
+        UUID noBudgetTask = taskRepository.findByProposalId(noBudgetProposal)
+                .orElseThrow().getId();
+
+        JsonNode report = json(mockMvc.perform(get("/api/tasks/{id}/report", noBudgetTask)
+                        .header("Authorization", bearer(leader)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse());
+
+        assertThat(report.path("budget").isNull())
+                .as("бюджета нет — приходит null, а не 0")
+                .isTrue();
+        assertThat(report.path("remaining").isNull()).isTrue();
+        assertThat(report.path("canReport").asBoolean()).isTrue();
+        assertThat(report.path("canSpend").asBoolean()).isFalse();
+    }
+
+    @Test
     @DisplayName("Трата: у потратившего виден признак фото (BR-WEB-12)")
     void expenseCarriesMemberAvatarFlag() throws Exception {
         User leader = electLeader();

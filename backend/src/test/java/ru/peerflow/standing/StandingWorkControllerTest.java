@@ -343,12 +343,58 @@ class StandingWorkControllerTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Карточка постоянной работы показывает месячный бюджет и остаток (BR-BUDGET-13)")
+    void cardShowsMonthlyBudgetAndRemainder() throws Exception {
+        UUID moneyTask = acceptStanding(50_000L);
+
+        JsonNode card = perform(get("/api/tasks/{id}", moneyTask), members.get(0));
+
+        JsonNode standing = card.path("standing");
+        assertThat(standing.path("monthlyBudget").asLong())
+                .as("денежный бюджет пришёл вместе с карточкой")
+                .isEqualTo(50_000L);
+        assertThat(standing.path("monthRemaining").asLong())
+                .as("трат ещё не было — доступна вся сумма месяца")
+                .isEqualTo(50_000L);
+        assertThat(card.path("ceiling").isNull())
+                .as("потолка у постоянной работы нет")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("Постоянная работа без денег не показывает бюджет и остаток (BR-BUDGET-12)")
+    void cardOfWorkWithoutMoneyHasNoBudgetFields() throws Exception {
+        JsonNode card = perform(get("/api/tasks/{id}", taskId), members.get(0));
+
+        JsonNode standing = card.path("standing");
+        assertThat(standing.path("monthlyBudget").isNull()).isTrue();
+        assertThat(standing.path("monthRemaining").isNull()).isTrue();
+        assertThat(standing.path("rate").asLong()).as("ставка остаётся").isEqualTo(RATE);
+    }
+
+    @Test
     @DisplayName("Без токена действия недоступны (BR-PRIV-1)")
     void actionsRequireToken() throws Exception {
         mockMvc.perform(post("/api/tasks/{id}/subscription", taskId))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/tasks/{id}", taskId))
                 .andExpect(status().isUnauthorized());
+    }
+
+    /**
+     * Проводит постоянную работу с денежным бюджетом: автор — четвёртый член,
+     * держатель — он же, два голоса «за» дают досрочное решение.
+     */
+    private UUID acceptStanding(long monthlyBudget) {
+        UUID moneyProposal = proposalService.create(members.get(3).getId(),
+                new CreateProposalRequest("Кладовщик", "Выдача инвентаря",
+                        monthlyBudget, RATE, "Выдавать инвентарь", null)).id();
+        legitimacyService.nominate(members.get(3).getId(), moneyProposal, null);
+        legitimacyService.delegate(members.get(0).getId(), moneyProposal, members.get(3).getId());
+        legitimacyService.delegate(members.get(1).getId(), moneyProposal, members.get(3).getId());
+        proposalService.vote(members.get(0).getId(), moneyProposal, true);
+        proposalService.vote(members.get(1).getId(), moneyProposal, true);
+        return taskRepository.findByProposalId(moneyProposal).orElseThrow().getId();
     }
 
     private JsonNode perform(

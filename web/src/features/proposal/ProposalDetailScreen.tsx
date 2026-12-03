@@ -102,11 +102,19 @@ export function ProposalDetailScreen() {
 
             <div className="row">
               {item.kind === 'STANDING' ? (
-                <span className="badge">
-                  {formatMoney(item.rate ?? 0)} в сутки
-                </span>
+                <>
+                  <span className="badge">
+                    {formatMoney(item.rate ?? 0)} в сутки
+                  </span>
+                  {item.monthlyBudget != null && (
+                    <span className="badge">{formatMoney(item.monthlyBudget)} в месяц</span>
+                  )}
+                </>
               ) : (
-                <span className="badge">{formatMoney(item.budget)} потолок</span>
+                // Работа без денег не показывает «0 ₽» (`BR-BUDGET-12`).
+                item.budget != null && (
+                  <span className="badge">{formatMoney(item.budget)} потолок</span>
+                )
               )}
               <span className="spacer" />
               {!closed ? (

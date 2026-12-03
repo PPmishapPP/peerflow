@@ -60,8 +60,8 @@ import ru.peerflow.task.repo.TaskRepository;
  * ({@code BR-OVER-2}, {@code BR-OVER-4}, {@code BR-LIFE-1}–{@code BR-LIFE-6},
  * {@code BR-VOTE-4}, {@code BR-VOTE-7}, {@code BR-VOTE-9}–{@code BR-VOTE-13}).
  *
- * <p>Что здесь, а что в домене: сами правила (бюджет обязателен, голос один,
- * когда закрывается голосование) живут в {@link Proposal} и
+ * <p>Что здесь, а что в домене: сами правила (вид работы и его стоимость, голос
+ * один, когда закрывается голосование) живут в {@link Proposal} и
  * {@link VotingOutcome}. Сервис только загружает данные, подставляет число
  * членов сообщества и применяет вердикт. Поэтому правило закрытия одинаково
  * при чтении списка, при открытии карточки и при голосовании.
@@ -111,8 +111,9 @@ public class ProposalService {
      * {@code BR-WORK-1}).
      *
      * <p>Вид работы и стоимость проверяет {@link WorkTerms}: у разовой работы
-     * обязателен потолок, у постоянной — ставка и обязанности, а потолка нет
-     * ({@code BR-BUDGET-11}). Здесь только сборка из запроса, чтобы правило
+     * потолок необязателен, у постоянной — ставка и обязанности, а денежный
+     * бюджет на месяц необязателен ({@code BR-BUDGET-11},
+     * {@code BR-BUDGET-13}). Здесь только сборка из запроса, чтобы правило
      * жило в одном месте с доменом.
      *
      * @param authorId аккаунт из токена
@@ -129,8 +130,8 @@ public class ProposalService {
                 author.getCommunity(),
                 request.title().trim(),
                 request.description().trim(),
-                WorkTerms.of(request.kind(), request.budget(), request.rate(),
-                        request.duties(), request.termEnd()),
+                WorkTerms.of(request.kind(), request.budget(), request.monthlyBudget(),
+                        request.rate(), request.duties(), request.termEnd()),
                 clock.instant());
 
         Proposal saved = proposalRepository.save(proposal);
@@ -458,7 +459,8 @@ public class ProposalService {
                         Relevance.ORDER);
             }
             case BUDGET -> Comparator
-                    .comparingLong(Proposal::getBudget).reversed()
+                    .comparing(Proposal::getBudget,
+                            Comparator.nullsLast(Comparator.reverseOrder()))
                     .thenComparing(byNewest);
             case NEW -> byNewest;
         };
@@ -615,6 +617,7 @@ public class ProposalService {
                 proposal.getAuthor().getDisplayName(),
                 proposal.getAuthor().hasAvatar(),
                 proposal.getBudget(),
+                proposal.getMonthlyBudget(),
                 proposal.getKind(),
                 proposal.getRate(),
                 proposal.getDuties(),

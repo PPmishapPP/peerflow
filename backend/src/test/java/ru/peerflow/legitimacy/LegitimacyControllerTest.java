@@ -188,13 +188,35 @@ class LegitimacyControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Выдвижение без цены — 400 (BR-BUDGET-8)")
-    void nominateRequiresPrice() throws Exception {
-        mockMvc.perform(post("/api/proposals/{id}/legitimacy/candidates", proposalId)
-                        .header("Authorization", bearer(boris))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest());
+    @DisplayName("Выдвижение без цены принимается, цена пуста (BR-BUDGET-12)")
+    void nominateWithoutPriceIsAccepted() throws Exception {
+        JsonNode board = json(mockMvc.perform(
+                        post("/api/proposals/{id}/legitimacy/candidates", proposalId)
+                                .header("Authorization", bearer(boris))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse());
+
+        assertThat(board.path("candidates").get(0).path("price").isNull())
+                .as("пустая цена значит «согласен с потолком» (BR-BUDGET-12)")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("Выдвижение с ценой ноль сохраняет ноль (BR-BUDGET-12)")
+    void nominateWithZeroPriceKeepsZero() throws Exception {
+        JsonNode board = json(mockMvc.perform(
+                        post("/api/proposals/{id}/legitimacy/candidates", proposalId)
+                                .header("Authorization", bearer(boris))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"price\": 0}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse());
+
+        assertThat(board.path("candidates").get(0).path("price").asLong())
+                .as("ноль — осознанный отказ от денег, а не пустая цена")
+                .isZero();
     }
 
     @Test

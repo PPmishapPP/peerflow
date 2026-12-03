@@ -14,8 +14,9 @@ import java.util.UUID;
  * @param hasAvatar   есть ли у кандидата фото ({@code BR-WEB-12})
  * @param support     сколько легитимности передано ему сейчас
  * @param price       за сколько он выполнит задачу ({@code BR-BUDGET-8},
- *                    {@code BR-BUDGET-9}); {@code null} у постоянной работы
- *                    ({@code BR-BUDGET-11})
+ *                    {@code BR-BUDGET-9}); пусто — согласен с потолком,
+ *                    {@code 0} — бесплатно; {@code null} у постоянной работы
+ *                    ({@code BR-BUDGET-11}, {@code BR-BUDGET-12})
  * @param me          кандидат ли это текущий пользователь
  */
 public record CandidateResponse(

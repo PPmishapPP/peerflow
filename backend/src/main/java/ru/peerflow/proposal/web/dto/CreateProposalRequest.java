@@ -11,24 +11,29 @@ import ru.peerflow.proposal.domain.WorkKind;
 /**
  * Новое предложение ({@code BR-LIFE-1}, {@code BR-WORK-1}, {@code BR-WORK-2}).
  *
- * <p>Вид работы выбирает автор. У разовой работы обязателен потолок бюджета
- * ({@code BR-BUDGET-2}), у постоянной — ставка в сутки и обязанности, а
- * потолок не требуется ({@code BR-BUDGET-11}). Поэтому {@code budget} и
- * {@code rate} оба nullable: «не указано» — ошибка клиента, а не молчаливый
- * ноль, и какое из двух полей обязательно, решает вид работы.
+ * <p>Вид работы выбирает автор. У разовой работы потолок бюджета необязателен:
+ * без него работа просто бесплатна ({@code BR-BUDGET-2}, {@code BR-LIFE-1}). У
+ * постоянной работы обязательны ставка в сутки и обязанности, а потолок не
+ * требуется вовсе ({@code BR-BUDGET-11}); денежный бюджет на месяц она MAY
+ * иметь ({@code BR-BUDGET-13}). Поэтому {@code budget}, {@code monthlyBudget} и
+ * {@code rate} оба nullable: «не указано» — не молчаливый ноль, и какое из
+ * полей обязательно, решает вид работы.
  *
  * <p>Проверки размера и положительности живут здесь, а согласованность
  * вида и стоимости — в {@link ru.peerflow.proposal.domain.WorkTerms}: одна и та
  * же связка уже записана в схеме ({@code ck_proposal_work}), и дублировать её
  * двумя разными формулировками в DTO и домене значило бы дать им разойтись.
  *
- * @param kind        вид работы; {@code null} — разовая (прежнее поведение)
- * @param title       тема
- * @param description описание: что и зачем делаем
- * @param budget      потолок бюджета в рублях — только у разовой работы
- * @param rate        ставка признания в сутки — только у постоянной работы
- * @param duties      обязанности — только у постоянной работы
- * @param termEnd     срок постоянной работы; {@code null} — бессрочная
+ * @param kind          вид работы; {@code null} — разовая (прежнее поведение)
+ * @param title         тема
+ * @param description   описание: что и зачем делаем
+ * @param budget        потолок бюджета в рублях — только у разовой работы;
+ *                      {@code null} — работы без денег
+ * @param monthlyBudget денежный бюджет на месяц — только у постоянной работы;
+ *                      {@code null} — денег нет
+ * @param rate          ставка признания в сутки — только у постоянной работы
+ * @param duties        обязанности — только у постоянной работы
+ * @param termEnd       срок постоянной работы; {@code null} — бессрочная
  */
 public record CreateProposalRequest(
 
@@ -44,6 +49,9 @@ public record CreateProposalRequest(
 
         @Positive(message = "бюджет должен быть больше нуля")
         Long budget,
+
+        @Positive(message = "месячный бюджет должен быть больше нуля")
+        Long monthlyBudget,
 
         @Positive(message = "ставка должна быть больше нуля")
         Long rate,
@@ -64,10 +72,10 @@ public record CreateProposalRequest(
      *
      * @param title       тема
      * @param description описание
-     * @param budget      потолок бюджета в рублях
+     * @param budget      потолок бюджета в рублях; {@code null} — без денег
      */
     public CreateProposalRequest(String title, String description, Long budget) {
-        this(WorkKind.ONE_OFF, title, description, budget, null, null, null);
+        this(WorkKind.ONE_OFF, title, description, budget, null, null, null, null);
     }
 
     /**
@@ -81,6 +89,22 @@ public record CreateProposalRequest(
      */
     public CreateProposalRequest(String title, String description, Long rate,
                                  String duties, Instant termEnd) {
-        this(WorkKind.STANDING, title, description, null, rate, duties, termEnd);
+        this(WorkKind.STANDING, title, description, null, null, rate, duties, termEnd);
+    }
+
+    /**
+     * Постоянная работа с денежным бюджетом на месяц ({@code BR-BUDGET-13}).
+     *
+     * @param title         тема
+     * @param description   описание
+     * @param monthlyBudget денежный бюджет на месяц
+     * @param rate          ставка признания в сутки
+     * @param duties        обязанности
+     * @param termEnd       срок; {@code null} — бессрочная
+     */
+    public CreateProposalRequest(String title, String description, Long monthlyBudget,
+                                 Long rate, String duties, Instant termEnd) {
+        this(WorkKind.STANDING, title, description, null, monthlyBudget, rate, duties,
+                termEnd);
     }
 }

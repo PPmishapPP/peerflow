@@ -172,7 +172,7 @@ public class TaskService {
                 task.getProposal().getDescription(),
                 task.kind(),
                 task.getEndReason(),
-                task.getCeiling(),
+                task.ceiling(),
                 task.getTaskBudget(),
                 task.getStage(),
                 mandate == null ? null : mandate.getLeader().getId(),

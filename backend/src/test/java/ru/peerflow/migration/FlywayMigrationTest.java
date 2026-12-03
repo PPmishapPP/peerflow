@@ -295,8 +295,67 @@ class FlywayMigrationTest extends PostgresTestBase {
                 .contains("rate > 0");
 
         assertThat(checkConstraint("proposal", "ck_proposal_budget_positive"))
-                .as("у постоянной работы бюджет — ноль-заглушка, а не потолок (BR-BUDGET-11)")
-                .contains("budget >= 0");
+                .as("потолок необязателен, но положителен, если указан (BR-BUDGET-2)")
+                .contains("budget IS NULL")
+                .contains("budget > 0");
+
+        assertThat(columnsOf("proposal"))
+                .as("у постоянной работы есть денежный бюджет на месяц (BR-BUDGET-13)")
+                .contains("monthly_budget");
+        assertThat(nullableColumnsOf("proposal"))
+                .as("месячный бюджет необязателен (BR-BUDGET-13)")
+                .contains("monthly_budget");
+        assertThat(checkConstraint("proposal", "ck_proposal_monthly_budget_positive"))
+                .as("месячный бюджет положителен, если указан (BR-BUDGET-13)")
+                .contains("monthly_budget > 0");
+    }
+
+    @Test
+    @DisplayName("Бюджет разовой работы может быть пустым, но не нулевым (BR-BUDGET-2, BR-BUDGET-12)")
+    void oneOffBudgetIsNullableButNotZero() throws Exception {
+        assertThat(nullableColumnsOf("proposal"))
+                .as("работа без денег хранится как NULL, а не как ноль (BR-BUDGET-12)")
+                .contains("budget");
+
+        UUID author = insertRow(
+                "insert into app_user (login, password_hash, display_name)"
+                        + " values ('budget-author-" + UUID.randomUUID() + "', 'hash', 'Автор')"
+                        + " returning id");
+        UUID community = insertRow(
+                "insert into community (name) values ('Бюджет-" + UUID.randomUUID() + "')"
+                        + " returning id");
+
+        String insert = "insert into proposal (id, author_id, community_id, title, description,"
+                + " kind, stage, created_at, voting_opened_at, budget)"
+                + " values (gen_random_uuid(), ?, ?, ?, 'Описание', 'ONE_OFF', 'DISCUSSION',"
+                + " now(), now(), ?)";
+
+        execute(insert, author, community, "Без денег", null);
+
+        assertThatThrownBy(() -> execute(insert, author, community, "Ноль", 0L))
+                .as("ноль — не «без потолка» (BR-BUDGET-2)")
+                .isInstanceOf(java.sql.SQLException.class);
+    }
+
+    private UUID insertRow(String sql) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(sql);
+                ResultSet resultSet = statement.executeQuery()) {
+            resultSet.next();
+            return resultSet.getObject(1, UUID.class);
+        }
+    }
+
+    private void execute(String sql, UUID author, UUID community, String title, Long budget)
+            throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, author);
+            statement.setObject(2, community);
+            statement.setString(3, title);
+            statement.setObject(4, budget);
+            statement.executeUpdate();
+        }
     }
 
     @Test
@@ -371,7 +430,7 @@ class FlywayMigrationTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Цена кандидата у постоянной работы не обязательна (BR-BUDGET-11)")
+    @DisplayName("Цена кандидата у постоянной работы не обязательна (BR-BUDGET-11, BR-BUDGET-12)")
     void candidatePriceIsOptional() throws Exception {
         assertThat(nullableColumnsOf("candidate"))
                 .as("у постоянной работы цены кандидата нет (BR-BUDGET-11)")
@@ -380,9 +439,13 @@ class FlywayMigrationTest extends PostgresTestBase {
                 .as("то же для кандидатуры по предложению (BR-BUDGET-11)")
                 .contains("price");
         assertThat(checkConstraint("candidate", "ck_candidate_price"))
-                .as("названная цена остаётся положительной (BR-BUDGET-8)")
+                .as("цена бывает пустой или нулевой, но не отрицательной (BR-BUDGET-12)")
                 .contains("price IS NULL")
-                .contains("price > 0");
+                .contains("price >= 0");
+        assertThat(checkConstraint("candidacy", "ck_candidacy_price"))
+                .as("то же для кандидатуры по предложению (BR-BUDGET-12)")
+                .contains("price IS NULL")
+                .contains("price >= 0");
     }
 
     private java.util.Set<String> nullableColumnsOf(String table) throws Exception {

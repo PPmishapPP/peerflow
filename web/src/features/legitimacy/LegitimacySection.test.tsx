@@ -86,6 +86,40 @@ describe('легитимность', () => {
     expect(screen.queryByText(/репутация/)).not.toBeInTheDocument();
   });
 
+  it('пустая цена и ноль подписаны по-разному (BR-BUDGET-9, BR-BUDGET-12)', async () => {
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({
+            proposalId: 'p1',
+            taskId: 't1',
+            candidates: [
+              {
+                memberId: 'u2',
+                displayName: 'Борис',
+                hasAvatar: false,
+                support: 3,
+                price: null,
+                me: false,
+              },
+              {
+                memberId: 'u3',
+                displayName: 'Вера',
+                hasAvatar: false,
+                support: 2,
+                price: 0,
+                me: false,
+              },
+            ],
+          }),
+        ),
+      },
+    });
+
+    expect(await screen.findByText('цена не названа')).toBeInTheDocument();
+    expect(screen.getByText('бесплатно')).toBeInTheDocument();
+  });
+
   it('на предложении доверие передаётся по предложению', async () => {
     const delegate = vi.fn().mockResolvedValue(
       makeLegitimacyBoard({
@@ -219,8 +253,15 @@ describe('легитимность', () => {
     expect(await screen.findByRole('button', { name: 'Передать доверие' })).toBeEnabled();
   });
 
-  it('выдвижение без цены не уходит на сервер', async () => {
-    const nominateForTask = vi.fn();
+  /**
+   * `BR-BUDGET-12`: пустая цена — «согласен с потолком», ноль — «бесплатно».
+   * Оба состояния допустимы и различимы, поэтому пустая форма уходит как
+   * `null`, а не отбрасывается и не превращается в ноль.
+   */
+  it('выдвижение без цены — согласен с потолком', async () => {
+    const nominateForTask = vi
+      .fn()
+      .mockResolvedValue(makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }));
     renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
       api: {
         taskLegitimacy: vi.fn().mockResolvedValue(
@@ -232,8 +273,26 @@ describe('легитимность', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Выдвинуться' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Назовите цену');
-    expect(nominateForTask).not.toHaveBeenCalled();
+    await waitFor(() => expect(nominateForTask).toHaveBeenCalledWith('t1', null));
+  });
+
+  it('выдвижение с ценой ноль уходит как ноль, а не как пусто (BR-BUDGET-12)', async () => {
+    const nominateForTask = vi
+      .fn()
+      .mockResolvedValue(makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }));
+    renderScreen(<LegitimacySection subject={{ kind: 'task', task }} />, {
+      api: {
+        taskLegitimacy: vi.fn().mockResolvedValue(
+          makeLegitimacyBoard({ proposalId: 'p1', taskId: 't1' }),
+        ),
+        nominateForTask,
+      },
+    });
+
+    await userEvent.type(await screen.findByLabelText(/Выдвинуться с ценой/), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Выдвинуться' }));
+
+    await waitFor(() => expect(nominateForTask).toHaveBeenCalledWith('t1', 0));
   });
 
   it('цена уходит на сервер вместе с задачей', async () => {

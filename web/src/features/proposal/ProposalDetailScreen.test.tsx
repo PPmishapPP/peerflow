@@ -91,10 +91,33 @@ describe('карточка предложения', () => {
   });
 
   it('у постоянной работы вместо потолка — ставка (BR-WORK-2)', async () => {
-    renderDetail({ kind: 'STANDING', budget: 0, rate: 100, stage: 'ACCEPTED', votingClosed: true });
+    renderDetail({ kind: 'STANDING', budget: null, rate: 100, stage: 'ACCEPTED', votingClosed: true });
 
     expect(await screen.findByText('100 ₽ в сутки')).toBeInTheDocument();
     expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+  });
+
+  it('у постоянной работы виден месячный бюджет (BR-BUDGET-13)', async () => {
+    renderDetail({
+      kind: 'STANDING',
+      budget: null,
+      monthlyBudget: 50_000,
+      rate: 100,
+      stage: 'ACCEPTED',
+      votingClosed: true,
+    });
+
+    expect(await screen.findByText(/50\s000.*в месяц/)).toBeInTheDocument();
+  });
+
+  it('предложение без денег не показывает «0 ₽ потолок» (BR-BUDGET-12)', async () => {
+    renderDetail({ budget: null });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Аренда помещения для лекции' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\s₽/)).not.toBeInTheDocument();
   });
 
   it('отклонённое предложение читается, но задачи не предлагает', async () => {

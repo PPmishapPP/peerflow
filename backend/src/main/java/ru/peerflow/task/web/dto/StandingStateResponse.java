@@ -4,7 +4,7 @@ import java.time.Instant;
 
 /**
  * Стоимость, подписки и подтверждение постоянной работы ({@code BR-WORK-2} –
- * {@code BR-WORK-6}).
+ * {@code BR-WORK-6}, {@code BR-BUDGET-13}).
  *
  * <p>Отдельным блоком, а не полями вперемешку с разовой работой: у разовой
  * задачи этих значений нет вовсе, и плоский набор nullable-полей заставлял бы
@@ -15,6 +15,11 @@ import java.time.Instant;
  * одной карточки в один момент времени: подписки, подтверждение и разбор
  * претензии читаются вместе, и второй запрос показал бы человеку две разные
  * картины одной работы.
+ *
+ * <p>Деньги постоянной работы ({@code monthlyBudget}, {@code monthRemaining}) —
+ * отдельные поля, а не переиспользование {@code rate}: ставка — поток признания
+ * по {@code BR-WORK-4}, деньги — месячный бюджет по {@code BR-BUDGET-13}, и
+ * складывать их значило бы смешать два контура ({@code BR-BUDGET-11}).
  *
  * @param rate              ставка признания в сутки ({@code BR-WORK-2})
  * @param termEnd           срок; {@code null} — работа бессрочная
@@ -42,6 +47,10 @@ import java.time.Instant;
  *                          {@code null} — не голосовал
  * @param canComplain       может ли текущий человек подать претензию: работа
  *                          идёт и открытой претензии нет
+ * @param monthlyBudget     денежный бюджет работы на календарный месяц;
+ *                          {@code null} — денег нет ({@code BR-BUDGET-13})
+ * @param monthRemaining    остаток текущего месяца; {@code null}, если бюджета
+ *                          нет ({@code BR-BUDGET-14})
  */
 public record StandingStateResponse(
         long rate,
@@ -60,6 +69,8 @@ public record StandingStateResponse(
         String complaintStatus,
         Instant complaintDeadline,
         Boolean myComplaintVote,
-        boolean canComplain
+        boolean canComplain,
+        Long monthlyBudget,
+        Long monthRemaining
 ) {
 }

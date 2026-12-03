@@ -14,7 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -70,11 +70,12 @@ public class Candidate extends BaseEntity {
      * <p>Цена — обязательство, а не пожелание: лидер, победив, работает именно
      * за неё, и она становится бюджетом задачи ({@code BR-BUDGET-3}).
      *
-     * <p>У постоянной работы цены нет ({@code BR-BUDGET-11}): её стоимость —
-     * ставка, утверждённая вместе с решением. Пустое значение и ноль здесь
-     * разные вещи: ноль не должен выглядеть как названная цена.
+     * <p>Три состояния ({@code BR-BUDGET-12}): {@code null} — «согласен с
+     * утверждённым потолком», {@code 0} — «делаю бесплатно», {@code > 0} — своя
+     * цена. У постоянной работы цены нет ({@code BR-BUDGET-11}): деньги задаёт
+     * автор, а держатель торгуется поддержкой.
      */
-    @Positive
+    @PositiveOrZero
     @Column(name = "price")
     private Long price;
 
@@ -92,13 +93,14 @@ public class Candidate extends BaseEntity {
      * она в работе: закрытая задача только читается ({@code BR-TASK-5}).
      *
      * <p>Цену называют только по разовой работе. У постоянной её нет
-     * ({@code BR-BUDGET-11}): работа стоит ставку в сутки, и торг о ней не
-     * имеет смысла.
+     * ({@code BR-BUDGET-11}): деньги работы задаёт автор, и торг держателя о
+     * них не имеет смысла.
      *
      * @param task   задача
      * @param member действующий член сообщества задачи
-     * @param price  цена: за сколько человек выполнит задачу; у постоянной —
-     *               {@code null}, у разовой больше нуля и не выше потолка
+     * @param price  цена: {@code null} — согласен с потолком, {@code 0} —
+     *               бесплатно, {@code > 0} — своя цена не выше потолка, если он
+     *               есть; у постоянной — {@code null}
      * @param now    момент выдвижения
      * @return кандидатура
      * @throws IllegalArgumentException если цена не соответствует виду работы
@@ -124,8 +126,9 @@ public class Candidate extends BaseEntity {
      * Меняет цену, за которую кандидат берётся выполнить задачу
      * ({@code BR-BUDGET-8}).
      *
-     * @param newPrice новая цена; у разовой больше нуля и не выше потолка, у
-     *                 постоянной — {@code null}
+     * @param newPrice новая цена: {@code null} — согласен с потолком, {@code 0}
+     *                 — бесплатно, {@code > 0} — своя цена; у постоянной —
+     *                 {@code null}
      * @throws IllegalArgumentException если цена не соответствует виду работы
      *                                  или выше потолка
      * @throws IllegalStateException    если задача уже закрыта
@@ -137,41 +140,8 @@ public class Candidate extends BaseEntity {
     }
 
     /**
-     * Проверяет, что цена укладывается в потолок, утверждённый сообществом
-     * ({@code BR-BUDGET-8}).
-     *
-     * @param ceiling потолок задачи
-     * @throws IllegalArgumentException если цена больше потолка
-     */
-    public void requirePriceWithin(long ceiling) {
-        if (price != null && price > ceiling) {
-            throw new IllegalArgumentException(
-                    "цена кандидата больше потолка бюджета: " + price
-                            + " > " + ceiling);
-        }
-    }
-
-    /**
-     * Цена, которую принял бы кандидат ({@code BR-BUDGET-8}).
-     *
-     * <p>У разовой работы её отсутствие — ошибка состояния: без цены нельзя
-     * назначить бюджет. У постоянной — норма, поэтому метод отвечает на
-     * «сколько стоит этот человек» только для разовой работы.
-     *
-     * @return цена; {@code null}, если работа постоянная
-     * @throws IllegalStateException если разовая работа осталась без цены
-     */
-    public long requirePrice() {
-        if (price == null) {
-            throw new IllegalStateException(
-                    "кандидат по разовой работе обязан назвать цену");
-        }
-        return price;
-    }
-
-    /**
      * Цена соответствует виду работы ({@code BR-BUDGET-8},
-     * {@code BR-BUDGET-11}).
+     * {@code BR-BUDGET-11}, {@code BR-BUDGET-12}).
      *
      * <p>Одно правило на выдвижение и на смену цены: иначе кандидат мог бы
      * выдвинуться без цены, а потом назвать её, и «постоянная работа с ценой»
@@ -181,20 +151,21 @@ public class Candidate extends BaseEntity {
         if (task.isStanding()) {
             if (price != null) {
                 throw new IllegalArgumentException(
-                        "у постоянной работы не бывает цены кандидата: есть ставка в сутки");
+                        "у постоянной работы не бывает цены кандидата: деньги задаёт автор");
             }
             return;
         }
         if (price == null) {
-            throw new IllegalArgumentException("кандидат должен назвать цену больше нуля");
+            return;
         }
-        if (price <= 0) {
-            throw new IllegalArgumentException("кандидат должен назвать цену больше нуля");
+        if (price < 0) {
+            throw new IllegalArgumentException("цена кандидата не бывает отрицательной");
         }
-        if (price > task.getCeiling()) {
+        Long ceiling = task.ceiling();
+        if (ceiling != null && price > ceiling) {
             throw new IllegalArgumentException(
                     "цена кандидата больше потолка бюджета: " + price
-                            + " > " + task.getCeiling());
+                            + " > " + ceiling);
         }
     }
 

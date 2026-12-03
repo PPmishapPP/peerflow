@@ -405,7 +405,7 @@ class LeaderElectionTest extends PostgresTestBase {
         assertThat(task().getTaskBudget())
                 .as("бюджет задачи — цена действующего лидера")
                 .isEqualTo(OTHER_BUDGET);
-        assertThat(task().getCeiling())
+        assertThat(task().ceiling())
                 .as("потолок утвердило сообщество, и он не меняется")
                 .isEqualTo(12000L);
     }
@@ -553,12 +553,35 @@ class LeaderElectionTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Кандидат без цены не выдвигается (BR-BUDGET-8)")
-    void candidateMustNamePrice() {
-        assertThatThrownBy(() -> legitimacyService.nominate(
-                members.get(1).getId(), proposalId, 0L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("цену больше нуля");
+    @DisplayName("Кандидат может назвать ноль — работа бесплатна (BR-BUDGET-12)")
+    void candidateMayNameZeroPrice() {
+        User boris = members.get(1);
+        legitimacyService.nominate(boris.getId(), proposalId, 0L);
+        delegate(members.get(2), boris);
+        delegate(members.get(3), boris);
+        acceptProposal();
+
+        assertThat(candidacyRepository.findForProposalAndMember(proposal(), boris.getId())
+                .orElseThrow().getPrice())
+                .as("ноль сохраняется как ноль, а не превращается в пусто")
+                .isZero();
+        assertThat(task().getTaskBudget())
+                .as("бесплатная работа не получает бюджета")
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Кандидат может выдвинуться без цены при потолке (BR-BUDGET-12)")
+    void candidateWithoutPriceTakesCeiling() {
+        User boris = members.get(1);
+        legitimacyService.nominate(boris.getId(), proposalId, null);
+        delegate(members.get(2), boris);
+        delegate(members.get(3), boris);
+        acceptProposal();
+
+        assertThat(task().getTaskBudget())
+                .as("пустая цена — «согласен с утверждённым потолком»")
+                .isEqualTo(12000L);
     }
 
     @Test

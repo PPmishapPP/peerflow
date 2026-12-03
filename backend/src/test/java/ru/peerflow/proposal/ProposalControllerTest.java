@@ -138,15 +138,21 @@ class ProposalControllerTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Создание: без бюджета — 400 (BR-BUDGET-2)")
-    void rejectsProposalWithoutBudget() throws Exception {
-        mockMvc.perform(post("/api/proposals")
+    @DisplayName("Создание: без бюджета — 201 и пустой бюджет (BR-BUDGET-2, BR-LIFE-1)")
+    void createsProposalWithoutBudget() throws Exception {
+        JsonNode body = json(mockMvc.perform(post("/api/proposals")
                         .header("Authorization", bearer(members.get(0)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Вода", "description": "Нужна вода"}
                                 """))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isCreated())
+                .andReturn().getResponse());
+
+        assertThat(body.path("budget").isNull())
+                .as("работы без денег — это null, а не 0 (BR-BUDGET-12)")
+                .isTrue();
+        assertThat(body.path("monthlyBudget").isNull()).isTrue();
     }
 
     @Test

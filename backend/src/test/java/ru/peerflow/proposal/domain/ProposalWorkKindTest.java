@@ -13,12 +13,14 @@ import ru.peerflow.community.domain.User;
 
 /**
  * Вид работы и её стоимость как доменное правило ({@code BR-WORK-1},
- * {@code BR-WORK-2}, {@code BR-BUDGET-11}).
+ * {@code BR-WORK-2}, {@code BR-BUDGET-2}, {@code BR-BUDGET-11},
+ * {@code BR-BUDGET-13}).
  *
- * <p>Четыре комбинации «вид × стоимость» проверяются именно здесь: правило
- * одно на домен и на запрос клиента ({@link WorkTerms}), и если бы каждая
- * проверка жила у своего входа, «постоянная работа с потолком» появилась бы в
- * одном месте и была бы запрещена в другом.
+ * <p>Комбинации «вид × стоимость» проверяются именно здесь: правило одно на
+ * домен и на запрос клиента ({@link WorkTerms}), и если бы каждая проверка жила
+ * у своего входа, «постоянная работа с потолком» появилась бы в одном месте и
+ * была бы запрещена в другом. Отдельно проверяется главное новой модели —
+ * «денег нет» это {@code null}, а не ноль ({@code BR-BUDGET-12}).
  */
 class ProposalWorkKindTest {
 
@@ -28,75 +30,113 @@ class ProposalWorkKindTest {
     private final User author = member("anna", "Анна");
 
     @Test
-    @DisplayName("Разовая работа требует потолка и не знает ставки (BR-BUDGET-2)")
+    @DisplayName("Разовая работа знает потолок и не знает ставки (BR-BUDGET-2)")
     void oneOffNeedsCeilingOnly() {
-        Proposal proposal = proposal(WorkTerms.oneOff(4500));
+        Proposal proposal = proposal(WorkTerms.oneOff(4500L));
 
         assertThat(proposal.getKind()).isEqualTo(WorkKind.ONE_OFF);
         assertThat(proposal.isStanding()).isFalse();
-        assertThat(proposal.getBudget()).isEqualTo(4500);
+        assertThat(proposal.getBudget()).isEqualTo(4500L);
+        assertThat(proposal.getMonthlyBudget()).isNull();
         assertThat(proposal.getRate()).isNull();
         assertThat(proposal.getDuties()).isNull();
         assertThat(proposal.getTermEnd()).isNull();
     }
 
     @Test
-    @DisplayName("Разовая работа без потолка не создаётся (BR-BUDGET-2)")
-    void oneOffWithoutCeilingIsRejected() {
-        assertThatThrownBy(() -> WorkTerms.oneOff(0))
+    @DisplayName("Разовая работа без потолка создаётся как работа без денег (BR-BUDGET-2, BR-LIFE-1)")
+    void oneOffWithoutCeilingIsFreeWork() {
+        Proposal proposal = proposal(WorkTerms.oneOff(null));
+
+        assertThat(proposal.getBudget())
+                .as("денег нет — это null, а не ноль (BR-BUDGET-12)")
+                .isNull();
+        assertThat(proposal.getMonthlyBudget()).isNull();
+    }
+
+    @Test
+    @DisplayName("Нулевой потолок не принимается: ноль — не «без потолка» (BR-BUDGET-2)")
+    void zeroCeilingIsRejected() {
+        assertThatThrownBy(() -> WorkTerms.oneOff(0L))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("потолка");
-        assertThatThrownBy(() -> new WorkTerms(WorkKind.ONE_OFF, null, null, null, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .hasMessageContaining("потолок бюджета");
     }
 
     @Test
     @DisplayName("Разовой работе ставка и обязанности не положены (BR-WORK-1)")
     void oneOffRejectsStandingTerms() {
-        assertThatThrownBy(() -> new WorkTerms(WorkKind.ONE_OFF, 4500L, 100L, null, null))
+        assertThatThrownBy(() -> new WorkTerms(
+                WorkKind.ONE_OFF, 4500L, null, 100L, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ставки");
-        assertThatThrownBy(() -> new WorkTerms(WorkKind.ONE_OFF, 4500L, null, "Подметать", null))
+        assertThatThrownBy(() -> new WorkTerms(
+                WorkKind.ONE_OFF, 4500L, null, null, "Подметать", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("обязанностей");
-        assertThatThrownBy(() -> new WorkTerms(WorkKind.ONE_OFF, 4500L, null, null, NOW))
+        assertThatThrownBy(() -> new WorkTerms(
+                WorkKind.ONE_OFF, 4500L, null, null, null, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("срока");
+        assertThatThrownBy(() -> new WorkTerms(
+                WorkKind.ONE_OFF, 4500L, 5000L, null, null, null))
+                .as("месячный бюджет бывает только у постоянной работы")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("месячного бюджета");
     }
 
     @Test
     @DisplayName("Постоянная работа требует ставки и обязанностей (BR-WORK-1, BR-WORK-2)")
     void standingNeedsRateAndDuties() {
-        Proposal proposal = proposal(WorkTerms.standing(100, "Подметать крыльцо", NOW.plusSeconds(86_400)));
+        Proposal proposal = proposal(
+                WorkTerms.standing(100L, "Подметать крыльцо", NOW.plusSeconds(86_400)));
 
         assertThat(proposal.getKind()).isEqualTo(WorkKind.STANDING);
         assertThat(proposal.isStanding()).isTrue();
-        assertThat(proposal.getRate()).isEqualTo(100);
+        assertThat(proposal.getRate()).isEqualTo(100L);
         assertThat(proposal.getDuties()).isEqualTo("Подметать крыльцо");
         assertThat(proposal.getTermEnd()).isEqualTo(NOW.plusSeconds(86_400));
         assertThat(proposal.getBudget())
                 .as("у постоянной работы потолка нет (BR-BUDGET-11)")
-                .isZero();
+                .isNull();
+        assertThat(proposal.getMonthlyBudget())
+                .as("денежный бюджет необязателен (BR-BUDGET-13)")
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Постоянная работа с месячным бюджетом (BR-BUDGET-13)")
+    void standingMayHaveMonthlyBudget() {
+        Proposal proposal = proposal(WorkTerms.standing(
+                100L, 50_000L, "Подметать крыльцо", null));
+
+        assertThat(proposal.getBudget()).isNull();
+        assertThat(proposal.getMonthlyBudget()).isEqualTo(50_000L);
+        assertThat(proposal.getRate()).isEqualTo(100L);
     }
 
     @Test
     @DisplayName("Постоянная работа без ставки или обязанностей не создаётся (BR-WORK-1, BR-WORK-2)")
     void standingWithoutRateOrDutiesIsRejected() {
-        assertThatThrownBy(() -> WorkTerms.standing(0, "Подметать", null))
+        assertThatThrownBy(() -> WorkTerms.standing(0L, "Подметать", null))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("ставки");
-        assertThatThrownBy(() -> WorkTerms.standing(100, "   ", null))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("обязанностей");
-        assertThatThrownBy(() -> WorkTerms.standing(100, null, null))
+                .hasMessageContaining("ставка");
+        assertThatThrownBy(() -> WorkTerms.standing(100L, "   ", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("обязанностей");
+        assertThatThrownBy(() -> WorkTerms.standing(100L, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("обязанностей");
+        assertThatThrownBy(() -> WorkTerms.standing(100L, 0L, "Подметать", null))
+                .as("нулевой месячный бюджет — не «денег нет» (BR-BUDGET-12)")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("месячный бюджет");
     }
 
     @Test
     @DisplayName("У постоянной работы нет потолка бюджета (BR-BUDGET-11)")
     void standingRejectsCeiling() {
-        assertThatThrownBy(() -> new WorkTerms(WorkKind.STANDING, 4500L, 100L, "Подметать", null))
+        assertThatThrownBy(() -> new WorkTerms(
+                WorkKind.STANDING, 4500L, null, 100L, "Подметать", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("потолка");
     }
@@ -104,7 +144,7 @@ class ProposalWorkKindTest {
     @Test
     @DisplayName("Бессрочная работа заканчивается только решением сообщества (BR-WORK-7)")
     void openEndedStandingNeverExpires() {
-        Proposal proposal = proposal(WorkTerms.standing(100, "Подметать", null));
+        Proposal proposal = proposal(WorkTerms.standing(100L, "Подметать", null));
 
         assertThat(proposal.getTermEnd()).isNull();
         assertThat(proposal.termExpiredAt(NOW.plusSeconds(31_536_000))).isFalse();
@@ -114,7 +154,7 @@ class ProposalWorkKindTest {
     @DisplayName("Срок постоянной работы сравнивается при чтении (BR-WORK-7)")
     void termExpiresAtItsMoment() {
         Instant termEnd = NOW.plusSeconds(86_400);
-        Proposal proposal = proposal(WorkTerms.standing(100, "Подметать", termEnd));
+        Proposal proposal = proposal(WorkTerms.standing(100L, "Подметать", termEnd));
 
         assertThat(proposal.termExpiredAt(termEnd.minusSeconds(1))).isFalse();
         assertThat(proposal.termExpiredAt(termEnd)).isTrue();
@@ -124,7 +164,8 @@ class ProposalWorkKindTest {
     @Test
     @DisplayName("Разовая работа не истекает по сроку: её закрывает сообщество (BR-LIFE-8)")
     void oneOffHasNoTerm() {
-        assertThat(proposal(WorkTerms.oneOff(4500)).termExpiredAt(NOW.plusSeconds(31_536_000)))
+        assertThat(proposal(WorkTerms.oneOff(4500L))
+                .termExpiredAt(NOW.plusSeconds(31_536_000)))
                 .isFalse();
     }
 

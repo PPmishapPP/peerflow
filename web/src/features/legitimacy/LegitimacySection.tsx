@@ -161,7 +161,7 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
             </strong>
             <span className="badge badge-accent">лидер</span>
             <span className="spacer" />
-            {leader.taskBudget > 0 && (
+            {leader.taskBudget != null && (
               <span className="small muted">{formatMoney(leader.taskBudget)}</span>
             )}
           </div>
@@ -206,9 +206,16 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
               </strong>
               {candidate.me && <span className="badge">это вы</span>}
               <span className="spacer" />
-              {candidate.price != null && (
-                <span className="small muted">{formatMoney(candidate.price)}</span>
-              )}
+              {/* `BR-BUDGET-9`, `BR-BUDGET-12`: пустая цена и ноль видны
+                  по-разному — иначе «согласен с потолком» и «бесплатно»
+                  слились бы в одно. */}
+              <span className="small muted">
+                {candidate.price == null
+                  ? 'цена не названа'
+                  : candidate.price === 0
+                    ? 'бесплатно'
+                    : formatMoney(candidate.price)}
+              </span>
             </div>
             <div className="row small muted">
               <span>поддержка {candidate.support}</span>
@@ -250,9 +257,20 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
               nominate.mutate(null);
               return;
             }
-            const amount = Number(price);
-            if (!Number.isFinite(amount) || amount <= 0) {
-              setError('Назовите цену: за сколько вы выполните задачу');
+            // `BR-BUDGET-12`: пусто — «согласен с потолком», ноль — «бесплатно».
+            // Оба состояния допустимы, поэтому форма не требует числа.
+            const trimmed = price.trim();
+            if (!trimmed) {
+              nominate.mutate(null);
+              return;
+            }
+            const amount = Number(trimmed);
+            if (!Number.isFinite(amount) || amount < 0) {
+              setError('Цена не бывает отрицательной');
+              return;
+            }
+            if (ceiling != null && amount > ceiling) {
+              setError(`Цена не может превышать потолок ${formatMoney(ceiling)}`);
               return;
             }
             nominate.mutate(Math.round(amount));
@@ -279,8 +297,9 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
                     className="input"
                     type="number"
                     inputMode="numeric"
-                    min={1}
+                    min={0}
                     step={1}
+                    placeholder="Пусто — согласен с потолком"
                     value={price}
                     onChange={(event) => setPrice(event.target.value)}
                   />
@@ -290,8 +309,9 @@ export function LegitimacySection({ subject }: { subject: LegitimacySubject }) {
                 </Button>
               </div>
               <span className="field-hint">
-                Цена не может превышать потолок{' '}
-                {ceiling == null ? '' : formatMoney(ceiling)}.
+                Пусто — согласен с потолком
+                {ceiling == null ? '' : ` ${formatMoney(ceiling)}`}; ноль — работаю
+                бесплатно. Цена не может превышать потолок.
               </span>
             </>
           )}

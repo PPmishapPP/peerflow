@@ -366,6 +366,55 @@ class ReportServiceTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("Работа без денег: бюджета и остатка нет, тратить нечего (BR-BUDGET-12, BR-WEB-15)")
+    void workWithoutMoneyHasNoBudgetFields() {
+        UUID noBudgetProposal = proposalService.create(members.get(0).getId(),
+                new CreateProposalRequest("Субботник", "Описание", (Long) null)).id();
+        User leader = members.get(2);
+        legitimacyService.nominate(leader.getId(), noBudgetProposal, null);
+        legitimacyService.delegate(members.get(0).getId(), noBudgetProposal, leader.getId());
+        legitimacyService.delegate(members.get(1).getId(), noBudgetProposal, leader.getId());
+        proposalService.vote(members.get(0).getId(), noBudgetProposal, true);
+        proposalService.vote(members.get(1).getId(), noBudgetProposal, true);
+        UUID noBudgetTask = taskRepository.findByProposalId(noBudgetProposal)
+                .orElseThrow().getId();
+
+        ReportResponse report = reportService.report(leader.getId(), noBudgetTask);
+
+        assertThat(report.budget())
+                .as("у работы без денег бюджета нет, а не ноль")
+                .isNull();
+        assertThat(report.remaining()).as("остаток отсутствует вместе с бюджетом").isNull();
+        assertThat(report.spent()).isZero();
+        assertThat(report.canReport()).as("отчитываться о ходе работы можно").isTrue();
+        assertThat(report.canSpend()).as("тратить не из чего").isFalse();
+
+        assertThatThrownBy(() -> reportService.spend(
+                leader.getId(), noBudgetTask, 100L, "Чай"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("нет денежного бюджета");
+        assertThat(expenseRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Без лидера и без потолка ожидаемого бюджета нет (BR-BUDGET-10)")
+    void showsNoExpectedBudgetWithoutCeiling() {
+        UUID freeProposal = proposalService.create(members.get(0).getId(),
+                new CreateProposalRequest("Субботник", "Описание", (Long) null)).id();
+        proposalService.vote(members.get(0).getId(), freeProposal, true);
+        proposalService.vote(members.get(1).getId(), freeProposal, true);
+        UUID freeTask = taskRepository.findByProposalId(freeProposal).orElseThrow().getId();
+
+        ReportResponse report = reportService.report(members.get(0).getId(), freeTask);
+
+        assertThat(report.budget())
+                .as("потолка нет — и ожидаемого бюджета нет")
+                .isNull();
+        assertThat(report.remaining()).isNull();
+        assertThat(report.canSpend()).isFalse();
+    }
+
+    @Test
     @DisplayName("Тратить бюджет может только лидер (BR-BUDGET-4)")
     void onlyLeaderCanSpend() {
         electLeader();

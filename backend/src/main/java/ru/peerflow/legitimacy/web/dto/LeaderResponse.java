@@ -20,7 +20,8 @@ import ru.peerflow.legitimacy.domain.MandateEndReason;
  * @param support        сколько легитимности у него сейчас
  * @param initialSupport сколько было при выборах
  * @param taskBudget     бюджет, за который он работает ({@code BR-BUDGET-7});
- *                       {@code 0}, если мандат уже не действует
+ *                       {@code null}, если мандат уже не действует или у
+ *                       задачи нет бюджета ({@code BR-LEADER-12})
  * @param startedAt      когда мандат выдан
  * @param active         действует ли мандат
  * @param endReason      почему завершён; {@code null} — действует
@@ -31,7 +32,7 @@ public record LeaderResponse(
         boolean hasAvatar,
         long support,
         long initialSupport,
-        long taskBudget,
+        Long taskBudget,
         Instant startedAt,
         boolean active,
         MandateEndReason endReason

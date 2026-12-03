@@ -1,5 +1,6 @@
 package ru.peerflow.report.repo;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -52,4 +53,26 @@ public interface BudgetExpenseRepository extends JpaRepository<BudgetExpense, UU
             where expense.mandate = :mandate
             """)
     long totalSpent(LeaderMandate mandate);
+
+    /**
+     * Сумма трат работы за календарный месяц ({@code BR-BUDGET-13},
+     * {@code BR-BUDGET-14}).
+     *
+     * <p>Считается по задаче и периоду, а не по мандату: месячный бюджет
+     * выделен работе, а не держателю, и после смены держателя посреди месяца
+     * новый видит остаток, а не полную сумму заново.
+     *
+     * @param task  работа
+     * @param from  начало месяца включительно
+     * @param until начало следующего месяца не включительно
+     * @return потрачено за месяц; {@code 0}, если трат не было
+     */
+    @Query("""
+            select coalesce(sum(expense.amount), 0)
+            from BudgetExpense expense
+            where expense.task = :task
+              and expense.createdAt >= :from
+              and expense.createdAt < :until
+            """)
+    long totalSpentInMonth(Task task, Instant from, Instant until);
 }

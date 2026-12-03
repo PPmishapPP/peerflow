@@ -126,9 +126,19 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
         </span>
         <span className="row small">
           {proposal.kind === 'STANDING' ? (
-            <span className="badge">{formatMoney(proposal.rate ?? 0)} в сутки</span>
+            <>
+              <span className="badge">{formatMoney(proposal.rate ?? 0)} в сутки</span>
+              {/* Денежный бюджет — отдельно от ставки и только если он есть
+                  (`BR-BUDGET-11`, `BR-BUDGET-13`, `BR-WEB-15`). */}
+              {proposal.monthlyBudget != null && (
+                <span className="badge">{formatMoney(proposal.monthlyBudget)} в месяц</span>
+              )}
+            </>
           ) : (
-            <span className="badge">{formatMoney(proposal.budget)} потолок</span>
+            // Работа без денег не показывает «0 ₽» (`BR-BUDGET-12`).
+            proposal.budget != null && (
+              <span className="badge">{formatMoney(proposal.budget)} потолок</span>
+            )
           )}
         </span>
       </Link>

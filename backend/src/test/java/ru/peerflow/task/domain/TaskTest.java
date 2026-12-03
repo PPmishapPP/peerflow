@@ -143,21 +143,54 @@ class TaskTest {
     void assignsBudgetWithinCeiling() {
         Task task = task("Дверь", 4500);
 
-        task.assignTaskBudget(4000);
-        assertThat(task.getTaskBudget()).isEqualTo(4000);
+        task.assignTaskBudget(4000L);
+        assertThat(task.getTaskBudget()).isEqualTo(4000L);
 
-        assertThatThrownBy(() -> task.assignTaskBudget(5000))
+        assertThatThrownBy(() -> task.assignTaskBudget(5000L))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("больше потолка");
-        assertThatThrownBy(() -> task.assignTaskBudget(0))
+        assertThatThrownBy(() -> task.assignTaskBudget(-1L))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("больше нуля");
+                .hasMessageContaining("отрицательной");
 
         task.clearTaskBudget();
         assertThat(task.getTaskBudget())
                 .as("пустой бюджет значит «лидера нет», а не «задача ничего не стоит»")
                 .isNull();
-        assertThat(task.getCeiling()).isEqualTo(4500);
+        assertThat(task.ceiling()).isEqualTo(4500L);
+    }
+
+    @Test
+    @DisplayName("Цена не названа — бюджет равен потолку (BR-BUDGET-3, BR-BUDGET-12)")
+    void absentPriceTakesCeiling() {
+        Task task = task("Дверь", 4500);
+
+        task.assignTaskBudget(null);
+
+        assertThat(task.getTaskBudget())
+                .as("пустая цена значит «согласен с потолком»")
+                .isEqualTo(4500L);
+
+        Task free = task("Вода", null);
+        free.assignTaskBudget(null);
+        assertThat(free.getTaskBudget())
+                .as("без потолка и без цены бюджета нет")
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Цена ноль — работа бесплатна (BR-BUDGET-12)")
+    void zeroPriceMeansFreeWork() {
+        Task task = task("Дверь", 4500);
+
+        task.assignTaskBudget(0L);
+
+        assertThat(task.getTaskBudget())
+                .as("ноль — осознанный отказ от денег, а не «согласен с потолком»")
+                .isNull();
+        assertThat(task.ceiling())
+                .as("потолок при этом остаётся утверждённым")
+                .isEqualTo(4500L);
     }
 
     @Test
@@ -172,9 +205,21 @@ class TaskTest {
         assertThat(standing.kind()).isEqualTo(WorkKind.STANDING);
         assertThat(standing.isStanding()).isTrue();
         assertThat(standing.rate()).isEqualTo(100);
-        assertThat(standing.getCeiling())
+        assertThat(standing.ceiling())
                 .as("у постоянной работы потолка нет (BR-BUDGET-11)")
-                .isZero();
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Месячный бюджет читается только у постоянной работы (BR-BUDGET-13)")
+    void monthlyBudgetBelongsToStandingWork() {
+        Task standing = Task.create(acceptedStandingWithMonthly(100, 50_000), NOW);
+        assertThat(standing.monthlyBudget()).isEqualTo(50_000L);
+        assertThat(standing.ceiling()).isNull();
+
+        Task oneOff = task("Дверь", 4500);
+        assertThat(oneOff.monthlyBudget()).isNull();
+        assertThat(oneOff.ceiling()).isEqualTo(4500L);
     }
 
     @Test
@@ -204,11 +249,11 @@ class TaskTest {
                 .isEqualTo(TaskStage.IN_WORK);
     }
 
-    private Task task(String title, long budget) {
+    private Task task(String title, Integer budget) {
         return Task.create(accepted(title, budget), NOW);
     }
 
-    private Proposal accepted(String title, long budget) {
+    private Proposal accepted(String title, Integer budget) {
         Proposal proposal = proposal(title, budget);
         proposal.accept(NOW);
         return proposal;
@@ -221,8 +266,16 @@ class TaskTest {
         return proposal;
     }
 
-    private Proposal proposal(String title, long budget) {
-        return Proposal.create(author, community, title, "Описание", budget, NOW);
+    private Proposal acceptedStandingWithMonthly(long rate, long monthlyBudget) {
+        Proposal proposal = Proposal.create(author, community, "Уборка", "Описание",
+                WorkTerms.standing(rate, monthlyBudget, "Подметать крыльцо", null), NOW);
+        proposal.accept(NOW);
+        return proposal;
+    }
+
+    private Proposal proposal(String title, Integer budget) {
+        return Proposal.create(author, community, title, "Описание",
+                budget == null ? null : budget.longValue(), NOW);
     }
 
     private User member(String login, String displayName) {

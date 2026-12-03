@@ -37,8 +37,10 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param authorId       автор
  * @param authorName     имя автора
  * @param authorHasAvatar есть ли у автора фото ({@code BR-WEB-12})
- * @param budget         потолок бюджета; ноль у постоянной работы
- *                       ({@code BR-BUDGET-11})
+ * @param budget         потолок бюджета разовой работы; {@code null} — работы
+ *                       без денег ({@code BR-BUDGET-2}, {@code BR-BUDGET-11})
+ * @param monthlyBudget  денежный бюджет постоянной работы на месяц;
+ *                       {@code null} — денег нет ({@code BR-BUDGET-13})
  * @param kind           вид работы: разовая или постоянная ({@code BR-WORK-1})
  * @param rate           ставка признания в сутки ({@code BR-WORK-2});
  *                       {@code null} у разовой работы
@@ -74,7 +76,8 @@ public record ProposalResponse(
         UUID authorId,
         String authorName,
         boolean authorHasAvatar,
-        long budget,
+        Long budget,
+        Long monthlyBudget,
         WorkKind kind,
         Long rate,
         String duties,

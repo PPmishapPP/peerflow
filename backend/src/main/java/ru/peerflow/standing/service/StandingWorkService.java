@@ -27,6 +27,8 @@ import ru.peerflow.proposal.domain.VotingRules;
 import ru.peerflow.recognition.domain.RecognitionSupply;
 import ru.peerflow.realtime.EventPublisher;
 import ru.peerflow.realtime.EventType;
+import ru.peerflow.report.domain.BudgetMonth;
+import ru.peerflow.report.repo.BudgetExpenseRepository;
 import ru.peerflow.standing.domain.ComplaintOutcome;
 import ru.peerflow.standing.domain.StandingComplaint;
 import ru.peerflow.standing.domain.StandingComplaintVote;
@@ -84,6 +86,7 @@ public class StandingWorkService {
     private final StandingSubscriptionService subscriptionService;
     private final StandingPayService payService;
     private final LegitimacyService legitimacyService;
+    private final BudgetExpenseRepository expenseRepository;
     private final UserRepository userRepository;
     private final TaskRepository taskRepository;
     private final EventPublisher events;
@@ -220,6 +223,7 @@ public class StandingWorkService {
         Instant periodStart = RecognitionSupply.dayStart(now);
         StandingPeriod confirmed =
                 periodRepository.findByTaskAndPeriodStart(task, periodStart).orElse(null);
+        Long monthly = task.monthlyBudget();
 
         Optional<StandingComplaint> open = complaintRepository.findOpen(task);
         Boolean myComplaintVote = open
@@ -244,7 +248,23 @@ public class StandingWorkService {
                 open.map(this::complaintStatus).orElse(null),
                 open.map(complaint -> complaintDeadline(complaint, now)).orElse(null),
                 myComplaintVote,
-                working && open.isEmpty());
+                working && open.isEmpty(),
+                // BR-BUDGET-13, BR-BUDGET-14: денежный бюджет и остаток месяца —
+                // отдельно от ставки. Нет бюджета — оба поля пусты, а не нули:
+                // «0 ₽» означало бы бесплатную работу, а не отсутствие денег.
+                monthly,
+                monthly == null ? null : Math.max(0, monthly - spentThisMonth(task, now)));
+    }
+
+    /**
+     * Траты работы за текущий календарный месяц ({@code BR-BUDGET-14}).
+     *
+     * <p>Считаются по всем мандатам: бюджет месяца выделен работе, а не
+     * держателю, и после смены держателя посреди месяца остаток не удваивается.
+     */
+    private long spentThisMonth(Task task, Instant now) {
+        return expenseRepository.totalSpentInMonth(
+                task, BudgetMonth.startOf(now), BudgetMonth.nextStartOf(now));
     }
 
     /**

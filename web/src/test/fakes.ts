@@ -76,6 +76,7 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     authorName: 'Борис',
     authorHasAvatar: false,
     budget: 10_000,
+    monthlyBudget: null,
     kind: 'ONE_OFF',
     rate: null,
     duties: null,
@@ -153,6 +154,8 @@ export function makeStandingState(overrides: Partial<StandingState> = {}): Stand
     complaintDeadline: null,
     myComplaintVote: null,
     canComplain: true,
+    monthlyBudget: null,
+    monthRemaining: null,
     ...overrides,
   };
 }
@@ -161,7 +164,7 @@ export function makeStandingState(overrides: Partial<StandingState> = {}): Stand
 export function makeStandingTask(overrides: Partial<Task> = {}): Task {
   return makeTask({
     kind: 'STANDING',
-    ceiling: 0,
+    ceiling: null,
     taskBudget: null,
     leaderId: 'u3',
     leaderName: 'Вера',
@@ -331,6 +334,7 @@ export function makeReport(overrides: Partial<Report> = {}): Report {
     spent: 2_500,
     remaining: 7_500,
     canReport: false,
+    canSpend: false,
     ...overrides,
   };
 }

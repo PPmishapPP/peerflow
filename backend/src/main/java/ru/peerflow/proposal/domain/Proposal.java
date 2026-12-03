@@ -23,9 +23,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import lombok.AccessLevel;
@@ -52,9 +52,10 @@ import ru.peerflow.shared.domain.BaseEntity;
  * <ul>
  *   <li>вид работы задаётся при внесении и не меняется
  *       ({@code BR-WORK-1}, {@code BR-TASK-6});</li>
- *   <li>у разовой работы бюджет — обязательный положительный потолок, у
- *       постоянной — положительная ставка в сутки и обязанности вместо потолка
- *       ({@code BR-BUDGET-2}, {@code BR-WORK-2}, {@code BR-BUDGET-11});</li>
+ *   <li>у разовой работы бюджет — потолок, которого может не быть; у
+ *       постоянной — положительная ставка в сутки, обязанности и
+ *       необязательный денежный бюджет на месяц ({@code BR-BUDGET-2},
+ *       {@code BR-BUDGET-11}, {@code BR-BUDGET-13});</li>
  *   <li>голосовать может только действующий член сообщества, один голос на
  *       человека ({@code BR-VOTE-1}, {@code BR-VOTE-2});</li>
  *   <li>голос можно поменять, пока голосование не закрыто
@@ -118,7 +119,7 @@ public class Proposal extends BaseEntity {
     private WorkKind kind = WorkKind.ONE_OFF;
 
     /**
-     * Потолок бюджета в рублях ({@code BR-BUDGET-1}, {@code BR-BUDGET-2}).
+     * Потолок бюджета в рублях ({@code BR-BUDGET-2}).
      *
      * <p>Это именно потолок: автор задаёт верхнюю границу того, сколько задача
      * может стоить, а конкретную цену называет тот, кто берётся её выполнить
@@ -127,18 +128,30 @@ public class Proposal extends BaseEntity {
      * остаётся у предложения и служит границей цены лидера
      * ({@code BR-BUDGET-8}).
      *
+     * <p>{@code null} — у работы денег нет: разовая работа без потолка
+     * бесплатна, пока лидер не назовёт свою цену ({@code BR-BUDGET-2},
+     * {@code BR-BUDGET-12}). Ноль недопустим: он означал бы «потолок есть, но
+     * нулевой», а это то же самое, что денег нет, — два состояния на один факт.
+     *
      * <p>В MVP бюджет виртуальный — это учёт, а не касса
      * ({@code BR-BUDGET-6}). Копейки не нужны: целое число не даёт ошибок
      * округления и совпадает с тем, что человек вводит на экране.
-     *
-     * <p>У постоянной работы потолка нет ({@code BR-BUDGET-11}), и здесь стоит
-     * ноль. Nullable не выбран осознанно: бюджет читают сортировка, отчёты и
-     * ответ клиента, и пустое значение разошлось бы по десятку мест, где ноль
-     * уже означает «потолка нет».
      */
-    @Min(0)
-    @Column(name = "budget", nullable = false, updatable = false)
-    private long budget;
+    @Positive
+    @Column(name = "budget", updatable = false)
+    private Long budget;
+
+    /**
+     * Денежный бюджет постоянной работы на календарный месяц
+     * ({@code BR-BUDGET-13}, {@code BR-BUDGET-14}).
+     *
+     * <p>Утверждается тем же голосованием «делаем», что и ставка, и после
+     * решения не меняется. {@code null} — работы без денег. Остаток месяца не
+     * хранится: он считается по тратам работы за месяц, а не пишется сюда.
+     */
+    @Positive
+    @Column(name = "monthly_budget", updatable = false)
+    private Long monthlyBudget;
 
     /**
      * Ставка признания в сутки ({@code BR-WORK-2}).
@@ -217,7 +230,8 @@ public class Proposal extends BaseEntity {
         this.title = title;
         this.description = description;
         this.kind = terms.kind();
-        this.budget = terms.budget() == null ? 0 : terms.budget();
+        this.budget = terms.budget();
+        this.monthlyBudget = terms.monthlyBudget();
         this.rate = terms.rate();
         this.duties = terms.duties();
         this.termEnd = terms.termEnd();
@@ -226,11 +240,11 @@ public class Proposal extends BaseEntity {
     /**
      * Вносит предложение ({@code BR-OVER-2}, {@code BR-LIFE-1}).
      *
-     * <p>Потолок бюджета обязателен: «предложение без потолка» — не
-     * предложение, а идея. Сообщество голосует за то, что можно исполнить и на
-     * что есть верхняя граница ({@code BR-BUDGET-2}, {@code BR-BUDGET-3}).
-     * Конкретную цену называет кандидат в лидеры
-     * ({@link ru.peerflow.legitimacy.domain.Candidacy}).
+     * <p>Потолок бюджета необязателен: работа без денег — это полноценное
+     * предложение, а не «забыли заполнить» ({@code BR-BUDGET-2}). Если потолок
+     * указан, он должен быть больше нуля; сообщество утверждает его вместе с
+     * решением ({@code BR-BUDGET-3}). Конкретную цену называет кандидат в
+     * лидеры ({@link ru.peerflow.legitimacy.domain.Candidacy}).
      *
      * <p>Эта перегрузка — для разовой работы; постоянная вносится через
      * {@link #create(User, Community, String, String, WorkTerms, Instant)}.
@@ -239,19 +253,17 @@ public class Proposal extends BaseEntity {
      * @param community   сообщество, где предлагают
      * @param title       тема предложения
      * @param description описание
-     * @param budget      потолок бюджета в рублях; должен быть больше нуля
+     * @param budget      потолок бюджета в рублях; {@code null} — работы без
+     *                    денег, иначе больше нуля
      * @param now         момент внесения — от него отсчитывается срок
      *                    голосования ({@code BR-VOTE-9})
      * @return новое предложение в стадии {@link ProposalStage#DISCUSSION}
-     * @throws IllegalArgumentException если потолок не указан или не положителен
+     * @throws IllegalArgumentException если потолок не положителен
      * @throws IllegalStateException    если автор не действующий член
      *                                  сообщества ({@code BR-VOTE-1})
      */
     public static Proposal create(User author, Community community, String title,
                                   String description, Long budget, Instant now) {
-        if (budget == null) {
-            throw new IllegalArgumentException("предложение без потолка бюджета внести нельзя");
-        }
         return create(author, community, title, description, WorkTerms.oneOff(budget), now);
     }
 
@@ -260,9 +272,10 @@ public class Proposal extends BaseEntity {
      * {@code BR-WORK-2}).
      *
      * <p>Вид и стоимость проверяет {@link WorkTerms}: у разовой работы — только
-     * потолок, у постоянной — ставка и обязанности при отсутствии потолка.
-     * Одна проверка на два входа (домен и запрос клиента) не даёт появиться
-     * состоянию «постоянная работа с потолком».
+     * потолок (возможно, отсутствующий), у постоянной — ставка и обязанности при
+     * отсутствии потолка и необязательном месячном бюджете. Одна проверка на два
+     * входа (домен и запрос клиента) не даёт появиться состоянию «постоянная
+     * работа с потолком».
      *
      * @param author      действующий член сообщества
      * @param community   сообщество, где предлагают

@@ -80,6 +80,38 @@ describe('раздел «Задачи»', () => {
     expect(screen.getByText(/ждёт поддержанного кандидата/)).toBeInTheDocument();
   });
 
+  it('работа без денег не показывает потолок и ноль (BR-BUDGET-12)', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: {
+        tasks: vi.fn().mockResolvedValue([
+          makeTask({ id: 't1', title: 'Субботник', ceiling: null, taskBudget: null }),
+        ]),
+      },
+    });
+
+    expect(await screen.findByText('Субботник')).toBeInTheDocument();
+    expect(screen.queryByText(/потолок/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\s₽/)).not.toBeInTheDocument();
+  });
+
+  it('постоянная работа с месячным бюджетом показывает сумму месяца (BR-BUDGET-13)', async () => {
+    renderScreen(<TaskListScreen />, {
+      api: {
+        tasks: vi.fn().mockResolvedValue([
+          makeStandingTask({
+            id: 't2',
+            title: 'Бухгалтерия',
+            standing: makeStandingState({ monthlyBudget: 50_000 }),
+          }),
+        ]),
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Постоянные' }));
+
+    expect(await screen.findByText(/50\s000.*в месяц/)).toBeInTheDocument();
+  });
+
   it('идёт закрытие видно в строке', async () => {
     renderScreen(<TaskListScreen />, {
       api: {

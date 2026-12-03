@@ -88,10 +88,26 @@ export function TaskScreen() {
                   ? `до ${formatDate(standing.termEnd)}`
                   : 'бессрочная'}
               </span>
+              {/* Деньги постоянной работы — отдельный контур от ставки
+                  (`BR-BUDGET-11`): нет бюджета — нет и блока (`BR-WEB-15`). */}
+              {standing.monthlyBudget != null && (
+                <span className="badge">
+                  {formatMoney(standing.monthlyBudget)} в месяц
+                </span>
+              )}
+              {standing.monthRemaining != null && (
+                <span className="badge badge-accent">
+                  остаток месяца {formatMoney(standing.monthRemaining)}
+                </span>
+              )}
             </>
           ) : (
             <>
-              <span className="badge">{formatMoney(data.ceiling)} потолок</span>
+              {/* Работа без денег не показывает ни потолка, ни нуля
+                  (`BR-WEB-15`, `BR-BUDGET-12`). */}
+              {data.ceiling != null && (
+                <span className="badge">{formatMoney(data.ceiling)} потолок</span>
+              )}
               {data.taskBudget != null && (
                 <span className="badge badge-accent">
                   {formatMoney(data.taskBudget)} бюджет задачи
@@ -209,13 +225,20 @@ function TaskReportSection({ task }: { task: Task }) {
 
   return (
     <>
-      {!task.standing && task.stage !== 'CLOSED' && (
+      {/* Денежный блок — только если сервер прислал бюджет и задача ещё идёт
+          (`BR-WEB-15`). Работа без денег не показывает ни бюджета, ни
+          остатка, ни нулей (`BR-BUDGET-12`); блок отчётов остаётся на месте. */}
+      {data.budget != null && task.stage !== 'CLOSED' && (
         <section className="card stack" aria-labelledby="budget-title">
           <h2 id="budget-title">Бюджет</h2>
           <div className="row">
             <span className="badge">бюджет задачи {formatMoney(data.budget)}</span>
             <span className="badge">потрачено {formatMoney(data.spent)}</span>
-            <span className="badge badge-accent">остаток {formatMoney(data.remaining)}</span>
+            {data.remaining != null && (
+              <span className="badge badge-accent">
+                остаток {formatMoney(data.remaining)}
+              </span>
+            )}
           </div>
           <div
             className="scale"
@@ -225,7 +248,7 @@ function TaskReportSection({ task }: { task: Task }) {
             <div
               className="scale-fill"
               style={{
-                width: `${data.budget > 0 ? Math.min(100, (data.spent / data.budget) * 100) : 0}%`,
+                width: `${Math.min(100, (data.spent / data.budget) * 100)}%`,
               }}
             />
           </div>
@@ -261,7 +284,9 @@ function TaskReportSection({ task }: { task: Task }) {
         )}
       </section>
 
-      {data.canReport && <SpendForm taskId={taskId} remaining={data.remaining} />}
+      {data.canSpend && data.remaining != null && (
+        <SpendForm taskId={taskId} remaining={data.remaining} />
+      )}
 
       <section className="card stack" aria-labelledby="expenses-title">
         <h2 id="expenses-title">Траты</h2>

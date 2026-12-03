@@ -89,19 +89,26 @@ export interface MyVote {
 
 /**
  * Вход создания предложения (`BR-WORK-1`, `BR-WORK-2`, `BR-BUDGET-2`,
- * `BR-BUDGET-11`).
+ * `BR-BUDGET-11`, `BR-BUDGET-13`).
  *
  * <p>Стоимость входит в предложение вместе с видом работы: у разовой это
- * потолок бюджета, у постоянной — ставка в сутки и обязанности. Отдельного
- * голосования о цене нет (`BR-LIFE-4`), поэтому клиент присылает ровно то, за
- * что сообщество будет голосовать.
+ * потолок бюджета, у постоянной — ставка в сутки, обязанности и, если человек
+ * указал, денежный бюджет на месяц. Отдельного голосования о цене нет
+ * (`BR-LIFE-4`), поэтому клиент присылает ровно то, за что сообщество будет
+ * голосовать.
+ *
+ * <p>Потолок разовой работы необязателен: без него работа считается бесплатной
+ * (`BR-BUDGET-2`). Поэтому в форме пустое поле уходит как `null`, а не как
+ * число: «денег нет» и «ноль рублей» — разные состояния (`BR-BUDGET-12`).
  */
 export type CreateProposalInput =
-  | { kind?: 'ONE_OFF'; title: string; description: string; budget: number }
+  | { kind?: 'ONE_OFF'; title: string; description: string; budget: number | null }
   | {
       kind: 'STANDING';
       title: string;
       description: string;
+      /** Денежный бюджет на месяц; `null` — денег нет (`BR-BUDGET-13`). */
+      monthlyBudget: number | null;
       rate: number;
       duties: string;
       /** Срок; `null` — бессрочная работа (`BR-WORK-7`). */
@@ -116,8 +123,10 @@ export interface Proposal {
   authorName: string;
   /** Есть ли у автора фото (`BR-WEB-12`). */
   authorHasAvatar: boolean;
-  /** Утверждённый потолок бюджета (`BR-BUDGET-2`); у постоянной работы 0. */
-  budget: number;
+  /** Утверждённый потолок бюджета (`BR-BUDGET-2`); `null` — работы без денег. */
+  budget: number | null;
+  /** Денежный бюджет постоянной работы на месяц (`BR-BUDGET-13`); иначе `null`. */
+  monthlyBudget: number | null;
   /** Вид работы (`BR-WORK-1`). */
   kind: WorkKind;
   /** Ставка признания в сутки; `null` у разовой работы (`BR-WORK-2`). */
@@ -203,6 +212,10 @@ export interface StandingState {
   /** Свой голос по претензии: `true` «прекратить», `false` «продолжать», `null` — не голосовал. */
   myComplaintVote: boolean | null;
   canComplain: boolean;
+  /** Денежный бюджет работы на календарный месяц (`BR-BUDGET-13`); `null` — денег нет. */
+  monthlyBudget: number | null;
+  /** Остаток текущего месяца (`BR-BUDGET-14`); `null`, если бюджета нет. */
+  monthRemaining: number | null;
 }
 
 /**
@@ -225,8 +238,8 @@ export interface Task {
   kind: WorkKind;
   /** Почему задача закончилась; `null` — ещё в работе (`BR-TASK-7`). */
   endReason: TaskEndReason | null;
-  /** Потолок, утверждённый сообществом (`BR-BUDGET-2`); у постоянной — 0. */
-  ceiling: number;
+  /** Потолок, утверждённый сообществом (`BR-BUDGET-2`); `null` — денег нет. */
+  ceiling: number | null;
   /** Цена действующего лидера; `null`, пока лидера нет (`BR-BUDGET-3`). */
   taskBudget: number | null;
   stage: TaskStage;
@@ -354,7 +367,7 @@ export interface Candidate {
   /** Есть ли у кандидата фото (`BR-WEB-12`). */
   hasAvatar: boolean;
   support: number;
-  /** Цена кандидата; `null` у постоянной работы (`BR-LEADER-1`, `BR-BUDGET-11`). */
+  /** Цена кандидата; `null` — не названа или у постоянной работы (`BR-BUDGET-12`). */
   price: number | null;
   me: boolean;
 }
@@ -366,7 +379,8 @@ export interface Leader {
   hasAvatar: boolean;
   support: number;
   initialSupport: number;
-  taskBudget: number;
+  /** Бюджет, за который работает лидер; `null` — мандат не действует или денег нет. */
+  taskBudget: number | null;
   startedAt: string;
   active: boolean;
   endReason: MandateEndReason | null;
@@ -645,11 +659,15 @@ export interface Report {
   /** Отчёты в порядке создания — клиент не пересортировывает (`BR-REPORT-1`). */
   reports: ReportEntry[];
   expenses: BudgetExpense[];
-  budget: number;
+  /** Бюджет работы; `null` — денег нет, денежный блок не показывается (`BR-WEB-15`). */
+  budget: number | null;
   spent: number;
-  remaining: number;
+  /** Остаток; `null` вместе с бюджетом (`BR-WEB-5`). */
+  remaining: number | null;
   /** Публиковать отчёт может только действующий лидер в задаче в работе. */
   canReport: boolean;
+  /** Тратить может действующий лидер, если у работы есть бюджет (`BR-BUDGET-4`). */
+  canSpend: boolean;
 }
 
 export interface MyClosureVote {

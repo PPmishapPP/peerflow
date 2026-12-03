@@ -6,20 +6,26 @@ import { makeProposal } from '../../test/fakes';
 import { NewProposalScreen } from './NewProposalScreen';
 
 /**
- * Внесение предложения (`BR-OVER-2`, `BR-BUDGET-2`): без потолка бюджета
- * форма не отправляется — это же правило проверит сервер.
+ * Внесение предложения (`BR-OVER-2`, `BR-BUDGET-2`, `BR-BUDGET-12`,
+ * `BR-BUDGET-13`): потолок разовой работы необязателен (пусто — работа без
+ * денег), но ноль отклоняется — «денег нет» и «ноль рублей» разные состояния.
  */
 describe('новое предложение', () => {
-  it('без бюджета не отправляет форму', async () => {
-    const createProposal = vi.fn();
+  it('без потолка отправляется как работа без денег', async () => {
+    const createProposal = vi
+      .fn()
+      .mockResolvedValue(makeProposal({ id: 'new-0', budget: null }));
     renderScreen(<NewProposalScreen />, { api: { createProposal } });
 
     await userEvent.type(screen.getByLabelText('Тема'), 'Аренда зала');
     await userEvent.type(screen.getByLabelText('Описание'), 'Нужен зал');
     await userEvent.click(screen.getByRole('button', { name: 'Внести предложение' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Потолок бюджета обязателен');
-    expect(createProposal).not.toHaveBeenCalled();
+    expect(createProposal).toHaveBeenCalledWith({
+      title: 'Аренда зала',
+      description: 'Нужен зал',
+      budget: null,
+    });
   });
 
   it('нулевой бюджет тоже не проходит', async () => {
@@ -88,10 +94,28 @@ describe('новое предложение', () => {
       kind: 'STANDING',
       title: 'Бухгалтерия',
       description: 'Ведение книг',
+      monthlyBudget: null,
       rate: 100,
       duties: 'Считать взносы',
       termEnd: '2026-12-20T00:00:00Z',
     });
+  });
+
+  it('постоянная работа с месячным бюджетом отправляет сумму (BR-BUDGET-13)', async () => {
+    const createProposal = vi.fn().mockResolvedValue(makeProposal({ id: 'new-5' }));
+    renderScreen(<NewProposalScreen />, { api: { createProposal } });
+
+    await userEvent.type(screen.getByLabelText('Тема'), 'Бухгалтерия');
+    await userEvent.type(screen.getByLabelText('Описание'), 'Ведение книг');
+    await userEvent.selectOptions(screen.getByLabelText('Вид работы'), 'Постоянная работа');
+    await userEvent.type(screen.getByLabelText(/Ставка/), '100');
+    await userEvent.type(screen.getByLabelText(/Денежный бюджет на месяц/), '50000');
+    await userEvent.type(screen.getByLabelText('Обязанности'), 'Считать взносы');
+    await userEvent.click(screen.getByRole('button', { name: 'Внести предложение' }));
+
+    expect(createProposal).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'STANDING', monthlyBudget: 50_000 }),
+    );
   });
 
   it('бессрочная работа уходит без срока', async () => {

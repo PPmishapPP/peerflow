@@ -151,6 +151,35 @@ class TaskListTest extends PostgresTestBase {
     }
 
     @Test
+    @DisplayName("По цене: при равной цене выше более новая задача (BR-RANK-4)")
+    void tiedPriceFallsBackToNewest() {
+        User leader = members.get(2);
+        accept("Старая", 6000L, leader, 4000L);
+        sleepBriefly();
+        accept("Новая", 6000L, leader, 4000L);
+
+        assertThat(taskService.list(members.get(0).getId(), TaskSort.PRICE))
+                .extracting(TaskResponse::title)
+                .containsExactly("Новая", "Старая");
+    }
+
+    @Test
+    @DisplayName("По цене: бесплатная работа без бюджета идёт после платных (BR-RANK-4)")
+    void freeTaskWithoutBudgetGoesLast() {
+        User leader = members.get(2);
+        accept("Платная", 6000L, leader, 4000L);
+        accept("Бесплатная", 6000L, leader, 0L);
+
+        List<TaskResponse> list = taskService.list(members.get(0).getId(), TaskSort.PRICE);
+
+        assertThat(list).extracting(TaskResponse::title)
+                .containsExactly("Платная", "Бесплатная");
+        assertThat(list.get(1).taskBudget())
+                .as("у бесплатной работы бюджета нет")
+                .isNull();
+    }
+
+    @Test
     @DisplayName("По новизне: свежая задача выше (BR-RANK-4)")
     void sortsByNewest() {
         User leader = members.get(2);
@@ -228,6 +257,16 @@ class TaskListTest extends PostgresTestBase {
     private UUID createProposal(String title, long ceiling) {
         return proposalService.create(members.get(0).getId(),
                 new CreateProposalRequest(title, "Описание", ceiling)).id();
+    }
+
+    /** Пауза, чтобы у двух задач было разное время создания (тай-брейк). */
+    private void sleepBriefly() {
+        try {
+            Thread.sleep(5);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("тест прерван", e);
+        }
     }
 
     /**

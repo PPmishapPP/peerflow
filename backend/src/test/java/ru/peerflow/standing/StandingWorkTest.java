@@ -47,6 +47,7 @@ import ru.peerflow.report.repo.BudgetExpenseRepository;
 import ru.peerflow.report.repo.ReportCommentRepository;
 import ru.peerflow.report.repo.ReportRepository;
 import ru.peerflow.report.service.ReportService;
+import ru.peerflow.report.web.dto.ReportResponse;
 import ru.peerflow.reputation.repo.ReputationEntryRepository;
 import ru.peerflow.standing.domain.StandingSplit;
 import ru.peerflow.standing.repo.StandingComplaintRepository;
@@ -88,6 +89,9 @@ class StandingWorkTest extends PostgresTestBase {
 
     /** Ставка в сутки: 100 — как в примерах спеки. */
     private static final long RATE = 100L;
+
+    /** Месячный денежный бюджет — 50 000, как в примерах спеки. */
+    private static final long MONTHLY_BUDGET = 50_000L;
 
     private static final Instant START = Instant.parse("2026-11-20T09:00:00Z");
 
@@ -232,8 +236,25 @@ class StandingWorkTest extends PostgresTestBase {
         assertThat(proposal.duties()).isEqualTo("Считать взносы");
         assertThat(proposal.termEnd()).isEqualTo(TERM_END);
         assertThat(proposal.budget())
-                .as("ставка — не потолок: у постоянной работы бюджета нет")
-                .isZero();
+                .as("ставка — не потолок: у постоянной работы потолка нет")
+                .isNull();
+        assertThat(proposal.monthlyBudget())
+                .as("денежный бюджет необязателен (BR-BUDGET-13)")
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Постоянная работа с месячным бюджетом (BR-BUDGET-13)")
+    void standingProposalWithMonthlyBudget() {
+        UUID moneyProposal = proposalService.create(members.get(3).getId(),
+                new CreateProposalRequest("Кладовщик", "Выдача инвентаря",
+                        MONTHLY_BUDGET, RATE, "Выдавать инвентарь", null)).id();
+
+        ProposalResponse proposal = proposalService.get(members.get(0).getId(), moneyProposal);
+
+        assertThat(proposal.budget()).isNull();
+        assertThat(proposal.monthlyBudget()).isEqualTo(MONTHLY_BUDGET);
+        assertThat(proposal.rate()).isEqualTo(RATE);
     }
 
     @Test
@@ -258,7 +279,7 @@ class StandingWorkTest extends PostgresTestBase {
         assertThat(card.kind()).isEqualTo(WorkKind.STANDING);
         assertThat(card.ceiling())
                 .as("потолка у постоянной работы нет")
-                .isZero();
+                .isNull();
         assertThat(card.taskBudget())
                 .as("цена кандидата у постоянной работы не назначается")
                 .isNull();
@@ -493,13 +514,82 @@ class StandingWorkTest extends PostgresTestBase {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("Трата по постоянной работе отклоняется (BR-BUDGET-11)")
-    void spendingIsRejectedForStandingWork() {
+    @DisplayName("Трата по постоянной работе без бюджета отклоняется с причиной (BR-BUDGET-4)")
+    void spendingIsRejectedWithoutBudget() {
         assertThatThrownBy(() -> reportService.spend(
                 members.get(3).getId(), taskId, 10, "материалы"))
+                .as("у работы нет денег — тратить нечего")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ставка");
+                .hasMessageContaining("нет денежного бюджета");
         assertThat(expenseRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Держатель тратит месячный бюджет постоянной работы (BR-BUDGET-13)")
+    void holderSpendsMonthlyBudget() {
+        UUID moneyTask = acceptStandingWithMonthlyBudget(MONTHLY_BUDGET);
+
+        ReportResponse report = reportService.spend(
+                members.get(3).getId(), moneyTask, 20_000L, "Материалы");
+
+        assertThat(report.budget())
+                .as("бюджет работы — сумма месяца, а не потолок")
+                .isEqualTo(MONTHLY_BUDGET);
+        assertThat(report.spent()).isEqualTo(20_000L);
+        assertThat(report.remaining()).isEqualTo(30_000L);
+        assertThat(report.canSpend()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Трата сверх остатка месяца не записывается (BR-BUDGET-4, BR-BUDGET-13)")
+    void spendingAboveMonthlyRemainderIsRejected() {
+        UUID moneyTask = acceptStandingWithMonthlyBudget(MONTHLY_BUDGET);
+        reportService.spend(members.get(3).getId(), moneyTask, 20_000L, "Материалы");
+
+        assertThatThrownBy(() -> reportService.spend(
+                members.get(3).getId(), moneyTask, 40_000L, "Ещё материалы"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("остатка бюджета");
+        assertThat(expenseRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Остаток месяца считается по тратам всей работы при смене держателя (BR-BUDGET-13)")
+    void monthlyRemainderCountsAllHolders() {
+        UUID moneyTask = acceptStandingWithMonthlyBudget(MONTHLY_BUDGET);
+        reportService.spend(members.get(3).getId(), moneyTask, 20_000L, "Материалы");
+
+        // Обгон: член 0 собирает больше поддержки и становится держателем.
+        legitimacyService.nominateForTask(members.get(0).getId(), moneyTask, null);
+        legitimacyService.delegateToTask(members.get(1).getId(), moneyTask, members.get(0).getId());
+        legitimacyService.delegateToTask(members.get(2).getId(), moneyTask, members.get(0).getId());
+        legitimacyService.delegateToTask(members.get(3).getId(), moneyTask, members.get(0).getId());
+
+        ReportResponse report = reportService.report(members.get(0).getId(), moneyTask);
+
+        assertThat(report.budget())
+                .as("бюджет месяца не удваивается при смене держателя")
+                .isEqualTo(MONTHLY_BUDGET);
+        assertThat(report.remaining())
+                .as("новый держатель видит остаток работы, а не полную сумму")
+                .isEqualTo(30_000L);
+    }
+
+    @Test
+    @DisplayName("В новом месяце остаток снова равен полной сумме (BR-BUDGET-14)")
+    void monthlyRemainderResetsNextMonth() {
+        UUID moneyTask = acceptStandingWithMonthlyBudget(MONTHLY_BUDGET);
+        reportService.spend(members.get(3).getId(), moneyTask, 10_000L, "Материалы");
+
+        MOVABLE.set(START.plus(Duration.ofDays(40)));
+
+        ReportResponse report = reportService.report(members.get(3).getId(), moneyTask);
+
+        assertThat(report.budget()).isEqualTo(MONTHLY_BUDGET);
+        assertThat(report.spent())
+                .as("прошлые траты остаются историей, но в новый месяц не идут")
+                .isZero();
+        assertThat(report.remaining()).isEqualTo(MONTHLY_BUDGET);
     }
 
     @Test
@@ -627,6 +717,21 @@ class StandingWorkTest extends PostgresTestBase {
         taskId = taskRepository.findByProposalId(proposalId).orElseThrow().getId();
         taskService.get(members.get(0).getId(), taskId);
         return taskId;
+    }
+
+    /** Новая постоянная работа с месячным бюджетом, держателем — четвёртый член. */
+    private UUID acceptStandingWithMonthlyBudget(long monthlyBudget) {
+        UUID moneyProposal = proposalService.create(members.get(3).getId(),
+                new CreateProposalRequest("Кладовщик", "Выдача инвентаря",
+                        monthlyBudget, RATE, "Выдавать инвентарь", null)).id();
+        legitimacyService.nominate(members.get(3).getId(), moneyProposal, null);
+        legitimacyService.delegate(members.get(0).getId(), moneyProposal, members.get(3).getId());
+        legitimacyService.delegate(members.get(1).getId(), moneyProposal, members.get(3).getId());
+        proposalService.vote(members.get(0).getId(), moneyProposal, true);
+        proposalService.vote(members.get(1).getId(), moneyProposal, true);
+        UUID moneyTask = taskRepository.findByProposalId(moneyProposal).orElseThrow().getId();
+        taskService.get(members.get(0).getId(), moneyTask);
+        return moneyTask;
     }
 
     /**

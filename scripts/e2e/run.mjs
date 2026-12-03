@@ -432,7 +432,7 @@ async function main() {
     },
   });
   check(standingProposal.kind === 'STANDING', 'предложение — постоянная работа');
-  check(standingProposal.budget === 0, 'у постоянной работы нет потолка');
+  check(standingProposal.budget === null, 'у постоянной работы нет потолка');
   await request('POST', `/api/proposals/${standingProposal.id}/legitimacy/candidates`, {
     token: state.tokens.boris,
     json: { price: null },
@@ -463,6 +463,8 @@ async function main() {
   check(standingTask.taskBudget === null, 'у постоянной работы нет бюджета задачи');
   check(standingTask.standing !== null, 'блок постоянной работы пришёл');
   check(standingTask.standing.rate === 100, 'ставка в сутки 100');
+  check(standingTask.standing.monthlyBudget === null,
+    'денежного бюджета у работы нет — null, а не 0');
   check(standingTask.closureOpen === false, 'у постоянной работы нет закрытия');
 
   // Закрыть постоянную работу голосованием нельзя.

@@ -103,12 +103,24 @@ class ProposalServiceTest extends PostgresTestBase {
     }
 
     @Test
-    @DisplayName("Создание: без бюджета предложение внести нельзя (BR-BUDGET-2)")
-    void rejectsProposalWithoutBudget() {
+    @DisplayName("Создание: без бюджета — предложение без денег (BR-BUDGET-2, BR-LIFE-1)")
+    void allowsProposalWithoutBudget() {
+        ProposalResponse created = proposalService.create(anna.getId(),
+                new CreateProposalRequest("Без бюджета", "Описание предложения", null));
+
+        assertThat(created.budget())
+                .as("«денег нет» — это null, а не ноль (BR-BUDGET-12)")
+                .isNull();
+        assertThat(created.monthlyBudget()).isNull();
+    }
+
+    @Test
+    @DisplayName("Создание: нулевой бюджет отклоняется (BR-BUDGET-2)")
+    void rejectsZeroBudget() {
         assertThatThrownBy(() -> create(anna, "Без бюджета", 0))
-                .as("потолок бюджета обязателен и должен быть положительным")
+                .as("ноль — не «без потолка»")
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("без потолка бюджета");
+                .hasMessageContaining("потолок бюджета");
     }
 
     @Test

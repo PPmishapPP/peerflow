@@ -19,13 +19,13 @@
 |---|---|
 | Веб-клиент | Каталог `web/` — **единственный поддерживаемый клиент** (`BR-CLIENT-1`): те же экраны плюс раздел «Члены» с чужим профилем, адаптивная раскладка для телефона и ПК, сессия в браузере, живые обновления. Раздаётся тем же сервером (`BR-WEB-1`) |
 | Мобильное приложение | Заморожено (`BR-CLIENT-1`): код `android/` остаётся в репозитории, но не развивается, не собирается как обязательный шаг и не служит источником требований. Раздел 3 описывает фактическое состояние кода на момент заморозки |
-| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения разовой работы с обязательным потолком бюджета и постоянной работы со ставкой, два раздела («Задачи» / «Предложения») со своими адресами и сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, признание и репутация, отчёты с вложениями и тратами бюджета, декомпозиция задачи на подзадачи с назначением исполнителя и своей стадией, закрытие задачи голосованием, подписка, подтверждение периода и претензия по постоянной работе, раздел «Члены» с чужим профилем, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `task`, `standing`, `subtask`, `discussion`, `relevance`, `legitimacy`, `recognition`, `reputation`, `report`, `realtime` наполнены |
-| База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`), `V15` (`task`), `V16` (`report`, `report_comment`, метки отчётов), `V17` (владение работой переехало на `task_id`, `candidacy`), `V18` (стадии предложения `DISCUSSION`/`ACCEPTED`/`REJECTED`), `V19` (`subtask`), `V20` (отчёт под подзадачей, роль автора отчёта), `V21` (`recognition_gift`, `recognition_account`, ссылка журнала репутации на жест), `V22` (вид работы, ставка, срок, `end_reason`, `standing_subscription`, `standing_period`, `standing_complaint`, `standing_complaint_vote`, период в жесте признания) |
+| Сервер | Spring Boot в `backend/`: регистрация, вход, JWT-аутентификация, профиль, заявки на вступление с голосованием членов, предложения разовой работы с необязательным потолком бюджета и постоянной работы со ставкой и необязательным месячным бюджетом, два раздела («Задачи» / «Предложения») со своими адресами и сортировками, голосование «делаем / не делаем», дискуссия с ответами и метками «по делу», передача легитимности, выбор лидера и мандат, цена кандидата и бюджет задачи, признание и репутация, отчёты с вложениями и тратами бюджета, декомпозиция задачи на подзадачи с назначением исполнителя и своей стадией, закрытие задачи голосованием, подписка, подтверждение периода и претензия по постоянной работе, раздел «Члены» с чужим профилем, SSE-поток событий, раздача веб-клиента. Домены `auth`, `community`, `proposal`, `task`, `standing`, `subtask`, `discussion`, `relevance`, `legitimacy`, `recognition`, `reputation`, `report`, `realtime` наполнены |
+| База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`), `V15` (`task`), `V16` (`report`, `report_comment`, метки отчётов), `V17` (владение работой переехало на `task_id`, `candidacy`), `V18` (стадии предложения `DISCUSSION`/`ACCEPTED`/`REJECTED`), `V19` (`subtask`), `V20` (отчёт под подзадачей, роль автора отчёта), `V21` (`recognition_gift`, `recognition_account`, ссылка журнала репутации на жест), `V22` (вид работы, ставка, срок, `end_reason`, `standing_subscription`, `standing_period`, `standing_complaint`, `standing_complaint_vote`, период в жесте признания), `V23` (необязательный потолок бюджета, месячный бюджет постоянной работы, ноль в цене кандидата) |
 | Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`. Подписывается веб-клиент; Android-код содержал своего потребителя SSE и не развивается |
 | Тесты | Бэкенд — JUnit 5 на реальном PostgreSQL в контейнере, включая раздачу оболочки и закрытость API; веб — Vitest + Testing Library на фейковом `fetch`. Тесты Android оставлены вместе с кодом и при заморозке не запускаются |
 | Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт); файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/` |
 
-> MVP собран целиком: человек вносит предложение с обязательным бюджетом,
+> MVP собран целиком: человек вносит предложение с необязательным бюджетом,
 > видит два раздела («Задачи» и «Предложения») с раздельными
 > сортировками и голосует «делаем / не делаем». Голосование закрывается по сроку
 > или досрочно — но не первым голосом и без требования кворума. Решение «делаем»
@@ -202,10 +202,10 @@ push-уведомления, офлайн-режим, защита от сгов
 | [`web/src/shared/realtime/useLiveRefresh.ts`](../web/src/shared/realtime/useLiveRefresh.ts) | Подписка экрана: событие инвалидирует его запросы, выбор сортировки сохраняется | `BR-DISC-1`, `BR-VOTE-4`, `BR-LIFE-7` |
 | [`web/src/features/auth/`](../web/src/features/auth/) | Вход и регистрация, клиентские подсказки тех же правил, фото одной multipart-формой уже вырезанным квадратом | `BR-JOIN-1`, `BR-WEB-7`, `BR-WEB-9` |
 | [`web/src/features/membership/`](../web/src/features/membership/) | Своя заявка и её состояния, очередь заявок с фото заявителя, прогрессом до порога и голосом | `BR-JOIN-4`, `BR-JOIN-5`, `BR-WEB-3`, `BR-WEB-12` |
-| [`web/src/features/proposal/`](../web/src/features/proposal/) | Раздел «Предложения» со своей сортировкой, «Ждёт оценки» (только пока идёт обсуждение), внесение предложения с выбором вида работы, карточка с голосом и метками, архив решения после голосования; у постоянной работы вместо потолка — ставка в сутки | `BR-RANK-4`–`BR-RANK-6`, `BR-WEB-8`, `BR-WEB-15`, `BR-OVER-2`, `BR-BUDGET-2`, `BR-BUDGET-11`, `BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`, `BR-REL-3`, `BR-LIFE-2`, `BR-WORK-1`, `BR-WORK-2` |
+| [`web/src/features/proposal/`](../web/src/features/proposal/) | Раздел «Предложения» со своей сортировкой, «Ждёт оценки» (только пока идёт обсуждение), внесение предложения с выбором вида работы, карточка с голосом и метками, архив решения после голосования; у разовой работы необязательный потолок, у постоянной — ставка в сутки и необязательный месячный бюджет | `BR-RANK-4`–`BR-RANK-6`, `BR-WEB-8`, `BR-WEB-15`, `BR-OVER-2`, `BR-BUDGET-2`, `BR-BUDGET-11`, `BR-BUDGET-12`, `BR-BUDGET-13`, `BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`, `BR-REL-3`, `BR-LIFE-2`, `BR-WORK-1`, `BR-WORK-2` |
 | [`web/src/features/discussion/`](../web/src/features/discussion/) | Дерево сообщений в присланном порядке, ответы, метки «по делу»; решённое предложение — только для чтения, форма нового сообщения не рендерится | `BR-DISC-1`–`BR-DISC-3`, `BR-DISC-7`, `BR-REL-1`, `BR-LIFE-2`, `BR-WEB-15` |
-| [`web/src/features/legitimacy/`](../web/src/features/legitimacy/) | Кандидаты с ценой и поддержкой (без репутации — она не участвует в порядке, `BR-REP-3`), лидер со шкалой поддержки, выдвижение, передача и отзыв доверия — отдельно по предложению и по задаче; у закрытой задачи и решённого предложения блок возвращает `null` и доску не запрашивает; своя кандидатура показана состоянием «поддержка у вас», а не кнопкой; по постоянной работе выдвижение идёт без цены | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-1`, `BR-LEADER-3`, `BR-LEADER-10`, `BR-BUDGET-8`, `BR-BUDGET-11`, `BR-TASK-5`, `BR-LIFE-2`, `BR-WEB-5`, `BR-WEB-15` |
-| [`web/src/features/task/`](../web/src/features/task/) | `TaskListScreen` — раздел «Задачи» со своей сортировкой, вкладками «Разовые / Постоянные», прогрессом ветки и раскрытием дерева; `TaskScreen` — страница задачи: отчёты в их порядке, файлы со скачиванием через API, комментарии с ответом лидера, готовые `budget`/`spent`/`remaining`, публикация отчёта и траты, дерево подзадач, благодарность за задачу; у закрытой задачи легитимности и бюджета нет, а шапка говорит «работа закрыта», а не «ждём кандидата»; у постоянной работы вместо закрытия — `StandingSection`: ставка, срок, подписчики, своя доля, недобор, подтверждение, претензия и голос по ней | `BR-TASK-2`, `BR-TASK-3`, `BR-TASK-5`, `BR-TASK-7`, `BR-RANK-5`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-SUB-8`, `BR-RECOG-3`, `BR-WEB-8`, `BR-WEB-15`, `BR-WORK-2`–`BR-WORK-7`, `BR-VOTE-17` |
+| [`web/src/features/legitimacy/`](../web/src/features/legitimacy/) | Кандидаты с ценой и поддержкой (без репутации — она не участвует в порядке, `BR-REP-3`), лидер со шкалой поддержки, выдвижение, передача и отзыв доверия — отдельно по предложению и по задаче; у закрытой задачи и решённого предложения блок возвращает `null` и доску не запрашивает; своя кандидатура показана состоянием «поддержка у вас», а не кнопкой; цена разовой работы допускает пусто и `0` и подписана по-разному, по постоянной работе выдвижение идёт без цены | `BR-LEGIT-2`–`BR-LEGIT-5`, `BR-LEADER-1`, `BR-LEADER-3`, `BR-LEADER-10`, `BR-BUDGET-8`, `BR-BUDGET-11`, `BR-BUDGET-12`, `BR-TASK-5`, `BR-LIFE-2`, `BR-WEB-5`, `BR-WEB-15` |
+| [`web/src/features/task/`](../web/src/features/task/) | `TaskListScreen` — раздел «Задачи» со своей сортировкой, вкладками «Разовые / Постоянные», прогрессом ветки и раскрытием дерева; у работы без денег метки бюджета нет вовсе; `TaskScreen` — страница задачи: отчёты в их порядке, файлы со скачиванием через API, комментарии с ответом лидера, готовые `budget`/`spent`/`remaining` (и `monthRemaining` у постоянной работы), публикация отчёта, траты по `canSpend`, дерево подзадач, благодарность за задачу; денежный блок рисуется только при присланном бюджете; у закрытой задачи легитимности и бюджета нет, а шапка говорит «работа закрыта», а не «ждём кандидата»; у постоянной работы вместо закрытия — `StandingSection`: ставка, срок, подписчики, своя доля, недобор, подтверждение, претензия и голос по ней | `BR-TASK-2`, `BR-TASK-3`, `BR-TASK-5`, `BR-TASK-7`, `BR-RANK-5`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-LIFE-7`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-BUDGET-12`, `BR-BUDGET-13`, `BR-BUDGET-14`, `BR-SUB-8`, `BR-RECOG-3`, `BR-WEB-8`, `BR-WEB-15`, `BR-WORK-2`–`BR-WORK-7`, `BR-VOTE-17` |
 | [`web/src/features/subtask/`](../web/src/features/subtask/) | `SubtaskTreeSection` и `SubtaskList`: плоское дерево по `depth`, стадии с сервера, прогресс «закрыто из всего», форма декомпозиции; `SubtaskScreen` — карточка подзадачи с отчётами, метками, файлами, кнопками «заявить готовность» / «подтвердить закрытие» / «вернуть в работу», назначением и снятием исполнителя и благодарностью за подзадачу | `BR-SUB-1`–`BR-SUB-9`, `BR-WEB-3`, `BR-WEB-8`, `BR-DISC-8`, `BR-RECOG-3` |
 | [`web/src/features/report/ReportBlock.tsx`](../web/src/features/report/ReportBlock.tsx) | Один отчёт, общий для задачи и подзадачи: текст, файлы, метки, комментарии с ответом ведущего одним уровнем, публикация одной multipart-формой; подпись ведущего задаёт место показа | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-SUB-4`, `BR-DISC-8` |
 | [`web/src/features/closure/`](../web/src/features/closure/) | `TaskClosureSection` внутри страницы задачи: запуск закрытия лидером, голос «выполнено / нет»; нелидеру — только правило закрытия, без подсказки об отсутствующей кнопке; начисленной репутации блок не обещает — её даёт только признание | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1`, `BR-WEB-5`, `BR-WEB-15` |
@@ -395,9 +395,11 @@ push-уведомления, офлайн-режим, защита от сгов
 отбирает строки по присланному `task.kind` — правило «что показывать» остаётся на
 сервере.
 
-Строка постоянной работы показывает ставку в сутки, число подписчиков и недобор
-вместо потолка: у неё нет бюджета, и потолок в ней был бы нулём, то есть ложью.
-На странице вместо блока закрытия — `StandingSection`
+Строка постоянной работы показывает ставку в сутки, число подписчиков и недобор;
+денежный бюджет месяца — отдельной меткой и только если он есть, потому что
+нулевой блок читался бы как «деньги есть, просто потратить нельзя»
+(`BR-BUDGET-13`, `BR-WEB-15`). На странице вместо блока закрытия —
+`StandingSection`
 ([`TaskScreen.tsx`](../web/src/features/task/TaskScreen.tsx)): ставка, срок или
 бессрочность, подписчики, своя доля, недобор, кнопка подтверждения для держателя,
 подписка для остальных и разбор претензии с голосом «продолжать / прекратить».
@@ -407,10 +409,23 @@ push-уведомления, офлайн-режим, защита от сгов
 
 Форма предложения спрашивает вид работы и меняет остальные поля от ответа
 ([`NewProposalScreen.tsx`](../web/src/features/proposal/NewProposalScreen.tsx),
-`BR-WORK-1`, `BR-WORK-2`): у разовой — потолок бюджета, у постоянной — ставка в
-сутки, обязанности и необязательный срок. Поле потолка у постоянной работы не
-просто пустое, а отсутствует: иначе человек решил бы, что потолок всё-таки нужен,
-и заполнил бы его.
+`BR-WORK-1`, `BR-WORK-2`, `BR-BUDGET-13`): у разовой — необязательный потолок
+бюджета, у постоянной — ставка в сутки, обязанности, необязательный срок и
+необязательный месячный бюджет. Пустое поле уходит на сервер как `null`, а ноль
+отклоняется: «денег нет» и «ноль рублей» — разные состояния (`BR-BUDGET-12`).
+Поле потолка у постоянной работы не просто пустое, а отсутствует: иначе человек
+решил бы, что потолок всё-таки нужен, и заполнил бы его.
+
+**Денежный блок — только по присланному бюджету.** `TaskScreen` рисует бюджет,
+потраченное и остаток лишь тогда, когда сервер прислал `budget != null`
+(`BR-WEB-5`, `BR-WEB-15`, `BR-BUDGET-12`); у работы без денег не появляется ни
+нулей, ни прочерков, а блок отчётов остаётся на месте. Остаток месяца постоянной
+работы приходит готовым числом (`monthRemaining`) и на клиенте не считается: сам
+клиент не знает границы месяца (`BR-BUDGET-14`). Форма траты показывается по
+`canSpend`, а не по `canReport`: у работы без денег отчёт публиковать можно, а
+тратить — нет. В `LegitimacySection` пустая цена и `0` подписаны по-разному
+(«цена не названа» и «бесплатно»), иначе «согласен с потолком» и «бесплатно»
+слились бы в одно (`BR-BUDGET-9`, `BR-BUDGET-12`).
 
 ### Дерево подзадач на веб-клиенте
 
@@ -439,10 +454,13 @@ push-уведомления, офлайн-режим, защита от сгов
 `hidden` молча перебивался бы стилем.
 
 Своя кандидатура показана состоянием «ваша поддержка у вас», а не недоступной
-кнопкой: передать доверие себе нельзя никогда (`BR-LEGIT-5`). По постоянной
-работе форма выдвижения не спрашивает цену и отправляет `null` — цены кандидата
-у неё нет, стоимость выражается ставкой в сутки (`BR-LEADER-1`,
-`BR-BUDGET-11`), поэтому и карточка показывает ставку, а не «0 ₽ потолок».
+кнопкой: передать доверие себе нельзя никогда (`BR-LEGIT-5`). По разовой работе
+поле цены необязательно: пусто — «согласен с потолком», `0` — «бесплатно», `> 0`
+— своя цена не выше потолка (`BR-BUDGET-12`); карточка подписывает пусто и ноль
+по-разному (`BR-BUDGET-9`). По постоянной работе форма выдвижения не спрашивает
+цену и отправляет `null` — цены кандидата у неё нет, стоимость выражается
+ставкой в сутки (`BR-LEADER-1`, `BR-BUDGET-11`), поэтому и карточка показывает
+ставку, а не «0 ₽ потолок».
 Бейдж «Ждёт оценки» остаётся только у обсуждаемого предложения (`BR-REL-3`):
 у решённого он был бы ложным сигналом.
 
@@ -596,11 +614,11 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/proposal/domain/Proposal.java`](../backend/src/main/java/ru/peerflow/proposal/domain/Proposal.java), [`ProposalStage.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalStage.java), [`WorkKind.java`](../backend/src/main/java/ru/peerflow/proposal/domain/WorkKind.java), [`WorkTerms.java`](../backend/src/main/java/ru/peerflow/proposal/domain/WorkTerms.java) | Агрегат предложения: вид работы (`ONE_OFF`/`STANDING`), бюджет или ставка, обязанности, срок, стадия `DISCUSSION`/`ACCEPTED`/`REJECTED`, голоса, метки «по делу»; `create` требует действующего члена, у разовой — положительный потолок, у постоянной — положительную ставку и непустые обязанности; `react` запрещает метку своего предложения и запись после решения | `BR-LIFE-1`, `BR-LIFE-2`, `BR-BUDGET-2`, `BR-VOTE-1`, `BR-REL-1`, `BR-TASK-1`, `BR-WORK-1`, `BR-WORK-2` |
+| [`…/proposal/domain/Proposal.java`](../backend/src/main/java/ru/peerflow/proposal/domain/Proposal.java), [`ProposalStage.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalStage.java), [`WorkKind.java`](../backend/src/main/java/ru/peerflow/proposal/domain/WorkKind.java), [`WorkTerms.java`](../backend/src/main/java/ru/peerflow/proposal/domain/WorkTerms.java) | Агрегат предложения: вид работы (`ONE_OFF`/`STANDING`), необязательный потолок или необязательный месячный бюджет, ставка, обязанности, срок, стадия `DISCUSSION`/`ACCEPTED`/`REJECTED`, голоса, метки «по делу»; `create` требует действующего члена, у разовой — `null` или положительный потолок, у постоянной — положительную ставку, непустые обязанности и `null` или положительный месячный бюджет; `react` запрещает метку своего предложения и запись после решения | `BR-LIFE-1`, `BR-LIFE-2`, `BR-BUDGET-2`, `BR-BUDGET-12`, `BR-BUDGET-13`, `BR-VOTE-1`, `BR-REL-1`, `BR-TASK-1`, `BR-WORK-1`, `BR-WORK-2` |
 | [`…/proposal/domain/ProposalReaction.java`](../backend/src/main/java/ru/peerflow/proposal/domain/ProposalReaction.java) | Метка «по делу» на предложении: одна на человека, вид `UP` / `DOWN` | `BR-REL-1`, `BR-RANK-6` |
 | [`…/proposal/domain/DecisionVote.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionVote.java), [`DecisionTally.java`](../backend/src/main/java/ru/peerflow/proposal/domain/DecisionTally.java) | Голос «делаем / не делаем» и сводка голосов | `BR-VOTE-4`, `BR-VOTE-13` |
 | [`…/proposal/domain/VotingRules.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingRules.java), [`VotingOutcome.java`](../backend/src/main/java/ru/peerflow/proposal/domain/VotingOutcome.java) | Правило закрытия голосования: срок, досрочное закрытие при активности и перевесе, отказ без голосов | `BR-VOTE-9`–`BR-VOTE-12`, `BR-LIMIT-5`, `BR-LIMIT-6` |
-| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список предложений без решения со своими сортировками, карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований; при `ACCEPT` — создание задачи с тем же видом работы и перенос кандидатур (ровно одной); `memberVotes` — голоса конкретного человека по предложениям сообщества со сверкой сроков на чтении | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-VOTE-16`, `BR-REL-1`–`BR-REL-3`, `BR-TASK-1`, `BR-WORK-1` |
+| [`…/proposal/service/ProposalService.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalService.java) | Создание, список предложений без решения со своими сортировками (по бюджету — работы без бюджета последними, при равенстве свежее выше), карточка, голосование, метки «по делу», один `now` на список; ленивое закрытие истёкших голосований; при `ACCEPT` — создание задачи с тем же видом работы и перенос кандидатур (ровно одной); `memberVotes` — голоса конкретного человека по предложениям сообщества со сверкой сроков на чтении | `BR-OVER-2`, `BR-RANK-4`–`BR-RANK-6`, `BR-VOTE-4`, `BR-VOTE-16`, `BR-REL-1`–`BR-REL-3`, `BR-TASK-1`, `BR-WORK-1`, `BR-BUDGET-12` |
 | [`…/proposal/web/dto/MemberVoteResponse.java`](../backend/src/main/java/ru/peerflow/proposal/web/dto/MemberVoteResponse.java) | Строка блока «голоса по предложениям»: предложение, тема, стадия, сторона, перевес, состояние голосования, срок и задача | `BR-VOTE-16`, `BR-WEB-13` |
 | [`…/proposal/service/ProposalSort.java`](../backend/src/main/java/ru/peerflow/proposal/service/ProposalSort.java) | Разбор параметра `sort`: `relevant`, `budget`, `new`; неизвестное значение — ошибка клиента | `BR-RANK-4` |
 | [`…/proposal/web/ProposalController.java`](../backend/src/main/java/ru/peerflow/proposal/web/ProposalController.java) | `GET /api/proposals?sort=`, `GET /api/proposals/{id}`, `POST /api/proposals`, `POST /api/proposals/{id}/votes`, `POST /api/proposals/{id}/marks`; только предложения без решения — задачи живут на своём адресе | `BR-OVER-2`, `BR-RANK-5`, `BR-RANK-6`, `BR-VOTE-4`, `BR-REL-1` |
@@ -610,7 +628,7 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 
 | Место в коде | Что делает | Отношение к требованиям |
 |---|---|---|
-| [`…/task/domain/Task.java`](../backend/src/main/java/ru/peerflow/task/domain/Task.java), [`TaskStage.java`](../backend/src/main/java/ru/peerflow/task/domain/TaskStage.java), [`TaskEndReason.java`](../backend/src/main/java/ru/peerflow/task/domain/TaskEndReason.java) | Отдельный агрегат работы: ссылка на предложение, потолок, цена лидера, стадия `IN_WORK`/`CLOSED`, причина окончания `COMPLETED`/`TERMINATED`/`TERM_EXPIRED`; `openClosure`, `abortClosure`, `assignTaskBudget`, `close(now, reason)`; `kind()` и `rate()` читают вид и ставку через предложение; закрытие не в работе запрещено, причина пишется один раз | `BR-TASK-1`, `BR-TASK-2`, `BR-TASK-4`, `BR-TASK-5`, `BR-TASK-6`, `BR-TASK-7`, `BR-LIFE-8`, `BR-WORK-1`, `BR-WORK-7` |
+| [`…/task/domain/Task.java`](../backend/src/main/java/ru/peerflow/task/domain/Task.java), [`TaskStage.java`](../backend/src/main/java/ru/peerflow/task/domain/TaskStage.java), [`TaskEndReason.java`](../backend/src/main/java/ru/peerflow/task/domain/TaskEndReason.java) | Отдельный агрегат работы: ссылка на предложение, nullable-потолок (`ceiling()`), nullable-бюджет лидера, стадия `IN_WORK`/`CLOSED`, причина окончания `COMPLETED`/`TERMINATED`/`TERM_EXPIRED`; `openClosure`, `abortClosure`, `assignTaskBudget` (пусто → потолок, `0` → нет бюджета, `> 0` → цена), `close(now, reason)`; `kind()`, `rate()` и `monthlyBudget()` читают вид, ставку и месячный бюджет через предложение; закрытие не в работе запрещено, причина пишется один раз | `BR-TASK-1`, `BR-TASK-2`, `BR-TASK-4`, `BR-TASK-5`, `BR-TASK-6`, `BR-TASK-7`, `BR-LIFE-8`, `BR-WORK-1`, `BR-WORK-7`, `BR-BUDGET-12`, `BR-BUDGET-13` |
 | [`…/task/domain/ClosureVote.java`](../backend/src/main/java/ru/peerflow/task/domain/ClosureVote.java), [`ClosureTally.java`](../backend/src/main/java/ru/peerflow/task/domain/ClosureTally.java) | Голос «выполнено / нет» и его сводка по задаче | `BR-LIFE-9`, `BR-VOTE-5` |
 | [`…/task/service/TaskService.java`](../backend/src/main/java/ru/peerflow/task/service/TaskService.java) | Список задач в работе и карточка: прогресс подзадач из агрегата, приведение легитимности и закрытия при чтении; флаги `leader` и `canDecompose` для текущего человека | `BR-TASK-2`, `BR-TASK-3`, `BR-TASK-4`, `BR-SUB-8` |
 | [`…/task/service/ClosureService.java`](../backend/src/main/java/ru/peerflow/task/service/ClosureService.java) | Запуск закрытия лидером, голосование, итог, начисление репутации, сброс голосов при смене лидера | `BR-LIFE-8`, `BR-LIFE-9`, `BR-VOTE-5`, `BR-REP-1` |
@@ -640,7 +658,7 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`…/standing/domain/ComplaintOutcome.java`](../backend/src/main/java/ru/peerflow/standing/domain/ComplaintOutcome.java) | Итог голосования по претензии: те же срок и пороги, что у решения о работе, но при равенстве и нуле голосов работа продолжается | `BR-VOTE-17`, `BR-VOTE-9`–`BR-VOTE-12` |
 | [`…/standing/service/StandingSubscriptionService.java`](../backend/src/main/java/ru/peerflow/standing/service/StandingSubscriptionService.java) | Подписка и отписка, проверка нормы признания (с учётом новой доли), запрет подписки на свою работу, деление ставки, `dailyCostOf` — сколько нормы занято подписками | `BR-WORK-3`, `BR-WORK-8` |
 | [`…/standing/service/StandingPayService.java`](../backend/src/main/java/ru/peerflow/standing/service/StandingPayService.java) | Оплата при чтении: прошедшие подтверждённые периоды, по жесту признания на каждого подписчика за период, идемпотентно по `(subject, period_start, from)`; `shortfallOf` | `BR-WORK-4`, `BR-WORK-6`, `BR-REP-1` |
-| [`…/standing/service/StandingWorkService.java`](../backend/src/main/java/ru/peerflow/standing/service/StandingWorkService.java) | Одна сверка при чтении: оплата → претензия → уход держателя → срок; подтверждение периода, претензия, голос, состояние для карточки | `BR-WORK-4`–`BR-WORK-7`, `BR-VOTE-17` |
+| [`…/standing/service/StandingWorkService.java`](../backend/src/main/java/ru/peerflow/standing/service/StandingWorkService.java) | Одна сверка при чтении: оплата → претензия → уход держателя → срок; подтверждение периода, претензия, голос, состояние для карточки с месячным бюджетом и остатком месяца | `BR-WORK-4`–`BR-WORK-7`, `BR-VOTE-17`, `BR-BUDGET-13` |
 | [`…/standing/web/dto/ComplaintVoteRequest.java`](../backend/src/main/java/ru/peerflow/standing/web/dto/ComplaintVoteRequest.java) | Тело голоса по претензии: `terminate` — «прекратить» или «продолжать» | `BR-VOTE-17` |
 
 **Тип, а не сущность.** Постоянная работа — это задача с `kind = STANDING`, а не
@@ -649,17 +667,22 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 каждое из них. Вид и ставка живут у предложения, потому что их утверждает то же
 голосование «делаем» и после решения они не меняются (`BR-WORK-2`, `BR-LIFE-4`);
 `Task.kind()` и `Task.rate()` читают их через предложение так же, как
-`Task.getCeiling()` читает потолок (`BR-TASK-6`). Поэтому `V22` не добавляет
+`Task.ceiling()` читает потолок (`BR-TASK-6`). Поэтому `V22` не добавляет
 `task.kind` и `task.rate`: копия в задаче стала бы вторым источником правды ровно
 там, где меняться уже нельзя.
 
-**Почему потолок равен нулю.** У постоянной работы бюджета нет (`BR-BUDGET-11`),
-а `proposal.budget` остаётся обязательным числом: его читают сортировка, отчёты и
-ответ клиента. Ноль — явный признак «потолка нет», и связка
-`ck_proposal_work` держит согласованность: либо потолок и ни ставки, ни
-обязанностей, либо ставка, обязанности и никакого потолка. Трата, закрытие
-«выполнено / не выполнено» и цена кандидата у постоянной работы отклоняются
-(`BR-BUDGET-11`, `BR-WORK-7`).
+**Бюджет необязателен.** У работы может не быть денег вовсе: `proposal.budget`
+разовой работы и `proposal.monthly_budget` постоянной допускают `NULL`, и это
+отдельное состояние, а не ноль — «денег нет» и «ноль рублей» значат разное
+(`BR-BUDGET-12`). Поэтому `V23` снимает `NOT NULL` с `proposal.budget` и
+переводит прежние `budget = 0` в `NULL`: ноль был технической заглушкой у
+постоянной работы, и после появления месячного бюджета (`BR-BUDGET-13`) он стал
+бы вторым значением того же смысла. Связка `ck_proposal_work` держит
+согласованность вида и стоимости: у разовой — `budget` (`NULL` или `> 0`) и нет
+ставки; у постоянной — ставка `> 0`, обязанности, `monthly_budget` (`NULL` или
+`> 0`) и никакого потолка. Трата по работе без денег отклоняется, закрытие
+«выполнено / не выполнено» у постоянной работы — тоже (`BR-BUDGET-11`,
+`BR-WORK-7`).
 
 **Подписка — часть нормы, а не отдельный кошелёк.** Сумма подписок члена не
 превышает его дневную норму признания, поэтому подписки конкурируют между собой
@@ -810,7 +833,7 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 |---|---|---|
 | [`…/legitimacy/domain/LegitimacyEvent.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LegitimacyEvent.java), [`LegitimacyEventKind.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LegitimacyEventKind.java) | Событие журнала «передал / отозвал»; `seq` (identity) задаёт порядок, а не время | `BR-LEGIT-2`, `BR-LEGIT-5` |
 | [`…/legitimacy/domain/LegitimacyStanding.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LegitimacyStanding.java) | Свёртка журнала в текущее состояние: кому передано, кто поддерживает кандидата, сколько всего передано | `BR-LEGIT-3`, `BR-LEGIT-6` |
-| [`…/legitimacy/domain/Candidate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/Candidate.java) | Кандидат в лидеры конкретной задачи и его цена | `BR-LEADER-1`, `BR-LEADER-8`, `BR-BUDGET-8` |
+| [`…/legitimacy/domain/Candidate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/Candidate.java) | Кандидат в лидеры конкретной задачи и его цена тремя состояниями: пусто — «согласен с потолком», `0` — «бесплатно», `> 0` — своя цена не выше потолка | `BR-LEADER-1`, `BR-LEADER-8`, `BR-BUDGET-8`, `BR-BUDGET-12` |
 | [`…/legitimacy/domain/Candidacy.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/Candidacy.java) | Кандидатура по предложению, пока задачи ещё нет; при решении «делаем» переезжает в `candidate` | `BR-LEADER-1`, `BR-LEADER-2`, `BR-TASK-1` |
 | [`…/legitimacy/domain/LeaderElection.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderElection.java) | Выбор лидера: поддержка → устойчивый случайный ключ пары «предмет + человек»; обгон только при строго большей поддержке | `BR-LEGIT-4`, `BR-LEADER-4`, `BR-LEADER-9` |
 | [`…/legitimacy/domain/LeaderMandate.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/LeaderMandate.java), [`MandateEndReason.java`](../backend/src/main/java/ru/peerflow/legitimacy/domain/MandateEndReason.java) | Мандат лидера: изначальная поддержка, завершение по `OVERTAKEN` / `UNSUPPORTED` / `TASK_CLOSED` | `BR-LEADER-3`, `BR-LEADER-9`, `BR-LEADER-10`, `BR-LIFE-9` |
@@ -939,8 +962,9 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 | [`…/report/domain/ReportReaction.java`](../backend/src/main/java/ru/peerflow/report/domain/ReportReaction.java), [`ReportCommentReaction.java`](../backend/src/main/java/ru/peerflow/report/domain/ReportCommentReaction.java) | Метки «по делу» на отчёте и комментарии: только счётчики, порядок отчётов не меняют | `BR-REL-1`, `BR-REL-4` |
 | [`…/report/domain/Attachment.java`](../backend/src/main/java/ru/peerflow/report/domain/Attachment.java) | Файл отчёта: отчёт, автор, путь на диске, имя, тип, размер | `BR-LIFE-7` |
 | [`…/report/domain/BudgetExpense.java`](../backend/src/main/java/ru/peerflow/report/domain/BudgetExpense.java) | Одна трата бюджета задачи: кто, сколько, на что и в рамках какого мандата | `BR-BUDGET-4`, `BR-BUDGET-7` |
+| [`…/report/domain/BudgetMonth.java`](../backend/src/main/java/ru/peerflow/report/domain/BudgetMonth.java) | Границы календарного месяца UTC (`startOf`, `nextStartOf`) для месячного бюджета постоянной работы: неполный месяц не делится по дням, остаток сгорает на границе | `BR-BUDGET-13`, `BR-BUDGET-14` |
 | [`…/report/service/ReportStorage.java`](../backend/src/main/java/ru/peerflow/report/service/ReportStorage.java) | Запись файла на диск, белый список расширений, лимит 10 МБ | `BR-LIFE-7`, `BR-BUDGET-5` |
-| [`…/report/service/ReportService.java`](../backend/src/main/java/ru/peerflow/report/service/ReportService.java) | Публикация отчёта под задачей и под подзадачей (текст и/или файл в одной транзакции), чтение отчётов, остаток бюджета, запись траты, комментарии и метки, выдача файла; право на отчёт даёт `SubtaskAccess` | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-SUB-4`, `BR-SUB-6` |
+| [`…/report/service/ReportService.java`](../backend/src/main/java/ru/peerflow/report/service/ReportService.java) | Публикация отчёта под задачей и под подзадачей (текст и/или файл в одной транзакции), чтение отчётов, остаток бюджета (у разовой — от мандата, у постоянной — от месяца, `BR-BUDGET-13`), запись траты с отказом работе без бюджета, комментарии и метки, выдача файла; право на отчёт даёт `SubtaskAccess` | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-BUDGET-4`, `BR-BUDGET-5`, `BR-BUDGET-12`, `BR-BUDGET-14`, `BR-SUB-4`, `BR-SUB-6` |
 | [`…/report/web/ReportController.java`](../backend/src/main/java/ru/peerflow/report/web/ReportController.java) | `GET /api/tasks/{id}/report`, `POST /api/tasks/{id}/reports` (multipart), `GET /api/tasks/{taskId}/subtasks/{subtaskId}/report`, `POST …/reports`, `POST /api/tasks/{id}/expenses`, `POST /api/reports/{id}/comments`, `POST /api/reports/{id}/marks`, `POST /api/reports/{id}/comments/{commentId}/marks`, `GET /api/attachments/{id}` | `BR-LIFE-7`, `BR-REPORT-2`, `BR-BUDGET-4`, `BR-PRIV-1`, `BR-SUB-4` |
 
 **Правило отчёта.** Отчёт — отдельная запись под задачей или под подзадачей, а
@@ -979,16 +1003,33 @@ Push-уведомления, офлайн-режим и PWA осознанно �
 сервером как `max(0, бюджет − потрачено)` и приходит готовым числом. Считать
 его на клиенте значило бы иметь два разных остатка на двух экранах. Тратить
 может только действующий лидер (`BR-BUDGET-4`, `BR-LEGIT-4`), и трата не может
-превысить остаток.
+превысить остаток. У работы без денег бюджета, остатка и денежного блока нет
+вовсе: `Report.budget` и `Report.remaining` приходят `null`, `canSpend` —
+`false` (`BR-BUDGET-12`, `BR-WEB-15`).
 
-**Две суммы вместо одной.** У задачи две разные величины, и путать их нельзя:
-`task.ceiling` — **потолок**, утверждённый сообществом (`BR-BUDGET-2`,
-`BR-BUDGET-3`), он не меняется никогда; `task.task_budget` — **цена
-действующего лидера** (`BR-LIFE-6`), которую тот назвал при выдвижении
-(`BR-BUDGET-8`). Кандидат задаёт цену в `candidate.price`, и она не может
-превышать потолок; при выдаче мандата цена победителя становится
-`task.task_budget`. Пока лидера нет, бюджет задачи пуст, а отчёт показывает
-потолок как ожидаемый бюджет (`BR-BUDGET-10`) — тратить всё равно некому.
+**Две суммы вместо одной.** У разовой задачи две разные величины, и путать их
+нельзя: `task.ceiling` — **потолок**, утверждённый сообществом
+(`BR-BUDGET-2`, `BR-BUDGET-3`), он не меняется никогда; `task.task_budget` —
+**цена действующего лидера** (`BR-LIFE-6`), которую тот назвал при выдвижении
+(`BR-BUDGET-8`, `BR-BUDGET-12`). Оба значения nullable: у работы без денег
+потолка нет, а бюджет задачи пуст. Кандидат задаёт цену в `candidate.price`
+тремя состояниями: пусто — «согласен с потолком», `0` — «бесплатно», `> 0` —
+своя цена не выше потолка, если он есть. При выдаче мандата
+`Task.assignTaskBudget` переводит их однозначно: пусто — бюджет равен потолку
+(может остаться `NULL`), `0` — бюджета нет, `> 0` — бюджет равен цене. Пока
+лидера нет, бюджет задачи пуст, а отчёт показывает потолок как ожидаемый бюджет
+(`BR-BUDGET-10`) — тратить всё равно некому.
+
+**Месячный бюджет постоянной работы.** У постоянной работы денежный контур
+отдельный: `proposal.monthly_budget` — сумма на календарный месяц
+(`BR-BUDGET-13`), которая выделяется работе, а не держателю. Остаток считается
+не по мандату, а по месяцу: `BudgetExpenseRepository.totalSpentInMonth` берёт все
+траты работы в границах календарного месяца UTC, чьи бы мандаты их ни записали,
+и сервер отдаёт готовое `remaining` (`BR-BUDGET-14`). Границы месяца считает
+`BudgetMonth.startOf`/`nextStartOf`, поэтому неполный месяц не делится
+пропорционально дням, а непотраченный остаток сгорает: граница месяца просто
+сдвигает окно, и прошлые траты остаются в журнале как история. Смена держателя
+месяц не пересоздаёт — бюджет принадлежит работе.
 
 **Траты принадлежат мандату.** `budget_expense.mandate_id` привязывает трату к
 попытке выполнить задачу, а не к задаче целиком. Поэтому после смены лидера
@@ -1150,6 +1191,7 @@ Flyway накатывает неприменённое до старта кон�
 | `V20__report_owner.sql` | `report.task_id` стал nullable, добавлены `report.subtask_id` (FK) и `report.author_role` с проверкой; `CHECK` «ровно один владелец», индекс `(subtask_id, created_at)` | `BR-LIFE-7`, `BR-SUB-4` |
 | `V21__recognition.sql` | `recognition_gift` (дающий, получатель, вид и адрес работы, очки «> 0», время; запрет «себе», индексы по получателю и дающему) и `recognition_account` (день последней выдачи, остаток); `reputation_ledger.recognition_gift_id` с `UNIQUE`, `task_id` стал nullable, `CHECK` «работа или жест», прежний `UNIQUE (task_id)` удалён, `ck_reputation_reason` расширен до `('TASK_CLOSED','RECOGNITION')` | `BR-RECOG-1`–`BR-RECOG-4`, `BR-REP-1` |
 | `V22__standing_work.sql` | `proposal.kind` (`ONE_OFF`/`STANDING`), `proposal.rate` («> 0 или пусто»), `proposal.duties`, `proposal.term_end`, связка `ck_proposal_work` «потолок или ставка»; `task.end_reason` (`COMPLETED`/`TERMINATED`/`TERM_EXPIRED`) и `CHECK` «причина есть ровно у закрытой задачи»; `standing_subscription` (`UNIQUE (task_id, member_id)`), `standing_period` (`UNIQUE (task_id, period_start)`, период — сутки UTC), `standing_complaint` (одна открытая на задачу частичным индексом) и `standing_complaint_vote` (`UNIQUE (complaint_id, member_id)`); `recognition_gift.period_start` и частичная уникальность `(subject_id, period_start, from_member_id)`; `candidate.price` и `candidacy.price` стали nullable («> 0 или пусто»); `ck_leader_mandate_reason` расширен на `CONFIRMATION_MISSED` | `BR-WORK-1`–`BR-WORK-8`, `BR-TASK-6`, `BR-TASK-7`, `BR-BUDGET-11`, `BR-VOTE-17`, `BR-RECOG-2` |
+| `V23__optional_budget.sql` | Сняты `ck_proposal_budget_positive` и прежняя `ck_proposal_work`; `proposal.budget` стал nullable, прежние `budget = 0` переведены в `NULL`; добавлен `proposal.monthly_budget` («> 0 или пусто»); собрана новая `ck_proposal_work` «вид ↔ стоимость»; `candidate.price` и `candidacy.price` допускают `0` («пусто или `>= 0`») | `BR-BUDGET-2`, `BR-BUDGET-11`–`BR-BUDGET-14` |
 
 Соглашения для последующих миграций:
 
@@ -1171,7 +1213,7 @@ Flyway накатывает неприменённое до старта кон�
 | `app_user` | Аккаунт, профиль, статус | `BR-JOIN-*`, `BR-PRIV-2` |
 | `community` | Сообщество (в MVP одно) | `BR-JOIN-2` |
 | `join_request`, `join_vote` | Заявки на вступление и голоса | `BR-JOIN-4`, `BR-JOIN-5`, `BR-VOTE-8` |
-| `proposal` | Предложение: стадия `DISCUSSION`/`ACCEPTED`/`REJECTED`, вид работы (`ONE_OFF`/`STANDING`), потолок бюджета (`budget`) или ставка в сутки (`rate`), обязанности и срок постоянной работы | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-LIFE-4`, `BR-WORK-1`, `BR-WORK-2` |
+| `proposal` | Предложение: стадия `DISCUSSION`/`ACCEPTED`/`REJECTED`, вид работы (`ONE_OFF`/`STANDING`), необязательный потолок (`budget`), ставка в сутки (`rate`), обязанности, срок и необязательный месячный денежный бюджет (`monthly_budget`) постоянной работы | `BR-LIFE-1`, `BR-BUDGET-2`, `BR-BUDGET-12`, `BR-BUDGET-13`, `BR-LIFE-4`, `BR-WORK-1`, `BR-WORK-2` |
 | `task` | Работа по принятому предложению: стадия, цена лидера, время решения и начала закрытия, причина окончания | `BR-TASK-1`, `BR-TASK-2`, `BR-TASK-5`, `BR-TASK-6`, `BR-TASK-7` |
 | `subtask` | Дерево работы внутри задачи: родитель, заголовок, описание, исполнитель (`null` — лидер), стадия подзадачи | `BR-SUB-1`–`BR-SUB-3`, `BR-SUB-5` |
 | `proposal_decision_vote` | Голос «делаем / не делаем» | `BR-LIFE-4`, `BR-VOTE-4`, `BR-VOTE-13` |
@@ -1185,7 +1227,7 @@ Flyway накатывает неприменённое до старта кон�
 | `report`, `report_comment` | Отчёты под задачей или подзадачей (`CHECK` «ровно один владелец») и комментарии к ним; роль автора отчёта — снимок | `BR-LIFE-7`, `BR-REPORT-1`, `BR-REPORT-2`, `BR-SUB-4` |
 | `report_reaction`, `report_comment_reaction` | Метки «по делу» на отчётах и комментариях: только счётчики | `BR-REL-1`, `BR-REL-4` |
 | `attachment` | Файлы отчётов лидера (`report_id`) | `BR-LIFE-7` |
-| `budget_expense` | Журнал трат бюджета задачи, с привязкой к мандату | `BR-BUDGET-4`, `BR-BUDGET-7` |
+| `budget_expense` | Журнал трат бюджета задачи, с привязкой к мандату; у постоянной работы остаток месяца считается по всем тратам работы за календарный месяц | `BR-BUDGET-4`, `BR-BUDGET-7`, `BR-BUDGET-13`, `BR-BUDGET-14` |
 | `closure_vote` | Голос «выполнено / нет» по задаче | `BR-LIFE-9`, `BR-VOTE-5` |
 | `recognition_gift` | Переданное признание: кто, кому, за какую работу и сколько единиц; у перевода по подписке — ещё и сутки | `BR-RECOG-3`, `BR-WORK-4` |
 | `recognition_account` | Запас признания члена: день последней выдачи и остаток | `BR-RECOG-1`, `BR-RECOG-2` |
@@ -1263,10 +1305,10 @@ Get-ChildItem backend\src,web\src,android\app\src -Recurse -Include *.java,*.ts,
 Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageOrder.java -Pattern "BR-"
 ```
 
-Правило работает, потому что 147 из 149 требований упомянуты хотя бы одной
+Правило работает, потому что 150 из 152 требований упомянуты хотя бы одной
 ссылкой — в коде, тестах или конфигурации развёртывания (`BR-ENV-1` живёт в
 [`backend/compose.prod.yaml`](../backend/compose.prod.yaml)), а ссылок на
-требования — около 3300. Исключения — правила о том, чего в системе намеренно
+требования — около 3500. Исключения — правила о том, чего в системе намеренно
 нет: `BR-SPAM-2` (защита от сговора) и `BR-OVER-8` (обзорное описание
 репутации, чьи детали живут в `BR-REP-1`/`BR-RECOG-3`). Ссылка на требование —
 часть определения «сделано»: код без неё не считается реализацией правила.

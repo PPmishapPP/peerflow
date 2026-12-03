@@ -14,13 +14,15 @@ const kindOptions: Array<{ value: WorkKind; label: string }> = [
 
 /**
  * Внесение предложения (`BR-OVER-2`, `BR-BUDGET-2`, `BR-WORK-1`,
- * `BR-WORK-2`, `BR-BUDGET-11`).
+ * `BR-WORK-2`, `BR-BUDGET-11`, `BR-BUDGET-13`).
  *
  * <p>Автор выбирает вид работы, и от этого зависит вся стоимость
- * (`BR-WORK-1`). У разовой работы обязателен потолок бюджета: без него
- * сообщество не знает, сколько задача стоит, и голосовать «делаем»
- * бессмысленно. У постоянной потолка нет вовсе — вместо него ставка в сутки,
- * обязанности и срок (`BR-WORK-2`, `BR-BUDGET-11`); поле потолка при этом
+ * (`BR-WORK-1`). У разовой работы потолок необязателен: без него работа
+ * считается бесплатной, пока лидер не назовёт цену (`BR-BUDGET-2`). Пустое
+ * поле уходит как `null`, а ноль отклоняется — «денег нет» и «ноль рублей» не
+ * одно и то же (`BR-BUDGET-12`). У постоянной работы потолка нет вовсе —
+ * вместо него ставка в сутки, обязанности, срок и необязательный денежный
+ * бюджет на месяц (`BR-WORK-2`, `BR-BUDGET-13`); поле потолка при этом
  * недоступно, а не просто пустое: иначе человек решил бы, что потолок всё-таки
  * нужен, и заполнил бы его.
  *
@@ -35,6 +37,7 @@ export function NewProposalScreen() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [budget, setBudget] = useState('');
+  const [monthlyBudget, setMonthlyBudget] = useState('');
   const [rate, setRate] = useState('');
   const [duties, setDuties] = useState('');
   const [termEnd, setTermEnd] = useState('');
@@ -64,15 +67,16 @@ export function NewProposalScreen() {
     }
 
     if (kind === 'ONE_OFF') {
-      const amount = Number(budget);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        setError('Потолок бюджета обязателен и должен быть больше нуля');
+      // Пустое поле — работа без денег, а не ноль (`BR-BUDGET-12`).
+      const ceiling = parseOptionalAmount(budget, 'Потолок бюджета');
+      if (ceiling.error) {
+        setError(ceiling.error);
         return;
       }
       create.mutate({
         title: title.trim(),
         description: description.trim(),
-        budget: Math.round(amount),
+        budget: ceiling.value,
       });
       return;
     }
@@ -88,10 +92,16 @@ export function NewProposalScreen() {
       setError('Опишите обязанности постоянной работы');
       return;
     }
+    const monthly = parseOptionalAmount(monthlyBudget, 'Месячный бюджет');
+    if (monthly.error) {
+      setError(monthly.error);
+      return;
+    }
     create.mutate({
       kind: 'STANDING',
       title: title.trim(),
       description: description.trim(),
+      monthlyBudget: monthly.value,
       rate: Math.round(daily),
       duties: duties.trim(),
       // Дата без времени — полночь UTC: срок у работы дневной, а не часовой.
@@ -154,7 +164,7 @@ export function NewProposalScreen() {
           <Field
             id="proposal-budget"
             label="Потолок бюджета, ₽"
-            hint="Больше этой суммы задача стоить не может; сообщество утверждает потолок вместе с решением"
+            hint="Необязателен: пусто — работа без денег. Больше этой суммы задача стоить не может"
           >
             {({ id, describedBy }) => (
               <TextInput
@@ -188,6 +198,25 @@ export function NewProposalScreen() {
                   aria-describedby={describedBy}
                   value={rate}
                   onChange={(event) => setRate(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              id="proposal-monthly-budget"
+              label="Денежный бюджет на месяц, ₽"
+              hint="Необязателен: пусто — работа без денег. Сумма выделяется работе на каждый календарный месяц"
+            >
+              {({ id, describedBy }) => (
+                <TextInput
+                  id={id}
+                  name="monthlyBudget"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  aria-describedby={describedBy}
+                  value={monthlyBudget}
+                  onChange={(event) => setMonthlyBudget(event.target.value)}
                 />
               )}
             </Field>
@@ -235,4 +264,26 @@ export function NewProposalScreen() {
       </form>
     </div>
   );
+}
+
+/**
+ * Разбирает необязательную денежную сумму (`BR-BUDGET-12`).
+ *
+ * <p>Пусто — `null` («денег нет»), а не ноль: сервер различает эти состояния, и
+ * клиент не должен превращать одно в другое. Ноль — ошибка: «ноль рублей» не
+ * бывает, бесплатность выражается отсутствием суммы.
+ */
+function parseOptionalAmount(
+  raw: string,
+  field: string,
+): { value: number | null; error: null } | { value: null; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { value: null, error: null };
+  }
+  const amount = Number(trimmed);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { value: null, error: `${field} должен быть больше нуля или пустым` };
+  }
+  return { value: Math.round(amount), error: null };
 }

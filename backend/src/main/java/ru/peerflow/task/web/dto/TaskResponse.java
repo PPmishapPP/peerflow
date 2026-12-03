@@ -35,10 +35,11 @@ import ru.peerflow.task.domain.TaskStage;
  * @param kind        вид работы: разовая или постоянная ({@code BR-TASK-6})
  * @param endReason   почему задача закончилась ({@code BR-TASK-7});
  *                    {@code null} — ещё в работе
- * @param ceiling     утверждённый потолок бюджета ({@code BR-BUDGET-2});
- *                    ноль у постоянной работы ({@code BR-BUDGET-11})
+ * @param ceiling     утверждённый потолок бюджета разовой работы
+ *                    ({@code BR-BUDGET-2}); {@code null} — денег нет или
+ *                    работа постоянная ({@code BR-BUDGET-11})
  * @param taskBudget  цена действующего лидера ({@code BR-BUDGET-3});
- *                    {@code null}, пока лидера нет, и у постоянной работы
+ *                    {@code null}, пока лидера нет, и при бесплатной работе
  * @param stage       стадия задачи ({@code BR-TASK-5})
  * @param leaderId    действующий лидер; {@code null} — лидера нет
  *                    ({@code BR-TASK-4})
@@ -64,7 +65,7 @@ public record TaskResponse(
         String description,
         WorkKind kind,
         TaskEndReason endReason,
-        long ceiling,
+        Long ceiling,
         Long taskBudget,
         TaskStage stage,
         UUID leaderId,

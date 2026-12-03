@@ -237,23 +237,38 @@ public class Task extends BaseEntity {
 
     /**
      * Назначает бюджет задачи по цене лидера ({@code BR-LIFE-6},
-     * {@code BR-BUDGET-3}, {@code BR-BUDGET-7}).
+     * {@code BR-BUDGET-3}, {@code BR-BUDGET-7}, {@code BR-BUDGET-12}).
      *
      * <p>Вызывается только при выдаче мандата: бюджет задачи — это цена
-     * действующего лидера, и другого источника у него нет. Поэтому сумма
-     * проверяется сразу — мандат без бюджета превратил бы отчёт и траты в
-     * задачу без счёта.
+     * действующего лидера, и другого источника у него нет. Три состояния цены
+     * дают три разных бюджета ({@code design.md}, решение 3):
+     * <ul>
+     *   <li>{@code null} — «согласен с потолком»: бюджет равен потолку, а если
+     *       потолка нет, бюджета нет;</li>
+     *   <li>{@code 0} — «бесплатно»: бюджета нет, тратить нечего;</li>
+     *   <li>{@code > 0} — своя цена, не выше потолка, если он есть.</li>
+     * </ul>
+     * Отдельного признака «бесплатная работа» нет: {@code taskBudget == null}
+     * уже значит «тратить нечего», как и «лидера нет».
      *
-     * @param price цена лидера
-     * @throws IllegalArgumentException если цена не положительна или больше
+     * @param price цена лидера; {@code null} — согласен с потолком
+     * @throws IllegalArgumentException если цена отрицательна или больше
      *                                  утверждённого потолка
      */
-    public void assignTaskBudget(long price) {
-        if (price <= 0) {
-            throw new IllegalArgumentException("бюджет задачи должен быть больше нуля");
+    public void assignTaskBudget(Long price) {
+        Long ceiling = ceiling();
+        if (price == null) {
+            this.taskBudget = ceiling;
+            return;
         }
-        long ceiling = proposal.getBudget();
-        if (price > ceiling) {
+        if (price < 0) {
+            throw new IllegalArgumentException("цена лидера не бывает отрицательной");
+        }
+        if (price == 0) {
+            this.taskBudget = null;
+            return;
+        }
+        if (ceiling != null && price > ceiling) {
             throw new IllegalArgumentException(
                     "цена лидера больше потолка бюджета: " + price + " > " + ceiling);
         }
@@ -353,16 +368,35 @@ public class Task extends BaseEntity {
     }
 
     /**
-     * Потолок бюджета, утверждённый сообществом ({@code BR-BUDGET-2}).
+     * Потолок бюджета разовой работы, утверждённый сообществом
+     * ({@code BR-BUDGET-2}).
      *
      * <p>Живёт у предложения и после решения не меняется — задача лишь
-     * сверяется с ним. У постоянной работы потолка нет: там ноль, и карточка
-     * показывает ставку вместо потолка ({@code BR-BUDGET-11}).
+     * сверяется с ним. {@code null} — денег нет: у постоянной работы потолка
+     * нет вовсе, у разовой его мог не указать автор ({@code BR-BUDGET-11}).
      *
-     * @return потолок в рублях; ноль у постоянной работы
+     * <p>Отдельное чтение, а не общий «бюджет работы»: у постоянной работы
+     * сумма другая — {@link #monthlyBudget()} на календарный месяц, и путать
+     * их значило бы считать остаток не по той величине.
+     *
+     * @return потолок в рублях; {@code null} — работы без потолка
      */
-    public long getCeiling() {
-        return proposal.getBudget();
+    public Long ceiling() {
+        return isStanding() ? null : proposal.getBudget();
+    }
+
+    /**
+     * Денежный бюджет постоянной работы на календарный месяц
+     * ({@code BR-BUDGET-13}).
+     *
+     * <p>Живёт у предложения и утверждён тем же голосованием «делаем», что и
+     * ставка. {@code null} — денег нет или работа разовая. У разовой работы
+     * денежная сумма другая — {@link #ceiling()}.
+     *
+     * @return месячный бюджет в рублях; {@code null} — денег нет
+     */
+    public Long monthlyBudget() {
+        return isStanding() ? proposal.getMonthlyBudget() : null;
     }
 
     /**

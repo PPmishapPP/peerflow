@@ -159,10 +159,21 @@ function TaskRow({ task }: { task: Task }) {
               ) : (
                 <span className="badge badge-success">ставка покрыта</span>
               )}
+              {/* Деньги постоянной работы — отдельно от ставки и только
+                  если они есть (`BR-BUDGET-13`, `BR-WEB-15`). */}
+              {standing.monthlyBudget != null && (
+                <span className="badge">
+                  {formatMoney(standing.monthlyBudget)} в месяц
+                </span>
+              )}
             </>
           ) : (
             <>
-              <span className="badge">{formatMoney(task.ceiling)} потолок</span>
+              {/* Работа без денег не показывает ни потолка, ни нуля
+                  (`BR-BUDGET-12`). */}
+              {task.ceiling != null && (
+                <span className="badge">{formatMoney(task.ceiling)} потолок</span>
+              )}
               {task.taskBudget != null ? (
                 <span className="badge badge-accent">
                   {formatMoney(task.taskBudget)} цена лидера
