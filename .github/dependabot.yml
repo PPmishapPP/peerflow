@@ -2,15 +2,16 @@
 #
 # Цель — не «всё новое сразу», а чтобы исправления уязвимостей приходили
 # обычным PR, проходили CI и защищённый master, а не обнаруживались потом.
-# PR от Dependabot сгруппированы: один на клиент, один на сервер, а не по PR
-# на каждый пакет.
 #
-# Здесь СОЗНАТЕЛЬНО нет `ignore`. Документация GitHub: `ignore` одинаково
-# фильтрует и обычные, и security-обновления, а `update-types` в нём для
-# security не спасает — так можно молча заблокировать критичный фикс.
-# Живой пример из этого репозитория: исправление zod приходит версией 4.x,
-# то есть мажором. Поэтому мажоры приходят отдельными PR: их видно и можно
-# закрыть, но они не теряются.
+# Обычные обновления ограничены минорами и патчами (`allow` → `update-types`).
+# Мажоры (react-router 7, vitest 5, typescript 7, zod 4, vite 8) меняют API и
+# делаются отдельным change: в автоматическом PR они только валят CI.
+#
+# Почему `allow`, а не `ignore`: по документации GitHub `update-types`
+# внутри `allow` действует только на обычные обновления, а security-обновления
+# создаются всегда. У `ignore` такой оговорки нет — он фильтрует и их, поэтому
+# критичный фикс можно потерять молча. Здесь это не теория: исправление zod
+# приходит версией 4.x, то есть мажором.
 
 version: 2
 
@@ -22,9 +23,15 @@ updates:
       interval: weekly
       day: monday
       time: '06:00'
-    open-pull-requests-limit: 6
+    open-pull-requests-limit: 4
     commit-message:
       prefix: 'web'
+    allow:
+      # Только версионные обновления ограничены; security идут всегда.
+      - dependency-type: all
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-patch
     groups:
       # Уязвимые версии — отдельным PR и вне расписания: не ждут понедельника.
       web-security:
@@ -42,9 +49,14 @@ updates:
       interval: weekly
       day: monday
       time: '06:00'
-    open-pull-requests-limit: 6
+    open-pull-requests-limit: 4
     commit-message:
       prefix: 'backend'
+    allow:
+      - dependency-type: all
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-patch
     groups:
       backend-security:
         applies-to: security-updates
@@ -54,6 +66,8 @@ updates:
         update-types: ['minor', 'patch']
 
   # --- Образ ------------------------------------------------------------
+  # Базовые образы привязаны к версии рантайма (Java 21, Node 22): мажор
+  # temurin или node — это смена рантайма, а не обновление пакета.
   - package-ecosystem: docker
     directory: /backend
     schedule:
@@ -63,6 +77,11 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: 'docker'
+    allow:
+      - dependency-type: all
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-patch
     groups:
       docker-minor-patch:
         applies-to: version-updates
