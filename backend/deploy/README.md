@@ -132,6 +132,29 @@ systemctl restart peerflow              # ОЖИДАЕМ: отказано (бе
 логина. Проверить: `docker pull ghcr.io/ppmishappp/peerflow-backend:latest`
 на сервере без `docker login` должен succeed.
 
+## Настройки репозитория GitHub
+
+Это не файлы в git, а состояние настроек — их нужно один раз завести руками
+и проверять при переносе репозитория.
+
+| Настройка | Значение |
+|---|---|
+| Ruleset `master-protection` | Обязательный PR, обязательные проверки `Клиент: проверки и сборка`, `Сервер: тесты и jar`, `Образ: сборка, проверка, публикация`; запрет force-push и удаления; `bypass_actors` пуст — правилу подчиняется и админ |
+| Среда `test-stand` | Deployment branch policy: только `master` |
+| Dependabot alerts и security updates | включены |
+| Secret scanning push protection | включён |
+
+Зачем ruleset: `Deploy` запускается после зелёного CI на `master` и сразу
+выкатывает ревизию на стенд. Без защиты ветки любой push в `master` уезжал бы
+на стенд без проверок и без PR. С `bypass_actors: []` обойти правило нельзя
+даже из аккаунта владельца — только через явное изменение ruleset.
+
+Проверить, что защита жива:
+
+```bash
+git commit --allow-empty -m test && git push origin master   # ОЖИДАЕМ: отклонён
+```
+
 ## Первый запуск (уже сделано на стенде)
 
 1. Клон в `/opt/peerflow/app` (уже есть).
