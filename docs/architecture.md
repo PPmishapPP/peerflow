@@ -363,7 +363,9 @@ push-уведомления, офлайн-режим, защита от сгов
 
 - **Серверные данные** — TanStack Query: кэш, перезапрос при возврате фокуса,
   инвалидация по SSE. Правило «что показать» остаётся на сервере.
-- **Формы** — `react-hook-form` + `zod` (`@hookform/resolvers`). Поля становятся
+- **Формы** — `react-hook-form` + `zod` 4 (`@hookform/resolvers` 7). Резолвер 7
+  работает через `@standard-schema/spec`, а не через внутреннюю форму ошибок
+  `zod`: эту пару версий нельзя разносить. Поля становятся
   неуправляемыми, поэтому `TextInput` и `TextArea` пробрасывают `ref`. Правила
   полей описаны схемой `zod` рядом с экраном: подписи полей рисуются из неё,
   а не из состояния — в экране нет `useState` на каждое поле.
@@ -1371,7 +1373,7 @@ Select-String -Path backend\src\main\java\ru\peerflow\discussion\domain\MessageO
 | Часть | Технологии |
 |---|---|
 | Клиент Android | Android (compileSdk 37, minSdk 26), Kotlin 2.3, Jetpack Compose (Material 3), Hilt, Navigation Compose, Retrofit 3 + OkHttp 5 + kotlinx-serialization |
-| Веб-клиент | React 18 + TypeScript, Vite 6, TanStack Query, React Router, `react-hook-form` + `zod` (`@hookform/resolvers`) для форм; `openapi-typescript` для типов из `/v3/api-docs`; сборка — статика, раздаётся сервером |
+| Веб-клиент | React 18 + TypeScript, Vite 6, TanStack Query, React Router 7, `react-hook-form` + `zod` 4 (`@hookform/resolvers` 7) для форм; `openapi-typescript` для типов из `/v3/api-docs`; сборка — статика, раздаётся сервером |
 | Сервер | Java 21, Spring Boot 4.2.0 (Spring Framework 7.1, Tomcat 11), Gradle 8.14.8 (wrapper), Spring Security 7.2 (stateless JWT HS256), Lombok (геттеры, конструкторы), MapStruct 1.6 (плоские ответы), Jackson 3 (`tools.jackson`), springdoc-openapi 3.2 (`/v3/api-docs`, Swagger UI) |
 | Данные | PostgreSQL (локальная установка), Flyway, JPA/Hibernate 7.4 |
 | Тесты | Бэкенд: JUnit 5, Testcontainers с PostgreSQL 16 (`PostgresTestBase`). Android: JUnit 4, kotlinx-coroutines-test, фейки репозиториев. Веб: Vitest, Testing Library, jsdom на фейковом `fetch` |
