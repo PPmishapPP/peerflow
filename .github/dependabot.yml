@@ -1,0 +1,84 @@
+# Обновления зависимостей и уязвимых версий.
+#
+# Цель — не «всё новое сразу», а чтобы исправления уязвимостей приходили
+# обычным PR, проходили CI и защищённый master, а не обнаруживались потом.
+# PR от Dependabot сгруппированы: один на клиент, один на сервер, а не по PR
+# на каждый пакет.
+#
+# Здесь СОЗНАТЕЛЬНО нет `ignore`. Документация GitHub: `ignore` одинаково
+# фильтрует и обычные, и security-обновления, а `update-types` в нём для
+# security не спасает — так можно молча заблокировать критичный фикс.
+# Живой пример из этого репозитория: исправление zod приходит версией 4.x,
+# то есть мажором. Поэтому мажоры приходят отдельными PR: их видно и можно
+# закрыть, но они не теряются.
+
+version: 2
+
+updates:
+  # --- Клиент -----------------------------------------------------------
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 6
+    commit-message:
+      prefix: 'web'
+    groups:
+      # Уязвимые версии — отдельным PR и вне расписания: не ждут понедельника.
+      web-security:
+        applies-to: security-updates
+        patterns: ['*']
+      # Обычные минорные и патч-обновления — одним PR, чтобы не плодить шум.
+      web-minor-patch:
+        applies-to: version-updates
+        update-types: ['minor', 'patch']
+
+  # --- Сервер -----------------------------------------------------------
+  - package-ecosystem: gradle
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 6
+    commit-message:
+      prefix: 'backend'
+    groups:
+      backend-security:
+        applies-to: security-updates
+        patterns: ['*']
+      backend-minor-patch:
+        applies-to: version-updates
+        update-types: ['minor', 'patch']
+
+  # --- Образ ------------------------------------------------------------
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: 'docker'
+    groups:
+      docker-minor-patch:
+        applies-to: version-updates
+        update-types: ['minor', 'patch']
+
+  # --- Версии actions в workflow ----------------------------------------
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: 'ci'
+    groups:
+      ci-actions:
+        applies-to: version-updates
+        patterns: ['*']
