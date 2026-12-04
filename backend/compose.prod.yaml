@@ -47,6 +47,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   backend:
+    # Тег образа задаёт деплой: CI публикует sha-<коммит> в GHCR, сервер
+    # скачивает этот тег и запускает `up -d --no-build`. Для ручной сборки на
+    # сервере (`backend/deploy.sh`) остаётся блок build — он собирает образ из
+    # исходников, если тег не задан.
+    image: ${PEERFLOW_IMAGE:-ghcr.io/ppmishappp/peerflow-backend:latest}
     build:
       # Контекст — корень репозитория: в образ входят и сервер (`backend/`),
       # и веб-клиент (`web/`), который собирается там же и раздаётся сервером.

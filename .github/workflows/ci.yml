@@ -1,0 +1,227 @@
+name: CI
+
+# Проверки на каждый PR и на push в master (BR-ENV-2).
+#
+# push в master — обязательный этап: только после зелёного CI на master
+# срабатывает автодеплой (workflow_run в deploy.yml). Ветка dev проверок не
+# запускает: там работают через PR, а стенд выкатывается с master.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+# Новый push в ту же ветку отменяет устаревший прогон.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Имя образа в GHCR. Репозиторий должен быть в нижнем регистре.
+  IMAGE_REPO: ghcr.io/ppmishappp/peerflow-backend
+
+jobs:
+  web:
+    name: 'Клиент: проверки и сборка'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 'Node 22'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          # Ключ кеша — только файл клиента: у серверной джобы свой кеш Gradle.
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 'Клиент: lint, типы, тесты, сборка'
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: 'Сохранить собранный клиент'
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  backend:
+    name: 'Сервер: тесты и jar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 'JDK 21'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          # Явный список файлов: без него setup-java считает ключ по всем
+          # **/*.gradle* и одна джоба может сохранить кеш без нужных зависимостей.
+          cache-dependency-path: |
+            backend/build.gradle.kts
+            backend/settings.gradle.kts
+            backend/gradle.properties
+            backend/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 'Получить собранный клиент'
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: 'Сервер: тесты и bootJar'
+        working-directory: backend
+        run: |
+          # В gradle.properties лежит путь к JDK Windows — на раннере его нет,
+          # и Gradle падает с «Java home supplied is invalid». JDK 21 уже
+          # поставил setup-java, поэтому строку с машинным путём убираем.
+          sed -i '/^org\.gradle\.java\.home=/d' gradle.properties
+          # На Windows git не хранит бит исполнения (core.filemode=false),
+          # поэтому в CI его выставляем явно — иначе exit code 126.
+          chmod +x gradlew
+          ./gradlew test bootJar --no-daemon
+
+      - name: 'Проверить, что клиент попал в jar'
+        run: |
+          set -euo pipefail
+          jar="$(find backend/build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' -print -quit)"
+          [ -n "$jar" ] || { echo "::error::bootJar не собрал jar"; exit 1; }
+          entries="$(unzip -Z1 "$jar")"
+          grep -qx 'BOOT-INF/classes/static/index.html' <<<"$entries" \
+            || { echo "::error::В jar нет собранного веб-клиента (static/index.html)"; exit 1; }
+          grep -qx 'BOOT-INF/classes/application.yml' <<<"$entries" \
+            || { echo "::error::В jar нет application.yml"; exit 1; }
+          echo "jar проверен: $(basename "$jar")"
+
+  image:
+    name: 'Образ: сборка, проверка, публикация'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: backend
+    # Пропуск предшественника не должен убивать эту джобу (неявный success()
+    # смотрит на всю цепочку needs) — условие явное и смотрит только на backend.
+    if: ${{ !cancelled() && needs.backend.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+    services:
+      # База для smoke-теста образа: тот же PostgreSQL, что и на стенде.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: peerflow
+          POSTGRES_USER: peerflow
+          POSTGRES_PASSWORD: ci-smoke-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U peerflow -d peerflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 'Buildx'
+        uses: docker/setup-buildx-action@v4
+
+      - name: 'Собрать образ'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: backend/Dockerfile
+          load: true
+          tags: |
+            ${{ env.IMAGE_REPO }}:sha-${{ github.sha }}
+            ${{ env.IMAGE_REPO }}:latest
+          cache-from: type=gha
+          # Кеш пишем только на push в master: у PR из форка токен только на
+          # чтение, и попытка сохранить кеш валит сборку. Читаем кеш всегда —
+          # его наполняет прогон на master.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
+
+      - name: 'Проверить содержимое собранного образа'
+        run: |
+          set -euo pipefail
+          IMAGE="$IMAGE_REPO:sha-${GITHUB_SHA}"
+          docker create --name verify-image "$IMAGE" >/dev/null
+          trap 'docker rm -f verify-image >/dev/null 2>&1 || true' EXIT
+          docker cp verify-image:/app/app.jar /tmp/app.jar
+          docker rm -f verify-image >/dev/null
+          entries="$(unzip -Z1 /tmp/app.jar)"
+          grep -qx 'BOOT-INF/classes/static/index.html' <<<"$entries" \
+            || { echo "::error::В образе нет собранного клиента"; exit 1; }
+          echo "в образе есть клиент и сервер"
+
+      - name: 'Smoke-тест образа на настоящей базе'
+        run: |
+          set -euo pipefail
+          IMAGE="$IMAGE_REPO:sha-${GITHUB_SHA}"
+          docker rm -f peerflow-smoke >/dev/null 2>&1 || true
+          trap 'docker rm -f peerflow-smoke >/dev/null 2>&1 || true' EXIT
+
+          # --network host: контейнер видит PostgreSQL из services на 127.0.0.1.
+          docker run -d --name peerflow-smoke --network host \
+            -e PEERFLOW_DB_URL='jdbc:postgresql://127.0.0.1:5432/peerflow' \
+            -e PEERFLOW_DB_USERNAME=peerflow \
+            -e PEERFLOW_DB_PASSWORD=ci-smoke-password \
+            -e PEERFLOW_JWT_SECRET='ci-smoke-secret-key-0123456789abcdef' \
+            -e PEERFLOW_STORAGE_ROOT=/app/storage \
+            "$IMAGE"
+
+          ready=0
+          # shellcheck disable=SC2034  # счётчик нужен только как ограничитель попыток
+          for attempt in $(seq 1 60); do
+            body="$(curl -fsS --max-time 5 http://127.0.0.1:8080/actuator/health || true)"
+            case "$body" in
+              *'"status":"UP"'*) ready=1; break ;;
+            esac
+            sleep 2
+          done
+          if [ "$ready" != 1 ]; then
+            echo "::error::сервис не поднялся за 2 минуты"
+            docker logs --tail=120 peerflow-smoke
+            exit 1
+          fi
+
+          # Без конвейера: при pipefail `curl | grep -q` даёт SIGPIPE и падает
+          # на живом сервисе.
+          home="$(curl -fsS --max-time 5 http://127.0.0.1:8080/ || true)"
+          case "$home" in
+            *'<div id="root">'*) ;;
+            *) echo "::error::сервер не раздаёт веб-клиент"; exit 1 ;;
+          esac
+
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/api/proposals || true)"
+          [ "$code" = '401' ] || { echo "::error::/api/proposals отвечает $code вместо 401"; exit 1; }
+          echo "smoke-тест пройден"
+
+      - name: 'Вход в GHCR'
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 'Опубликовать образ'
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE_REPO:sha-${GITHUB_SHA}"
+          docker push "$IMAGE_REPO:latest"
+          echo "опубликовано: $IMAGE_REPO:sha-${GITHUB_SHA}"

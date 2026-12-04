@@ -1,93 +1,182 @@
 # Развёртывание на сервере
 
-Как обновлять backend на тестовом сервере (`https://demiapp.ru:8443/`).
+Как работает стенд PeerFlow (`https://demiapp.ru:8443/`) и его автодеплой.
 
 ## Как устроено
 
-Схема: **git-клон репозитория + docker compose**. Код обновляется через
-`git pull`, образ пересобирается на сервере.
+Схема: **CI собирает образ → GHCR → сервер скачивает готовый образ**.
 
 ```
-/opt/peerflow/            — каталог развёртывания (в git не попадает)
-├── .env                  — секреты (права 600)
-└── app/                  — git-клон репозитория PeerFlow
-    └── backend/
-        ├── compose.prod.yaml
-        ├── deploy.sh
-        └── deploy/nginx-peerflow.conf
+GitHub Actions CI (push в master)
+  ├── web:    lint, typecheck, тесты, сборка
+  ├── backend: тесты на PostgreSQL, bootJar, проверка содержимого
+  └── image:  Docker-образ, smoke-тест, публикация :sha-<коммит>
+                     │
+                     ▼  workflow_run после зелёного CI
+GitHub Actions Deploy
+  └── ssh deploy@demiapp.ru → sudo peerflow-deploy <sha>
+                     │
+                     ▼
+Сервер /opt/peerflow
+  ├── .env              — секреты (права 600)
+  ├── current-image     — какой образ работает сейчас
+  └── app/              — клон репозитория в состоянии деплоимого коммита
 ```
 
-Образ собирается из корня клона (`context: ..`): в него входят и сервер
-(`backend/`), и веб-клиент (`web/`), который собирается первым шагом
-`Dockerfile` и раздаётся тем же сервером. Отдельного контейнера для клиента нет.
+На сервере **ничего не пересобирается**: `docker compose up -d --no-build`
+запускает образ, собранный и проверенный в CI. Меняется только тег образа.
 
-Секреты лежат **вне** клона, поэтому обновление кода их не трогает. Данные —
-в named volumes (`peerflow_postgres_data` и `peerflow_attachments`), их можно
-посмотреть так: `docker volume ls | grep peerflow`.
-Имя проекта зафиксировано в `compose.prod.yaml` (`name: peerflow`), так что
-имена контейнеров и томов не зависят от каталога.
+Ключевые файлы:
 
-> Вложения — named volume, а не каталог на хосте: Docker сам выставляет
-> владельца из образа. С bind-mount каталог принадлежал бы `root`, и запись
-> аватаров падала бы с `500`.
+| Файл | Что задаёт |
+|---|---|
+| `.github/workflows/ci.yml` | Проверки и публикация образа |
+| `.github/workflows/deploy.yml` | Автодеплой и ручная выкатка |
+| `scripts/deploy/peerflow-deploy.sh` | Единственная точка выкатки на сервере (`/usr/local/bin/peerflow-deploy`) |
+| `backend/compose.prod.yaml` | Стек `postgres` + `backend`; образ берётся из `PEERFLOW_IMAGE` |
+| `backend/Dockerfile` | Сборка образа: клиент + сервер |
+| `backend/.env.example` | Шаблон секретов стенда |
 
-## Первый запуск (уже сделано на тестовом сервере)
+Секреты лежат **вне** клона (`/opt/peerflow/.env`), поэтому `git checkout` их
+не трогает. Данные — в named volumes (`peerflow_postgres_data`,
+`peerflow_attachments`).
 
-1. Клонировать репозиторий в `/opt/peerflow/app`:
-   ```bash
-   git clone https://github.com/PPmishapPP/peerflow.git /opt/peerflow/app
-   ```
-2. Создать `/opt/peerflow/.env` (по образцу `backend/.env.example`) со
-   случайными `POSTGRES_PASSWORD` и `PEERFLOW_JWT_SECRET` (≥ 32 символов):
-   ```bash
-   cp backend/.env.example ../.env
-   openssl rand -hex 24      # пароль БД
-   openssl rand -base64 48   # секрет JWT
-   ```
-3. Подключить nginx-конфиг и перезагрузить его:
-   ```bash
-   cp backend/deploy/nginx-peerflow.conf /etc/nginx/sites-available/peerflow
-   ln -sf /etc/nginx/sites-available/peerflow /etc/nginx/sites-enabled/peerflow
-   nginx -t && systemctl reload nginx
-   ```
-4. Запустить:
-   ```bash
-   cd /opt/peerflow/app && bash backend/deploy.sh
-   ```
+## Обычный путь: автодеплой
 
-> Перед первым запуском настройте зеркало Docker Hub — см. раздел
-> «Зеркало Docker Hub» ниже.
+1. Изменения вливаются в `master`.
+2. На `push` в `master` запускается `CI`. Пока он не зелёный, стенд не
+   трогается.
+3. После успешного `CI` запускается `Deploy`: образ
+   `ghcr.io/ppmishappp/peerflow-backend:sha-<коммит>` скачивается на стенд,
+   стек перезапускается, health проверяется изнутри и снаружи.
+4. Если health не прошёл или запущен не тот образ — автоматический откат на
+   предыдущий.
 
-## Обновление после изменений в backend
+Ничего нажимать не нужно. Смотреть — во вкладке **Actions**.
 
-На сервере — одна команда:
+## Ручная выкатка
+
+`Deploy` → **Run workflow** → указать ветку, тег или SHA. Джоба `build`
+соберёт и опубликует образ, `deploy` выкатит его. Ручной запуск не требует
+зелёного CI.
+
+## Что нужно один раз настроить
+
+### 1. Секреты GitHub
+
+**Settings → Secrets and variables → Actions → Secrets:**
+
+| Имя | Значение |
+|---|---|
+| `SSH_HOST` | `demiapp.ru` |
+| `SSH_USER` | `deploy` |
+| `SSH_PORT` | порт SSH, по умолчанию `22` |
+| `SSH_PRIVATE_KEY` | приватный ключ пользователя `deploy`, файл целиком |
+| `SSH_KNOWN_HOSTS` | вывод `ssh-keyscan -p <порт> demiapp.ru` (необязателен; подходит только для порта 22, для другого порта ключ сканируется сам) |
+
+**Variables (необязательно):**
+
+| Имя | Значение по умолчанию |
+|---|---|
+| `PUBLIC_URL` | `https://demiapp.ru:8443` |
+
+Пакет GHCR публичный, поэтому секретов для входа в реестр не нужно. Если
+пакет станет приватным, положите на сервер PAT с `read:packages` в
+`/opt/peerflow/.ghcr-token` (права `600`, владелец root) — скрипт выкатки
+войдёт в реестр сам.
+
+Токен реестра **не** передаётся из Actions: ни аргументом (виден в `ps`), ни
+через stdin (может попасть в лог). Он лежит только на сервере.
+
+### 2. Учётная запись `deploy` на сервере
 
 ```bash
-cd /opt/peerflow/app && bash backend/deploy.sh
+# пользователь без пароля, вход только по ключу
+useradd --create-home --shell /bin/bash deploy
+mkdir -p /home/deploy/.ssh && chmod 700 /home/deploy/.ssh
+
+# публичный ключ с префиксом restrict: без PTY, forwarding и агента
+echo 'restrict ssh-ed25519 AAAA... ci@peerflow' > /home/deploy/.ssh/authorized_keys
+chmod 600 /home/deploy/.ssh/authorized_keys
+chown -R deploy:deploy /home/deploy/.ssh
 ```
 
-Скрипт `backend/deploy.sh`:
-- обновляет ветку (`git fetch` + `pull --ff-only`), по умолчанию `master`;
-  другую ветку можно передать аргументом: `bash backend/deploy.sh phase-2`;
-- пересобирает образ и перезапускает стек
-  (`docker compose up -d --build`); веб-клиент пересобирается внутри образа;
-- показывает статус и ждёт живости `http://127.0.0.1:8082/actuator/health`.
-
-Проверить, что клиент раздаётся, можно без браузера:
+### 3. Скрипт выкатки и sudo на один скрипт
 
 ```bash
-curl -fsS http://127.0.0.1:8082/ | head -5      # оболочка клиента
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/api/proposals  # 401
+install -o root -g root -m 0755 scripts/deploy/peerflow-deploy.sh \
+  /usr/local/bin/peerflow-deploy
+
+cat > /etc/sudoers.d/peerflow <<'EOF'
+deploy ALL=(root) NOPASSWD: /usr/local/bin/peerflow-deploy
+EOF
+chmod 0440 /etc/sudoers.d/peerflow
+visudo -c
 ```
 
-Миграции Flyway применяются сами при старте backend — отдельного шага нет.
-Данные и аватары сохраняются: том БД и каталог вложений не пересоздаются.
+Не `%sudo`, не `ALL=(ALL) ALL`: при компромате ключа атакующий умеет ровно
+одно действие — выкатить уже опубликованный образ.
+
+### 4. Проверка изоляции
+
+```bash
+sudo -n -l                              # только peerflow-deploy
+sudo -n cat /opt/peerflow/.env          # ОЖИДАЕМ: отказано
+sudo -n bash -c 'id'                    # ОЖИДАЕМ: отказано
+systemctl restart peerflow              # ОЖИДАЕМ: отказано (без sudo)
+```
+
+### 5. Видимость пакета GHCR
+
+Пакет `peerflow-backend` должен быть **публичным**: сервер тянет образ без
+логина. Проверить: `docker pull ghcr.io/ppmishappp/peerflow-backend:latest`
+на сервере без `docker login` должен succeed.
+
+## Первый запуск (уже сделано на стенде)
+
+1. Клон в `/opt/peerflow/app` (уже есть).
+2. `/opt/peerflow/.env` по образцу `backend/.env.example` со случайными
+   `POSTGRES_PASSWORD` и `PEERFLOW_JWT_SECRET` (≥ 32 символов).
+3. nginx-конфиг и сертификат — см. ниже.
+4. Первый деплой — через Actions (после того как `deploy.yml` попадёт в
+   `master`), либо руками на сервере:
+   ```bash
+   sudo -n /usr/local/bin/peerflow-deploy <40-hex-sha>
+   ```
+
+## Проверка, что выкатка действительно произошла
+
+«Зелёный прогон» ≠ «изменения на стенде». Пять команд на сервере:
+
+```bash
+cat /opt/peerflow/current-image                                   # какой тег записан
+docker inspect --format '{{.Config.Image}}' $(docker compose -p peerflow ps -q backend)
+curl -fsS http://127.0.0.1:8082/actuator/health                   # UP
+git -C /opt/peerflow/app log -1 --format='%h %s'                  # какой коммит в клоне
+curl -sS -o /dev/null -w '%{http_code}\n' https://demiapp.ru:8443/  # 200 снаружи
+```
+
+## Откат
+
+Автоматически: при неудачном health скрипт возвращает предыдущий образ
+(`/opt/peerflow/current-image` хранит его тег до перезаписи).
+
+Вручную:
+
+```bash
+# список выкатанных образов
+docker image ls ghcr.io/ppmishappp/peerflow-backend
+# выкатить конкретный
+sudo -n /usr/local/bin/peerflow-deploy <40-hex-sha-нужного-коммита>
+```
+
+> Миграции Flyway «вперёд» откатить нельзя: если новая миграция уже применена,
+> возврат к старому коду потребует отката схемы отдельно.
 
 ## Доступ к базе с ПК
 
-База стенда опубликована наружу, поэтому подключаться можно любым клиентом
-(psql, DBeaver, JDBC, панель БД в IDE) без SSH-туннеля. Это осознанная граница
-тестовой площадки, `BR-ENV-1`; боевое окружение так не настраивается.
+База стенда опубликована наружу (`BR-ENV-1`), поэтому подключаться можно любым
+клиентом без SSH-туннеля.
 
 | Параметр | Значение |
 |---|---|
@@ -99,36 +188,20 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/api/proposals  
 | Режим | обычное подключение, без SSL |
 
 Порт `5432` на этом сервере занят базой соседнего приложения `groupdating` —
-не путать: `groupdating` и `peerflow` — разные базы с разными паролями.
-
-Пример подключения:
+не путать.
 
 ```bash
 psql "host=demiapp.ru port=55432 dbname=peerflow user=peerflow"
 ```
 
-Внутри стека backend по-прежнему ходит на `postgres:5432` по имени сервиса —
-публикация порта на это не влияет.
-
-> Порт открыт в интернет и защищён только паролем: файрвол на хосте выключен,
-> ограничения по IP нет. На тестовом стенде это принято. Если стенд станет
-> публичным, сначала закройте порт или введите роль с правами только на чтение.
+> Порт открыт в интернет и защищён только паролем. На тестовом стенде это
+> принято; боевое окружение так не настраивается.
 
 ## Зеркало Docker Hub (обязательно на этом сервере)
 
-Сборка тянет базовые образы `eclipse-temurin:21-jdk` и `eclipse-temurin:21-jre`
-из Docker Hub. С сервера `demiapp.ru` Docker Hub отдаёт метаданные нестабильно:
-TCP и TLS-рукопожатие проходят (обычный `curl` к `auth.docker.io` отвечает
-`200`), но демон `dockerd` получает таймаут при чтении ответа реестра. Сборка
-падает на шаге:
-
-```
-ERROR [backend internal] load metadata for docker.io/library/eclipse-temurin:21-jdk
-failed to fetch anonymous token: unable to decode token response: read tcp ... read: connection timed out
-```
-
-Это не дефект `Dockerfile` и не лечится офлайн-слоями: метаданные запрашиваются
-всегда. Решение — тянуть образы через зеркало. В `/etc/docker/daemon.json`:
+Сборка на сервере тянет базовые образы из Docker Hub, а он с `demiapp.ru`
+отдаёт метаданные нестабильно. Если сборка на сервере всё ещё нужна
+(`backend/deploy.sh`), в `/etc/docker/daemon.json`:
 
 ```json
 {
@@ -139,39 +212,24 @@ failed to fetch anonymous token: unable to decode token response: read tcp ... r
 }
 ```
 
-Затем `systemctl restart docker`. Контейнеры с `restart: unless-stopped`
-поднимутся сами; перезапуск затрагивает все стеки на хосте (в том числе
-соседний `groupdating`). Проверка — `docker info | grep -A3 'Registry Mirrors'`.
+Затем `systemctl restart docker`. На автодеплой это не влияет: образ приходит
+из GHCR готовым.
 
-> Если `/etc/docker/daemon.json` до этого не было, откат — удалить файл и
-> перезапустить демон.
+## Ручная сборка на сервере (устаревший путь)
 
-## Полезные команды
+`bash backend/deploy.sh` по-прежнему пересобирает образ из клона. Он оставлен
+для случая, когда GHCR недоступен, но в обычном цикле не нужен: выкатывать
+надо проверенный образ, а не локальную пересборку.
 
-```bash
-cd /opt/peerflow/app
-docker compose --env-file /opt/peerflow/.env -f backend/compose.prod.yaml ps
-docker compose --env-file /opt/peerflow/.env -f backend/compose.prod.yaml logs -f backend
-docker compose --env-file /opt/peerflow/.env -f backend/compose.prod.yaml restart backend
-```
+## nginx
 
-## Откат
+Конфиг — `backend/deploy/nginx-peerflow.conf`, устанавливается в
+`/etc/nginx/sites-available/peerflow` и подключается симлинком. Проксирует
+`8443` → `127.0.0.1:8082` без буферизации, чтобы SSE шёл сразу.
 
-Вернуться на предыдущий коммит и пересобрать:
+## Ограничения стенда
 
-```bash
-cd /opt/peerflow/app
-git log --oneline -5
-git checkout <нужный-коммит>
-docker compose --env-file /opt/peerflow/.env -f backend/compose.prod.yaml up -d --build
-```
-
-> Миграции Flyway «вперёд» откатить нельзя: если новая миграция уже применена,
-> возврат к старому коду потребует отката схемы отдельно. Для тестовой площадки
-> проще поднять чистый том.
-
-## Ограничения тестовой площадки
-
-- Сертификат и домен — `demiapp.ru` (общий с соседним приложением); порт `8443`.
-- CI/CD не настроен (вне рамок MVP): обновление запускается вручную.
+- Сертификат и домен — `demiapp.ru` (общий с соседним приложением); порт
+  `8443`.
 - Резервное копирование не настроено.
+- Боевое окружение (`mayakspace.com`) этим конвейером не обслуживается.
