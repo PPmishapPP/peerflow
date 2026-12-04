@@ -23,6 +23,9 @@ val mapstructVersion = "1.6.3"
 val springdocVersion = "3.2.1"
 
 repositories {
+    // Первым — зеркало Maven Central: с общих egress-IP GitHub-раннеров
+    // централь отвечает 429. mavenCentral() остаётся запасным путём.
+    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
     mavenCentral()
 }
 

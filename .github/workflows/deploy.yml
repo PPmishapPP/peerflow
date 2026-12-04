@@ -1,0 +1,253 @@
+name: Deploy
+
+# Автодеплой на тестовый стенд https://demiapp.ru:8443/ (BR-ENV-2, BR-ENV-3).
+#
+# Автоматически — когда CI успешно завершился на master: выкатывается ровно
+# тот образ, который CI собрал и проверил (sha-<коммит>), сервер его только
+# скачивает. Вручную — workflow_dispatch с выбором ref; образ в этом случае
+# собирается заново отдельной джобой.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ветка, тег или SHA для деплоя'
+        required: false
+        default: 'master'
+
+# Параллельные выкаты на стенд не гоняются, но и обрывать начатый нельзя.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Имя образа в GHCR: владелец и репозиторий обязаны быть в нижнем регистре.
+  IMAGE_REPO: ghcr.io/ppmishappp/peerflow-backend
+  DEPLOY_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.ref }}
+
+jobs:
+  # Только для ручного запуска: собрать образ из выбранной ревизии и
+  # опубликовать его под тегом sha-<разрешённый коммит>. При автодеплое
+  # пропускается — образ уже собран CI.
+  build:
+    name: 'Ручная сборка образа'
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      # Пусто, если джоба пропущена (автодеплой): тогда deploy берёт sha из
+      # события workflow_run.
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_REF }}
+
+      - name: 'Определить коммит'
+        id: resolve
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: 'Buildx'
+        uses: docker/setup-buildx-action@v4
+
+      - name: 'Вход в GHCR'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 'Собрать и опубликовать образ'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_REPO }}:sha-${{ steps.resolve.outputs.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: 'Выкатить на стенд'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: build
+    # Явное условие вместо неявного success(): тот смотрит на всю цепочку
+    # needs, и пропуск джобы build при автодеплое «протёк» бы сюда — деплой
+    # завершился бы `skipped` за секунду без единого шага. Отдельно проверяем,
+    # что CI на master действительно зелёный и это push, а не PR: workflow_run
+    # срабатывает на любое завершение, включая красное.
+    if: >-
+      !cancelled()
+      && (needs.build.result == 'success' || needs.build.result == 'skipped')
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event.workflow_run.event == 'push'
+              && github.event.workflow_run.conclusion == 'success'))
+    environment: test-stand
+    steps:
+      # Нужен только чтобы получить полный SHA: при ручном запуске в inputs.ref
+      # может быть ветка или тег, а скрипт деплоя принимает только коммит.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_REF }}
+          fetch-depth: 1
+
+      - name: 'Определить коммит'
+        id: resolve
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: 'Проверить секреты деплоя'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          missing=0
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Не задан секрет $name"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: 'Выкатить образ и проверить стенд'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          # Ручная выкатка: берём ровно тот коммит, который собрала джоба build
+          # (между джобами ветка могла уйти вперёд). Автодеплой: build пропущен,
+          # поэтому берём коммит из собственного checkout.
+          TARGET_SHA: ${{ needs.build.outputs.sha || steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          # Секреты вставляют руками, поэтому в них легко попадает мусор:
+          # пробел в конце хоста, \r от Windows, литеральные \n в ключе.
+          # Из-за этого ssh отваливается за миллисекунды ещё до соединения, и
+          # настоящая причина теряется за общей фразой «нет доступа».
+          trim() {
+            printf '%s' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+          }
+
+          HOST="$(trim "${SSH_HOST:-}")"
+          SSH_LOGIN="$(trim "${SSH_USER:-}")"
+          PORT="$(trim "${SSH_PORT:-}")"
+          PORT="${PORT:-22}"
+          SHA="$(trim "${TARGET_SHA:-}")"
+
+          printf 'SSH: host=[%s] user=[%s] port=[%s]\n' "$HOST" "$SSH_LOGIN" "$PORT"
+          [ -n "$HOST" ] || { echo "::error::SSH_HOST пуст"; exit 1; }
+          [ -n "$SSH_LOGIN" ] || { echo "::error::SSH_USER пуст"; exit 1; }
+          case "$PORT" in
+            '' | *[!0-9]*) echo "::error::SSH_PORT должен быть числом, получено [$PORT]"; exit 1 ;;
+          esac
+          case "$SHA" in
+            *[!0-9a-f]* | '') echo "::error::Не удалось определить коммит деплоя: [$SHA]"; exit 1 ;;
+          esac
+
+          install -d -m 700 "$HOME/.ssh"
+          KEY="$HOME/.ssh/deploy_key"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$KEY"
+          chmod 600 "$KEY"
+
+          # Канонический вид ключа: без \r и с настоящими переводами строк
+          # вместо литеральных «\n».
+          tr -d '\r' < "$KEY" | sed 's/\\n/\n/g' > "$KEY.norm"
+          chmod 600 "$KEY.norm"
+
+          # Если ключ скопирован одной строкой, ssh его не читает. Собираем
+          # обратно: заголовок + тело по 70 символов + подвал. fold не
+          # завершает последнюю строку переводом — добавляем его сами, иначе
+          # подвал приклеится к телу и ключ останется битым.
+          if ! ssh-keygen -y -f "$KEY.norm" >/dev/null 2>&1; then
+            hdr='-----BEGIN OPENSSH PRIVATE KEY-----'
+            ftr='-----END OPENSSH PRIVATE KEY-----'
+            body="$(tr -d '\r\n' < "$KEY.norm" | sed -e "s/.*$hdr//" -e "s/$ftr.*//" | tr -d '[:space:]')"
+            if [ -n "$body" ]; then
+              {
+                printf '%s\n' "$hdr"
+                printf '%s\n' "$(printf '%s' "$body" | fold -w 70)"
+                printf '%s\n' "$ftr"
+              } > "$KEY.fixed"
+              chmod 600 "$KEY.fixed"
+              mv "$KEY.fixed" "$KEY.norm"
+            fi
+          fi
+
+          if ! ssh-keygen -y -f "$KEY.norm" >/dev/null 2>/tmp/key-error; then
+            echo "::error::SSH_PRIVATE_KEY не читается как приватный ключ: $(tr -d '\n' < /tmp/key-error)"
+            echo "Перевыпустите секрет: вставьте файл ключа целиком, включая строки BEGIN/END."
+            exit 1
+          fi
+          mv "$KEY.norm" "$KEY"
+
+          # known_hosts: секрет годится только для порта 22 — в нём записи вида
+          # «demiapp.ru ssh-ed25519 …». Для нестандартного порта OpenSSH ищет
+          # «[host]:port», поэтому такой файл не подойдёт: сканируем порт сами
+          # (первое подключение — доверие по факту, дальше ключ сверяется).
+          if [ -n "${SSH_KNOWN_HOSTS:-}" ] && [ "$PORT" = '22' ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -H -p "$PORT" "$HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null
+            [ -s "$HOME/.ssh/known_hosts" ] \
+              || { echo "::error::Не удалось получить хост-ключ $HOST:$PORT (ssh-keyscan пуст)"; exit 1; }
+          fi
+
+          SSH_OPTS=(
+            -p "$PORT" -i "$KEY"
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=15
+          )
+
+          # Ошибки ssh не глушим: без stderr причина отказа не видна.
+          if ! ssh "${SSH_OPTS[@]}" "$SSH_LOGIN@$HOST" true 2>/tmp/ssh-error; then
+            echo "::error::Нет доступа по SSH ($SSH_LOGIN@$HOST:$PORT)"
+            echo 'Ответ ssh:'
+            sed 's/^/  /' /tmp/ssh-error
+            if grep -q 'Host key verification failed' /tmp/ssh-error; then
+              echo 'Хост-ключ в SSH_KNOWN_HOSTS не совпадает. Актуальный ключ сервера:'
+              ssh-keyscan -p "$PORT" "$HOST" 2>/dev/null | sed 's/^/  /' || true
+            fi
+            exit 1
+          fi
+
+          # Скрипт на сервере сам тянет образ нужного коммита, перезапускает
+          # стек, ждёт health и откатывается при неудаче.
+          ssh "${SSH_OPTS[@]}" "$SSH_LOGIN@$HOST" "sudo -n /usr/local/bin/peerflow-deploy '$SHA'"
+
+      - name: 'Проверить стенд снаружи'
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL || 'https://demiapp.ru:8443' }}
+        run: |
+          set -euo pipefail
+          code=''
+          # shellcheck disable=SC2034  # счётчик нужен только как ограничитель попыток
+          for attempt in $(seq 1 10); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_URL/" || true)"
+            if [ "$code" = '200' ]; then break; fi
+            sleep 3
+          done
+          [ "$code" = '200' ] || { echo "::error::$PUBLIC_URL/ отвечает $code"; exit 1; }
+
+          api_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_URL/api/proposals" || true)"
+          [ "$api_code" = '401' ] || { echo "::error::$PUBLIC_URL/api/proposals отвечает $api_code вместо 401"; exit 1; }
+
+          health="$(curl -fsS --max-time 10 "$PUBLIC_URL/actuator/health" || true)"
+          case "$health" in
+            *'"status":"UP"'*) ;;
+            *) echo "::error::health стенда: $health"; exit 1 ;;
+          esac
+          echo "стенд отвечает: клиент 200, API 401, health UP"

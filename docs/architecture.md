@@ -23,7 +23,7 @@
 | База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`), `V15` (`task`), `V16` (`report`, `report_comment`, метки отчётов), `V17` (владение работой переехало на `task_id`, `candidacy`), `V18` (стадии предложения `DISCUSSION`/`ACCEPTED`/`REJECTED`), `V19` (`subtask`), `V20` (отчёт под подзадачей, роль автора отчёта), `V21` (`recognition_gift`, `recognition_account`, ссылка журнала репутации на жест), `V22` (вид работы, ставка, срок, `end_reason`, `standing_subscription`, `standing_period`, `standing_complaint`, `standing_complaint_vote`, период в жесте признания), `V23` (необязательный потолок бюджета, месячный бюджет постоянной работы, ноль в цене кандидата), `V24` (удаление сообщений глубже третьего уровня) |
 | Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`. Подписывается веб-клиент; Android-код содержал своего потребителя SSE и не развивается |
 | Тесты | Бэкенд — JUnit 5 на реальном PostgreSQL в контейнере, включая раздачу оболочки и закрытость API; веб — Vitest + Testing Library на фейковом `fetch`. Тесты Android оставлены вместе с кодом и при заморозке не запускаются |
-| Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт); файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/` |
+| Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт). Конвейер GitHub Actions: проверки → образ в GHCR → автодеплой на стенд с откатом (`BR-ENV-2`–`BR-ENV-4`). Файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/`, `.github/workflows/`, `scripts/deploy/` |
 
 > MVP собран целиком: человек вносит предложение с необязательным бюджетом,
 > видит два раздела («Задачи» и «Предложения») с раздельными
@@ -1402,13 +1402,16 @@ backend), наружу публикуется только хост-nginx на �
 
 | Место | Что задаёт |
 |---|---|
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Проверки: клиент (lint, типы, тесты, сборка), сервер (тесты на PostgreSQL, `bootJar`, содержимое), образ (сборка, smoke-тест, публикация `sha-<коммит>` в GHCR). Запускается на `pull_request` и `push` в `master` (`BR-ENV-2`) |
+| [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Автодеплой после зелёного CI на `master` и ручная выкатка (`workflow_dispatch`). Доступ по SSH отдельной учётной записью, `sudo` только на скрипт выкатки (`BR-ENV-2`, `BR-ENV-4`) |
+| [`scripts/deploy/peerflow-deploy.sh`](../scripts/deploy/peerflow-deploy.sh) | Единственная точка выкатки на сервере (`/usr/local/bin/peerflow-deploy`): `git checkout` деплоимого коммита, `docker pull` образа CI, `compose up -d --no-build`, ожидание health, сверка запущенного образа, откат на предыдущий (`BR-ENV-3`) |
 | [`backend/Dockerfile`](../backend/Dockerfile) | Сборка образа: клиент собирается в `node:22-alpine` и попадает в статику сервера, затем temurin 21 и непривилегированный пользователь; `gradle.properties` в образ не копируется |
-| [`backend/compose.prod.yaml`](../backend/compose.prod.yaml) | Стек `postgres` + `backend`, контекст сборки — корень репозитория (нужны и `backend/`, и `web/`), named volumes `postgres_data` и `attachments`, лимит памяти JVM, публикация базы на `POSTGRES_PORT` (по умолчанию `55432`) |
+| [`backend/compose.prod.yaml`](../backend/compose.prod.yaml) | Стек `postgres` + `backend`, образ backend — `${PEERFLOW_IMAGE}` (по умолчанию `latest` из GHCR), блок `build` — для ручной сборки; контекст сборки — корень репозитория (нужны и `backend/`, и `web/`), named volumes `postgres_data` и `attachments`, лимит памяти JVM, публикация базы на `POSTGRES_PORT` (по умолчанию `55432`) |
 | [`.dockerignore`](../.dockerignore) | Что не попадает в контекст: `node_modules`, `dist`, сборочный мусор, секреты, документация |
-| [`backend/.env.example`](../backend/.env.example) | Шаблон секретов (`POSTGRES_PASSWORD`, `PEERFLOW_JWT_SECRET`, `POSTGRES_PORT`) |
+| [`backend/.env.example`](../backend/.env.example) | Шаблон секретов (`POSTGRES_PASSWORD`, `PEERFLOW_JWT_SECRET`, `POSTGRES_PORT`, `PEERFLOW_IMAGE`) |
 | [`backend/deploy/nginx-peerflow.conf`](../backend/deploy/nginx-peerflow.conf) | Проксирование `8443` → `127.0.0.1:8082`; без буферизации, чтобы SSE шёл сразу |
-| [`backend/deploy.sh`](../backend/deploy.sh) | Обновление: `git pull` + пересборка и перезапуск стека на сервере |
-| [`backend/deploy/README.md`](../backend/deploy/README.md) | Инструкция: первый запуск, обновление, откат |
+| [`backend/deploy.sh`](../backend/deploy.sh) | Ручная сборка на сервере (`git pull` + пересборка). В обычном цикле не используется: выкатывать надо проверенный образ, а не локальную пересборку |
+| [`backend/deploy/README.md`](../backend/deploy/README.md) | Инструкция: секреты, учётная запись и sudo, ручная выкатка, откат, проверка |
 
 Данные хранятся в named volumes, а не в каталогах на хосте: Docker сам
 выставляет владельца из образа. Bind-mount каталога вложений принадлежал бы
@@ -1422,8 +1425,55 @@ docker-сети. Порт `5432` занят базой соседнего при
 не публикует. Удалённые подключения требуют пароля — в `pg_hba.conf` образа
 `trust` выдан только `127.0.0.1` и `::1`.
 
-Обновление кода на сервере — `bash backend/deploy.sh` из клона репозитория
-(`/opt/peerflow/app`); секреты (`.env`) лежат вне клона.
+Клон репозитория живёт в `/opt/peerflow/app`, секреты (`.env`) — рядом, вне
+клона, поэтому `git checkout` на стенде их не трогает.
+
+### Конвейер: как ревизия попадает на стенд
+
+Обновление стенда больше не ручное. Порядок (`BR-ENV-2`):
+
+1. **CI** (`.github/workflows/ci.yml`) на каждый PR и на `push` в `master`:
+   клиент (`npm run lint`, `typecheck`, тесты, сборка) → сервер (тесты на
+   Testcontainers, `bootJar`, проверка `static/index.html` и `application.yml`
+   в jar) → образ (сборка `backend/Dockerfile`, проверка содержимого,
+   smoke-тест на настоящем PostgreSQL: health `UP`, клиент отдаётся,
+   `/api/proposals` отвечает `401`, публикация
+   `ghcr.io/ppmishappp/peerflow-backend:sha-<коммит>`).
+2. **Deploy** (`.github/workflows/deploy.yml`) срабатывает по `workflow_run`
+   после CI на `master`, но только если CI закончился успехом и это был
+   `push`, а не PR.
+3. Деплой-джоба по SSH заходит учётной записью `deploy` и запускает
+   `sudo -n /usr/local/bin/peerflow-deploy <sha>`. Скрипт ставит клон в
+   деплоимый коммит (compose и nginx живут в git, а не в образе), тянет
+   образ, делает `up -d --no-build`, ждёт health и сверяет, что запущен
+   **целевой** образ (`BR-ENV-3`).
+4. При неудаче — откат на предыдущий образ. Успех подтверждается снаружи:
+   `/` = 200, `/api/proposals` = 401, `/actuator/health` = `UP`.
+
+Ручная выкатка — `workflow_dispatch` в `Deploy`: джоба `build` собирает и
+публикует образ выбранной ревизии, джоба `deploy` выкатывает его. Она не
+требует зелёного CI, но и не пропускает сборку.
+
+Условие у деплой-джобы задано явно (`needs.build.result == 'success' ||
+' skipped'` плюс проверка `conclusion`), потому что неявный `success()`
+смотрит на **всю** цепочку `needs`: джоба `build` при автодеплое пропускается,
+и без явного условия этот пропуск «протёк» бы в деплой — он завершился бы
+`skipped` за секунду без единого шага.
+
+Кеши разведены по джобам (`cache-dependency-path` только на файлы своей
+части): `setup-java` с `cache: gradle` иначе считает ключ по всем
+`**/*.gradle*` и одна джоба может сохранить кеш без нужных зависимостей.
+Первым репозиторием Maven стоит зеркало Google: с общих egress-IP раннеров
+Maven Central отвечает `429 Too Many Requests`.
+
+Путь к JDK Windows (`org.gradle.java.home` в `backend/gradle.properties`)
+нужен локальной сборке, но на раннере такого пути нет — перед сборкой в CI
+строка удаляется, а JDK 21 ставит `actions/setup-java`.
+
+Доступ к стенду ограничен (`BR-ENV-4`): отдельный пользователь `deploy`,
+ключ с префиксом `restrict`, `sudoers` — только на
+`/usr/local/bin/peerflow-deploy`. Личный root-ключ в секретах не хранится.
+Проверка изоляции — в [`backend/deploy/README.md`](../backend/deploy/README.md).
 
 ### Сквозной прогон на отдельном стенде
 
@@ -1446,6 +1496,6 @@ docker-сети. Порт `5432` занят базой соседнего при
 переопределяется свойствами `-PpeerflowDebugBaseUrl` / `-PpeerflowReleaseBaseUrl`)
 — код при смене окружения не правится.
 
-Развёртывание и CI/CD осознанно вне рамок MVP (см. спеку
-[`product-baseline`](../openspec/specs/product-baseline/spec.md)): эти файлы
-нужны только для ручной проверки на реальном устройстве.
+Развёртывание сервера — конвейером (`BR-ENV-2`): на стенд попадает только
+собранная и проверенная ревизия, выкатка откатывается сама (`BR-ENV-3`).
+Подробности — [`backend/deploy/README.md`](backend/deploy/README.md).
