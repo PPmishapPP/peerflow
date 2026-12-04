@@ -24,7 +24,7 @@ COPY web/ ./
 RUN npm run build
 
 # --- Сборка сервера ---
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:24-jdk AS build
 
 WORKDIR /app
 
@@ -42,7 +42,7 @@ RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew --no-daemon bootJar
 
 # --- Запуск ---
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:24-jre
 
 WORKDIR /app
 
