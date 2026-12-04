@@ -144,6 +144,61 @@ systemctl restart peerflow              # ОЖИДАЕМ: отказано (бе
 | Dependabot alerts и security updates | включены |
 | Secret scanning push protection | включён |
 
+## Доступ к серверу по SSH (`BR-ENV-5`)
+
+На стенде принимается **только вход по ключу**. Пароль отклоняется для всех
+учётных записей, включая `root`. Политика — файл на сервере:
+
+`/etc/ssh/sshd_config.d/10-peerflow-hardening.conf`
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+```
+
+Он должен сортироваться **раньше** `50-cloud-init.conf`, иначе `cloud-init`
+вернёт вход по паролю при следующей загрузке: sshd берёт первое значение
+параметра. Проверять надо действующее значение, а не текст одного файла:
+
+```bash
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin) '
+# ОЖИДАЕМ: passwordauthentication no
+#          permitrootlogin without-password   ("without-password" = prohibit-password)
+```
+
+Проверить, что ключ пускает, а пароль нет:
+
+```bash
+ssh root@demiapp.ru 'echo ok'                                   # ОЖИДАЕМ: ok
+ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password root@demiapp.ru
+# ОЖИДАЕМ: Permission denied (publickey)
+```
+
+### fail2ban
+
+`/etc/fail2ban/jail.d/peerflow-sshd.local`: 5 неудач за 10 минут → бан на час,
+действие `nftables`, `ignoreip` — только loopback. Порядок работы при ложном
+бане (например, если ключ ошиблись 5 раз):
+
+```bash
+fail2ban-client status sshd                     # кто забанен
+fail2ban-client set sshd unbanip <адрес>        # снять бан
+fail2ban-client get sshd bantime                # действующее значение: 3600
+```
+
+Белого списка по IP нет осознанно: постоянного адреса у администратора нет, а
+вход по ключу под бан не попадает. Фаервол (`ufw`/`iptables`) не настраивается
+по той же причине.
+
+Проверить бан и разбан, не трогая реальных адресов:
+
+```bash
+fail2ban-client set sshd banip 203.0.113.7
+fail2ban-client status sshd                     # адрес в списке
+fail2ban-client set sshd unbanip 203.0.113.7
+```
+
 Зачем ruleset: `Deploy` запускается после зелёного CI на `master` и сразу
 выкатывает ревизию на стенд. Без защиты ветки любой push в `master` уезжал бы
 на стенд без проверок и без PR. С `bypass_actors: []` обойти правило нельзя
