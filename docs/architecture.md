@@ -23,7 +23,7 @@
 | База данных | PostgreSQL (локальная установка). Flyway накатывает `V1` (база схемы), `V2` (`app_user`, `community`), `V3` (`join_request`, `join_vote`), `V4` (`proposal`), `V5` (`proposal_decision_vote`), `V6` (`message`, `message_reaction`), `V7` (`legitimacy_event`), `V8` (`candidate`, `leader_mandate`), `V9` (`reputation_ledger`), `V10` (`attachment`, `budget_expense`), `V11` (`closure_vote`), `V12` (цена кандидата, бюджет задачи), `V13` (трата привязана к мандату), `V14` (метки `UP`/`DOWN`, `proposal_reaction`), `V15` (`task`), `V16` (`report`, `report_comment`, метки отчётов), `V17` (владение работой переехало на `task_id`, `candidacy`), `V18` (стадии предложения `DISCUSSION`/`ACCEPTED`/`REJECTED`), `V19` (`subtask`), `V20` (отчёт под подзадачей, роль автора отчёта), `V21` (`recognition_gift`, `recognition_account`, ссылка журнала репутации на жест), `V22` (вид работы, ставка, срок, `end_reason`, `standing_subscription`, `standing_period`, `standing_complaint`, `standing_complaint_vote`, период в жесте признания), `V23` (необязательный потолок бюджета, месячный бюджет постоянной работы, ноль в цене кандидата), `V24` (удаление сообщений глубже третьего уровня) |
 | Realtime | SSE-поток `GET /api/events`: события `MESSAGE_POSTED`, `VOTE_CHANGED`, `REPORT_POSTED`, `TASK_CLOSED`. Подписывается веб-клиент; Android-код содержал своего потребителя SSE и не развивается |
 | Тесты | Бэкенд — JUnit 5 на реальном PostgreSQL в контейнере, включая раздачу оболочки и закрытость API; веб — Vitest + Testing Library на фейковом `fetch`. Тесты Android оставлены вместе с кодом и при заморозке не запускаются |
-| Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт). Конвейер GitHub Actions: проверки → образ в GHCR → автодеплой на стенд с откатом (`BR-ENV-2`–`BR-ENV-4`). Файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/`, `.github/workflows/`, `scripts/deploy/` |
+| Развёртывание | Тестовый сервер `https://demiapp.ru:8443/` (Docker, отдельный порт). Конвейер GitHub Actions: проверки → образ в GHCR → автодеплой на стенд с откатом (`BR-ENV-2`–`BR-ENV-4`), вход на хост только по ключу (`BR-ENV-5`). Файлы в `backend/Dockerfile`, `backend/compose.prod.yaml`, `backend/deploy/`, `.github/workflows/`, `scripts/deploy/` |
 
 > MVP собран целиком: человек вносит предложение с необязательным бюджетом,
 > видит два раздела («Задачи» и «Предложения») с раздельными
@@ -1475,6 +1475,37 @@ Maven Central отвечает `429 Too Many Requests`.
 ключ с префиксом `restrict`, `sudoers` — только на
 `/usr/local/bin/peerflow-deploy`. Личный root-ключ в секретах не хранится.
 Проверка изоляции — в [`backend/deploy/README.md`](../backend/deploy/README.md).
+
+### Доступ к хосту: только по ключу (`BR-ENV-5`)
+
+SSH на стенде принимает **только ключи**. Политика записана файлом
+`/etc/ssh/sshd_config.d/10-peerflow-hardening.conf` на сервере (в git его нет —
+это состояние хоста):
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+```
+
+Префикс `10-` принципиален. sshd читает `Include /etc/ssh/sshd_config.d/*.conf`
+и берёт **первое** встреченное значение параметра, а `cloud-init` пишет свой
+`50-cloud-init.conf` с `PasswordAuthentication yes` и делает это заново при
+загрузке. Файл с меньшим номером выигрывает, поэтому правка `50-*` была бы
+затёрта, а наш — нет. Проверка действующего значения — `sshd -T`, он показывает
+итог после слияния всех файлов, а не то, что написано в одном из них.
+
+На Ubuntu 24.04 SSH поднят через `ssh.socket` (`ssh.service` при этом
+`disabled`) — это норма, не признак поломки.
+
+Перебор банит [`fail2ban`](https://github.com/fail2ban/fail2ban):
+`/etc/fail2ban/jail.d/peerflow-sshd.local`, `backend = systemd`, 5 неудач за
+10 минут → бан на час, действие `nftables`, `ignoreip` — только loopback.
+Белого списка по адресам нет: у администратора нет постоянного IP, а вход по
+ключу бан не затрагивает (он реагирует на неудачи, а не на успешные входы).
+
+Порядок и проверки — в
+[`backend/deploy/README.md`](../backend/deploy/README.md).
 
 ### Сквозной прогон на отдельном стенде
 
