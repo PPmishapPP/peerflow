@@ -42,8 +42,9 @@ management:
       show-details: never
 
 # Пороги MVP — константы конфигурации, не «магические числа» в логике.
-# Значения из docs/peerflow.md, раздел 9 (BR-LIMIT-1, BR-LIMIT-3, BR-LIMIT-5,
-# BR-LIMIT-6) и BR-LIMIT-7 из спеки relevance.
+# Значения заданы спеками: BR-LIMIT-3 (membership), BR-LIMIT-5, BR-LIMIT-6,
+# BR-LIMIT-9, BR-VOTE-11 (voting), BR-LIMIT-7 (relevance), BR-RECOG-2
+# (recognition).
 peerflow:
   thresholds:
     # BR-LIMIT-7: неоценённое ждёт внимания 5 часов, потом уходит в общий

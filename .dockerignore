@@ -38,10 +38,8 @@ backend/src/main/resources/application-local.properties
 **/.DS_Store
 **/Thumbs.db
 
-# --- Документация и слайды в образе не нужны ---
-docs/
+# --- Документация в образе не нужна ---
 openspec/
-presentation/
 README.md
 backend/README.md
 web/README.md

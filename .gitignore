@@ -44,6 +44,8 @@ desktop.ini
 /web/dist/
 /web/coverage/
 /web/tsconfig.tsbuildinfo
+# Описание API запущенного сервера → типы для сверки (`npm run api:types`).
+/web/src/shared/api/generated.ts
 
 # --- Локальные и машинно-зависимые файлы ---
 # Путь к Android SDK и JDK на конкретной машине

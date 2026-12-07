@@ -10,7 +10,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Пороги MVP из бизнес-описания ({@code docs/peerflow.md}).
+ * Пороги MVP из бизнес-описания (спеки {@code openspec/specs/}, домены
+ * {@code membership}, {@code voting}, {@code relevance}, {@code recognition}).
  *
  * <p>Пороги — конфигурация, а не «магические числа» в логике: значения
  * приходят из {@code application.yml} (префикс {@code peerflow.thresholds})
