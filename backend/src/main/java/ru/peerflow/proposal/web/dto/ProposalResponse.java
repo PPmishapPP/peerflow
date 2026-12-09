@@ -68,6 +68,10 @@ import ru.peerflow.relevance.domain.RelevanceMark;
  * @param taskId         задача, созданная решением «делаем» ({@code BR-TASK-1});
  *                       {@code null}, пока решения нет
  * @param myVote         голос текущего пользователя; {@code null} — не голосовал
+ * @param images         изображения описания ({@code BR-FORMAT-3}); в строке
+ *                       списка пусто — карточка списка описание не показывает
+ * @param polls          совещательные опросы описания ({@code BR-POLL-4});
+ *                       в строке списка пусто по той же причине
  */
 public record ProposalResponse(
         UUID id,
@@ -98,6 +102,31 @@ public record ProposalResponse(
         boolean votingClosed,
         String votingStatus,
         UUID taskId,
-        MyVote myVote
+        MyVote myVote,
+        java.util.List<ProposalImageResponse> images,
+        java.util.List<PollResponse> polls
 ) {
+
+    /**
+     * Предложение без данных оформления описания — для строки списка.
+     *
+     * <p>Список не рисует описание, поэтому изображения и опросы ему не нужны:
+     * тянуть их на каждую строку значило бы тот самый N+1, от которого ушли в
+     * запросе предложений.
+     */
+    public ProposalResponse(UUID id, String title, String description, UUID authorId,
+                            String authorName, boolean authorHasAvatar, Long budget,
+                            Long monthlyBudget, WorkKind kind, Long rate, String duties,
+                            Instant termEnd, ProposalStage stage, long votesFor,
+                            long votesAgainst, long participants, long up, long down,
+                            long relevance, boolean waitingForReview, RelevanceMark myMark,
+                            boolean canMark, Instant createdAt, Instant decidedAt,
+                            Instant votingDeadline, boolean votingClosed, String votingStatus,
+                            UUID taskId, MyVote myVote) {
+        this(id, title, description, authorId, authorName, authorHasAvatar, budget,
+                monthlyBudget, kind, rate, duties, termEnd, stage, votesFor, votesAgainst,
+                participants, up, down, relevance, waitingForReview, myMark, canMark,
+                createdAt, decidedAt, votingDeadline, votingClosed, votingStatus, taskId,
+                myVote, java.util.List.of(), java.util.List.of());
+    }
 }

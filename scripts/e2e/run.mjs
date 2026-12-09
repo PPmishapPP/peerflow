@@ -147,19 +147,54 @@ async function main() {
   const members = await request('GET', '/api/members', { token: state.tokens.anna });
   check(members.length === 4, `в сообществе 4 члена (${members.length})`);
 
-  // 3. Предложение: тема, описание, потолок.
-  step('Предложение', 'разовая задача с потолком 10 000 ₽');
+  // 3. Предложение: тема, описание с разметкой, картинкой и опросом, потолок.
+  step('Предложение', 'разовая задача с описанием, картинкой и опросом');
+  // Картинка описания загружается до предложения: сервер выдаёт id, автор
+  // вставляет его якорем в текст (BR-FORMAT-3).
+  const screenshot = await readFile(path.join(here, '..', '..', 'case', 'Screenshot_1.jpg'));
+  const imageForm = new FormData();
+  imageForm.append('file', new Blob([screenshot], { type: 'image/jpeg' }), 'Screenshot_1.jpg');
+  const uploadedImage = await request('POST', '/api/proposals/images', {
+    token: state.tokens.anna,
+    form: imageForm,
+  });
+  check(Boolean(uploadedImage.id), 'картинка описания загружена');
+
   const proposal = await request('POST', '/api/proposals', {
     token: state.tokens.anna,
     json: {
       kind: 'ONE_OFF',
       title: 'Починить крышу над подъездом',
-      description: 'Заменить два листа профнастила и заделать стык: течёт в дождь.',
+      description: [
+        '## Что делаем',
+        '',
+        'Заменить два листа профнастила и заделать стык: течёт в дождь.',
+        '',
+        '| Работа | Цена |',
+        '| --- | --- |',
+        '| Профнастил | 6 000 ₽ |',
+        '| Работа | 4 000 ₽ |',
+        '',
+        `[[image:${uploadedImage.id}]]`,
+        '',
+        '## Какой профнастил берём',
+        '',
+        '[[poll:sheet]]',
+      ].join('\n'),
+      polls: [
+        {
+          key: 'sheet',
+          question: 'Какой профнастил берём?',
+          options: ['Оцинкованный', 'С полимерным покрытием'],
+        },
+      ],
       budget: 10_000,
     },
   });
   state.ids.proposal = proposal.id;
   check(proposal.stage === 'DISCUSSION', 'предложение на обсуждении');
+  check(proposal.images.length === 1, 'картинка пришла в карточке предложения');
+  check(proposal.polls.length === 1, 'опрос пришёл в карточке предложения');
 
   // 4. Обсуждение: корневое сообщение, ответ, метка «по делу».
   step('Обсуждение', 'сообщение, ответ в ветку, метки');
@@ -184,6 +219,88 @@ async function main() {
   });
   check(markedProposal.up === 1, 'метка «вверх» на предложении учтена');
 
+  // Опрос — мнение, а не решение (BR-POLL-1): ответ не двигает ни голоса, ни
+  // стадию. Смена выбора не создаёт второй ответ.
+  step('Опрос в описании', 'ответ, смена выбора, итог');
+  const pollOption = proposal.polls[0].options[1];
+  const answered = await request(
+    'POST',
+    `/api/proposals/${proposal.id}/polls/sheet/votes`,
+    { token: state.tokens.boris, json: { optionId: pollOption.id } },
+  );
+  check(answered.answers === 1, 'ответ на опрос учтён');
+  check(answered.myOptionId === pollOption.id, 'свой выбор отмечен');
+  const changed = await request(
+    'POST',
+    `/api/proposals/${proposal.id}/polls/sheet/votes`,
+    { token: state.tokens.boris, json: { optionId: proposal.polls[0].options[0].id } },
+  );
+  check(changed.answers === 1, 'смена выбора не создала второй ответ');
+  const afterPoll = await request('GET', `/api/proposals/${proposal.id}`, {
+    token: state.tokens.anna,
+  });
+  check(afterPoll.stage === 'DISCUSSION', 'опрос не изменил стадию предложения');
+  check(afterPoll.votesFor === 0 && afterPoll.votesAgainst === 0,
+    'опрос не считается голосом «делаем / не делаем»');
+
+  // Настоящий документ примера (`case/proposal-coffee-pilot.md`) проходит через
+  // живой сервер целиком: разметка, три картинки, четыре опроса и потолок.
+  // Это проверка формата на реальном тексте, а не на синтетическом описании.
+  step('Пример пилота кофе', 'документ из case/ внедряется с картинками и опросами');
+  const pilot = await readFile(path.join(here, '..', '..', 'case', 'proposal-coffee-pilot.md'), 'utf8');
+  const pilotPolls = [
+    { key: 'format', question: 'Что наливать гостям в первую очередь?',
+      options: ['Эспрессо и американо', 'Капучино и латте', 'Всё понемногу'] },
+    { key: 'term', question: 'Сколько длится пилот?',
+      options: ['Один месяц', 'Два-три месяца', 'Полгода'] },
+    { key: 'fridge', question: 'Берём холодильник для молока?',
+      options: ['Да, капучино важнее', 'Нет, эспрессо достаточно'] },
+    { key: 'owner', question: 'Кому принадлежит кофемашина?',
+      options: ['Пространству', 'Лично лидеру', 'Партнёру пространства'] },
+  ];
+  const pilotImages = await Promise.all(
+    ['Screenshot_1.jpg', 'Screenshot_2.jpg', 'Screenshot_3.jpg'].map(async (name) => {
+      const bytes = await readFile(path.join(here, '..', '..', 'case', name));
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type: 'image/jpeg' }), name);
+      return request('POST', '/api/proposals/images', { token: state.tokens.anna, form });
+    }),
+  );
+  // В документе стоят постоянные UUID; подменяем их на выданные сервером, чтобы
+  // пример оставался читаемым, а прогон — настоящим.
+  let pilotDescription = pilot;
+  const placeholders = ['11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    '33333333-3333-4333-8333-333333333333'];
+  placeholders.forEach((placeholder, index) => {
+    pilotDescription = pilotDescription.split(`[[image:${placeholder}]]`)
+      .join(`[[image:${pilotImages[index].id}]]`);
+  });
+  const pilotProposal = await request('POST', '/api/proposals', {
+    token: state.tokens.anna,
+    json: {
+      kind: 'ONE_OFF',
+      title: 'Кофе для гостей: пилот на одном автомате',
+      description: pilotDescription,
+      polls: pilotPolls,
+      budget: 42_700,
+    },
+  });
+  check(pilotProposal.images.length === 3, 'три скриншота привязаны к описанию');
+  check(pilotProposal.polls.length === 4, 'четыре опроса привязаны к описанию');
+  const pilotCard = await request('GET', `/api/proposals/${pilotProposal.id}`, {
+    token: state.tokens.vera,
+  });
+  check(pilotCard.description.includes('{@code') === false, 'разметка примера хранится текстом');
+  check(pilotCard.description.includes('| Позиция | Цена |'), 'таблица примера на месте');
+  // Картинку член сообщества получает файлом, а не адресом (`BR-PRIV-1`).
+  const imageResponse = await fetch(
+    `${baseUrl}/api/proposals/images/${pilotProposal.images[0].id}`,
+    { headers: { Authorization: `Bearer ${state.tokens.vera}` } },
+  );
+  check(imageResponse.ok, 'картинка описания отдаётся члену сообщества');
+  const imageBytes = await imageResponse.arrayBuffer();
+  check(imageBytes.byteLength > 1000, `файл картинки не пуст (${imageBytes.byteLength} байт)`);
   // 5. Выдвижение и доверие. У каждого члена одна единица доверия на предмет.
   step('Выдвижение', 'двое кандидатов, доверие перевесом в пользу Бориса');
   await request('POST', `/api/proposals/${proposal.id}/legitimacy/candidates`, {
@@ -241,6 +358,9 @@ async function main() {
   check(task.leaderId === state.userIds.boris, 'лидером стал Борис');
   check(task.taskBudget === 8_000, `бюджет задачи = цена лидера (${task.taskBudget})`);
   check(task.ceiling === 10_000, 'потолок задачи сохранён');
+  check(task.images.length === 1, 'картинка описания пришла в задачу');
+  check(task.polls.length === 1, 'опрос описания пришёл в задачу');
+  check(task.polls[0].canAnswer === false, 'у решённого предложения опрос только читается');
   check(task.leader === false, 'для Анны признак «я лидер» ложен');
   const leaderTask = await request('GET', `/api/tasks/${task.id}`, {
     token: state.tokens.boris,

@@ -102,7 +102,14 @@ export interface MyVote {
  * число: «денег нет» и «ноль рублей» — разные состояния (`BR-BUDGET-12`).
  */
 export type CreateProposalInput =
-  | { kind?: 'ONE_OFF'; title: string; description: string; budget: number | null }
+  | {
+      kind?: 'ONE_OFF';
+      title: string;
+      description: string;
+      budget: number | null;
+      /** Совещательные опросы описания (`BR-POLL-2`); `undefined` — их нет. */
+      polls?: CreatePollInput[];
+    }
   | {
       kind: 'STANDING';
       title: string;
@@ -113,7 +120,62 @@ export type CreateProposalInput =
       duties: string;
       /** Срок; `null` — бессрочная работа (`BR-WORK-7`). */
       termEnd: string | null;
+      /** Совещательные опросы описания (`BR-POLL-2`); `undefined` — их нет. */
+      polls?: CreatePollInput[];
     };
+
+/**
+ * Изображение описания (`BR-FORMAT-3`).
+ *
+ * <p>`url` — адрес файла, закрытого токеном. В `src` он не годится: браузер не
+ * приложит `Authorization` (`BR-PRIV-1`). Клиент качает файл по `id` через
+ * `api.proposalImage`, а `url` нужен лишь тем, кто показывает адрес как есть.
+ */
+export interface ProposalImage {
+  id: string;
+  url: string;
+  contentType: string;
+}
+
+/**
+ * Вариант совещательного опроса с числом выбравших (`BR-POLL-4`).
+ *
+ * <p>`votes` считает сервер: клиент не выводит его из общего числа ответов
+ * (`BR-WEB-5`).
+ */
+export interface PollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+/**
+ * Совещательный опрос внутри описания (`BR-POLL-1` – `BR-POLL-5`).
+ *
+ * <p>Здесь нет ни срока, ни победителя: опрос — мнение, а решение принимает
+ * голосование сообщества. `canAnswer` — ответ сервера на вопрос «можно ли
+ * ответить сейчас»: после решения предложения опрос только читается
+ * (`BR-POLL-5`).
+ */
+export interface Poll {
+  /** Ключ из якоря `[[poll:<key>]]` — по нему опрос находит место в тексте. */
+  key: string;
+  question: string;
+  options: PollOption[];
+  /** Сколько человек всего ответили. */
+  answers: number;
+  /** Свой выбор; `null` — не отвечал. */
+  myOptionId: string | null;
+  canAnswer: boolean;
+}
+
+/** Опрос, который автор присылает вместе с описанием (`BR-POLL-2`). */
+export interface CreatePollInput {
+  key: string;
+  question: string;
+  /** Варианты по порядку: от двух до десяти. */
+  options: string[];
+}
 
 export interface Proposal {
   id: string;
@@ -153,6 +215,10 @@ export interface Proposal {
   /** Задача, созданная решением «делаем»; `null`, пока решения нет (`BR-TASK-1`). */
   taskId: string | null;
   myVote: MyVote | null;
+  /** Изображения описания (`BR-FORMAT-3`); в строке списка пусто. */
+  images: ProposalImage[];
+  /** Совещательные опросы описания (`BR-POLL-4`); в строке списка пусто. */
+  polls: Poll[];
 }
 
 /**
@@ -260,6 +326,10 @@ export interface Task {
   canDecompose: boolean;
   /** Ставка, подписки и подтверждение; `null` — работа разовая (`BR-WORK-4`). */
   standing: StandingState | null;
+  /** Изображения описания (`BR-FORMAT-3`); в строке списка пусто. */
+  images: ProposalImage[];
+  /** Совещательные опросы описания (`BR-POLL-4`); в строке списка пусто. */
+  polls: Poll[];
 }
 
 /**

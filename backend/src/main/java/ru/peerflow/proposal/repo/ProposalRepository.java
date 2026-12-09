@@ -25,6 +25,11 @@ import ru.peerflow.proposal.domain.ProposalStage;
  * правиле значимости ({@link Proposal#relevance(java.time.Instant,
  * java.time.Duration)}). Поэтому из базы приходят все нужные предложения, а
  * порядок задаёт сервис.
+ *
+ * <p>Изображения и опросы в этот запрос намеренно не входят: строке списка они
+ * не нужны, а {@code join fetch} на две коллекции сразу дал бы декартово
+ * произведение и тот самый N+1 по объёму. Их читает отдельный запрос карточки
+ * ({@link #findByIdWithFormat(java.util.UUID)}).
  */
 public interface ProposalRepository extends JpaRepository<Proposal, UUID> {
 

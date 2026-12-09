@@ -7,8 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 /**
  * Точка входа сервера PeerFlow.
  *
- * <p>Сервер хранит состояние сообщества и считает бизнес-правила из
- * {@code docs/peerflow.md}; клиент (Android) их не дублирует.
+ * <p>Сервер хранит состояние сообщества и считает бизнес-правила из спек
+ * ({@code openspec/specs/}); клиент их не дублирует.
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan

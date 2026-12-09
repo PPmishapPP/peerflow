@@ -34,6 +34,8 @@ import ru.peerflow.proposal.domain.WorkKind;
  * @param rate          ставка признания в сутки — только у постоянной работы
  * @param duties        обязанности — только у постоянной работы
  * @param termEnd       срок постоянной работы; {@code null} — бессрочная
+ * @param polls         совещательные опросы описания ({@code BR-POLL-2});
+ *                      {@code null} или пусто — опросов нет
  */
 public record CreateProposalRequest(
 
@@ -44,7 +46,7 @@ public record CreateProposalRequest(
         String title,
 
         @NotBlank(message = "описание обязательно")
-        @Size(max = 10000, message = "описание не длиннее 10000 символов")
+        @Size(max = 40000, message = "описание не длиннее 40000 символов")
         String description,
 
         @Positive(message = "бюджет должен быть больше нуля")
@@ -59,7 +61,9 @@ public record CreateProposalRequest(
         @Size(max = 10000, message = "обязанности не длиннее 10000 символов")
         String duties,
 
-        Instant termEnd
+        Instant termEnd,
+
+        java.util.List<@jakarta.validation.Valid CreatePollRequest> polls
 ) {
 
     /**
@@ -75,7 +79,7 @@ public record CreateProposalRequest(
      * @param budget      потолок бюджета в рублях; {@code null} — без денег
      */
     public CreateProposalRequest(String title, String description, Long budget) {
-        this(WorkKind.ONE_OFF, title, description, budget, null, null, null, null);
+        this(WorkKind.ONE_OFF, title, description, budget, null, null, null, null, null);
     }
 
     /**
@@ -89,7 +93,7 @@ public record CreateProposalRequest(
      */
     public CreateProposalRequest(String title, String description, Long rate,
                                  String duties, Instant termEnd) {
-        this(WorkKind.STANDING, title, description, null, null, rate, duties, termEnd);
+        this(WorkKind.STANDING, title, description, null, null, rate, duties, termEnd, null);
     }
 
     /**
@@ -105,6 +109,6 @@ public record CreateProposalRequest(
     public CreateProposalRequest(String title, String description, Long monthlyBudget,
                                  Long rate, String duties, Instant termEnd) {
         this(WorkKind.STANDING, title, description, null, monthlyBudget, rate, duties,
-                termEnd);
+                termEnd, null);
     }
 }

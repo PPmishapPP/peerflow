@@ -32,7 +32,7 @@ repositories {
 dependencies {
     // Lombok: только то, что убирает механический код (геттеры, конструктор
     // сервиса, логгер). Доменные правила, инварианты и equals/hashCode сущностей
-    // остаются в явном виде — см. docs/architecture.md.
+    // остаются в явном виде — их видно прямо в классах.
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
     // MapStruct: маппинг «сущность → плоский DTO». Логика остаётся в сервисах,
@@ -52,10 +52,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     // OpenAPI-описание API, собранное из контроллеров во время работы.
-    // Нужно не людям, а клиенту: `web/` генерирует из него типы
-    // (`npm run api:types`), и расхождение полей ловится сборкой TypeScript,
-    // а не в рантайме. Описание строится по коду, поэтому не может устареть
-    // отдельно от него.
+    // Из него `web/` может перегенерировать типы (`npm run api:types`) для
+    // ручной сверки: клиент живёт на своих типах с ссылками на `BR-*`.
+    // Описание строится по коду, поэтому не может устареть отдельно от него.
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:$springdocVersion")
     // Boot 4 вынес авто-конфигурацию Flyway в отдельный модуль: без стартера
     // миграции просто не запускаются, и схема остаётся пустой.

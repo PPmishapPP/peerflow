@@ -4,7 +4,16 @@ import { useNavigate } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
 import { Alert, Button, Field, TextArea, TextInput } from '../../shared/ui/components';
 import { ApiError } from '../../shared/api/client';
-import type { CreateProposalInput, WorkKind } from '../../shared/api/types';
+import type {
+  CreatePollInput,
+  CreateProposalInput,
+  ProposalImage,
+  WorkKind,
+} from '../../shared/api/types';
+import { ImageUploader, PollComposer } from './ProposalComposer';
+import { MarkdownToolbar } from './MarkdownToolbar';
+import { ProposalRenderer } from './ProposalRenderer';
+import { useDescriptionEditor } from './useDescriptionEditor';
 
 /** Вид работы словами для человека (`BR-WORK-1`). */
 const kindOptions: Array<{ value: WorkKind; label: string }> = [
@@ -42,6 +51,29 @@ export function NewProposalScreen() {
   const [duties, setDuties] = useState('');
   const [termEnd, setTermEnd] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [images, setImages] = useState<ProposalImage[]>([]);
+  const [polls, setPolls] = useState<CreatePollInput[]>([]);
+  const [preview, setPreview] = useState(false);
+
+  const editor = useDescriptionEditor(description, setDescription);
+
+  /**
+   * Вставляет якорь картинки или в конец описания, или в место курсора
+   * (`design.md`, решение 3). Пробелы вокруг — чтобы якорь стоял отдельным
+   * блоком, а не прилипал к слову.
+   */
+  function insertAnchor(anchor: string) {
+    editor.insert(`\n\n${anchor}\n\n`, '', '');
+  }
+
+  function addPoll(poll: CreatePollInput) {
+    setPolls((current) => [...current, poll]);
+    insertAnchor(`[[poll:${poll.key}]]`);
+  }
+
+  function insertImage(imageId: string) {
+    insertAnchor(`[[image:${imageId}]]`);
+  }
 
   const create = useMutation({
     mutationFn: (input: CreateProposalInput) => api.createProposal(input),
@@ -77,6 +109,7 @@ export function NewProposalScreen() {
         title: title.trim(),
         description: description.trim(),
         budget: ceiling.value,
+        polls: polls.length > 0 ? polls : undefined,
       });
       return;
     }
@@ -106,6 +139,7 @@ export function NewProposalScreen() {
       duties: duties.trim(),
       // Дата без времени — полночь UTC: срок у работы дневной, а не часовой.
       termEnd: termEnd ? `${termEnd}T00:00:00Z` : null,
+      polls: polls.length > 0 ? polls : undefined,
     });
   }
 
@@ -127,16 +161,46 @@ export function NewProposalScreen() {
             />
           )}
         </Field>
-        <Field id="proposal-description" label="Описание" hint="Что и зачем делаем">
-          {({ id }) => (
-            <TextArea
-              id={id}
-              name="description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
+        <div className="field">
+          <label className="field-label" htmlFor="proposal-description">
+            Описание
+          </label>
+          {/* Панель разметки (`BR-FORMAT-5`): автор не обязан знать синтаксис. */}
+          <MarkdownToolbar
+            onInsert={(snippet) => editor.insert(snippet.before, snippet.after, snippet.placeholder)}
+          />
+          <TextArea
+            id="proposal-description"
+            name="description"
+            ref={editor.textareaRef}
+            value={description}
+            onSelect={editor.rememberSelection}
+            onKeyUp={editor.rememberSelection}
+            onClick={editor.rememberSelection}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <div className="row">
+            <Button variant="ghost" small onClick={() => setPreview((value) => !value)}>
+              {preview ? 'Скрыть предпросмотр' : 'Предпросмотр'}
+            </Button>
+            <span className="small muted">
+              Разметка: заголовки, списки, таблицы, ссылки и выделение
+            </span>
+          </div>
+          {/* Предпросмотр — тем же компонентом, что и карточка (`BR-FORMAT-5`):
+              иначе автор увидел бы одно, а после отправки другое. */}
+          {preview && (
+            <div className="card" aria-label="Предпросмотр описания">
+              <ProposalRenderer description={description} images={images} polls={[]} />
+            </div>
           )}
-        </Field>
+        </div>
+        <ImageUploader
+          images={images}
+          onUploaded={(image) => setImages((current) => [...current, image])}
+          onInsert={insertImage}
+        />
+        <PollComposer onAdd={addPoll} />
         <Field
           id="proposal-kind"
           label="Вид работы"

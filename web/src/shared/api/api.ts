@@ -10,8 +10,10 @@ import type {
   MessageSort,
   MyLegitimacy,
   MyOverview,
+  Poll,
   Profile,
   Proposal,
+  ProposalImage,
   ProposalSort,
   RecognitionSubjectKind,
   RecognitionSupply,
@@ -81,6 +83,25 @@ export interface Api {
   createProposal(input: CreateProposalInput): Promise<Proposal>;
   voteProposal(id: string, inFavor: boolean): Promise<Proposal>;
   markProposal(id: string, kind: 'UP' | 'DOWN'): Promise<Proposal>;
+
+  /**
+   * Загрузка картинки описания до внесения предложения (`BR-FORMAT-3`).
+   *
+   * <p>Отдельный шаг, потому что идентификатор выдаёт сервер, а автор вставляет
+   * его в текст якорем `[[image:<id>]]` (`design.md`, решение 3). Ответ об
+   * отказе приходит здесь же — до отправки, и введённый текст не теряется
+   * (`BR-WEB-7`).
+   */
+  uploadProposalImage(file: Blob, fileName: string): Promise<ProposalImage>;
+  /** Файл картинки описания: скачивается с токеном, а не открывается ссылкой. */
+  proposalImage(imageId: string): Promise<Blob>;
+  /**
+   * Ответ на совещательный опрос (`BR-POLL-3`).
+   *
+   * <p>Отдельный адрес от голосования «делаем / не делаем»: это разные шкалы
+   * (`BR-POLL-1`, `BR-VOTE-6`). Ответ — опрос с обновлённым итогом.
+   */
+  answerPoll(proposalId: string, pollKey: string, optionId: string): Promise<Poll>;
 
   /**
    * Задачи в работе (`BR-RANK-4`, `BR-RANK-5`): свой раздел и своя сортировка.
@@ -235,6 +256,20 @@ export function createApi(client: ApiClient): Api {
       client.post<Proposal>(`/api/proposals/${id}/votes`, { inFavor }),
     markProposal: (id, kind) =>
       client.post<Proposal>(`/api/proposals/${id}/marks`, { kind }),
+
+    // Картинки описания (`BR-FORMAT-3`): файл кладётся до внесения, а автор
+    // вставляет полученный id якорем в текст. Скачивается с токеном, как фото.
+    uploadProposalImage: (file, fileName) => {
+      const form = new FormData();
+      // Имя важно: сервер берёт из него расширение и по нему судит о типе.
+      form.append('file', file, fileName);
+      return client.postForm<ProposalImage>('/api/proposals/images', form);
+    },
+    proposalImage: (imageId) => client.blob(`/api/proposals/images/${imageId}`),
+    // Опросы (`BR-POLL-3`): свой адрес, чтобы шкала мнения не смешалась с
+    // голосованием «делаем / не делаем» (`BR-POLL-1`).
+    answerPoll: (proposalId, pollKey, optionId) =>
+      client.post<Poll>(`/api/proposals/${proposalId}/polls/${pollKey}/votes`, { optionId }),
 
     tasks: (sort) => client.get<Task[]>(`/api/tasks?sort=${sort}`),
     task: (id) => client.get<Task>(`/api/tasks/${id}`),

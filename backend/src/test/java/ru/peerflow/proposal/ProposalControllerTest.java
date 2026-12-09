@@ -2,6 +2,7 @@ package ru.peerflow.proposal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -21,6 +22,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 
 import ru.peerflow.auth.service.TokenService;
@@ -32,6 +34,7 @@ import ru.peerflow.legitimacy.repo.CandidacyRepository;
 import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.repo.LeaderMandateRepository;
 import ru.peerflow.legitimacy.repo.LegitimacyEventRepository;
+import ru.peerflow.proposal.repo.ProposalImageRepository;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.report.repo.AttachmentRepository;
 import ru.peerflow.report.repo.BudgetExpenseRepository;
@@ -56,6 +59,10 @@ class ProposalControllerTest extends PostgresTestBase {
 
     private static final int MEMBERS = 10;
 
+    /** Настоящий PNG 1×1: сервер судит о типе по расширению, но байты тоже нужны. */
+    private static final byte[] PNG_BYTES = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==");
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -73,6 +80,9 @@ class ProposalControllerTest extends PostgresTestBase {
 
     @Autowired
     private ProposalRepository proposalRepository;
+
+    @Autowired
+    private ProposalImageRepository imageRepository;
 
     @Autowired
     private TaskRepository taskRepository;
@@ -539,6 +549,110 @@ class ProposalControllerTest extends PostgresTestBase {
         return "Bearer " + tokenService.issue(user).value();
     }
 
+    @Test
+    @DisplayName("Описание до 40 000 символов принимается целиком (BR-FORMAT-2)")
+    void acceptsLongDescription() throws Exception {
+        String description = "Абзац с содержанием.\n\n".repeat(1_500) + "конец";
+        assertThat(description.length()).isBetween(30_000, 40_000);
+
+        JsonNode body = createWithDescription(members.get(0), "Пилот кофе", description, 42_700);
+
+        assertThat(body.get("description").asString())
+                .as("текст не усекается (BR-FORMAT-2)")
+                .hasSize(description.length())
+                .endsWith("конец");
+    }
+
+    @Test
+    @DisplayName("Описание длиннее 40 000 символов отклоняется с понятным текстом (BR-FORMAT-2)")
+    void rejectsTooLongDescription() throws Exception {
+        String description = "я".repeat(40_001);
+
+        mockMvc.perform(post("/api/proposals")
+                        .header("Authorization", bearer(members.get(0)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(
+                                new CreatePayload("Пилот кофе", description, 42_700))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Картинка описания загружается и отдаётся загрузившему (BR-FORMAT-3)")
+    void uploadsAndServesImage() throws Exception {
+        String imageId = uploadImage(members.get(0), "receipt.png");
+
+        MockHttpServletResponse served = mockMvc.perform(
+                        get("/api/proposals/images/{id}", imageId)
+                                .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        assertThat(served.getContentType()).isEqualTo(MediaType.IMAGE_PNG_VALUE);
+        assertThat(served.getContentAsByteArray()).isEqualTo(PNG_BYTES);
+    }
+
+    @Test
+    @DisplayName("Картинка в описании видна всему сообществу (BR-FORMAT-3, BR-PRIV-1)")
+    void attachedImageIsVisibleToCommunity() throws Exception {
+        String imageId = uploadImage(members.get(0), "receipt.png");
+        JsonNode created = createWithDescription(members.get(0), "Пилот кофе",
+                "Оплата:\n\n[[image:" + imageId + "]]", 42_700);
+
+        assertThat(created.path("images")).hasSize(1);
+
+        mockMvc.perform(get("/api/proposals/images/{id}", imageId)
+                        .header("Authorization", bearer(members.get(1))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Не-член картинку описания не получает (BR-PRIV-1)")
+    void imageIsClosedForNonMember() throws Exception {
+        String imageId = uploadImage(members.get(0), "receipt.png");
+
+        User outsider = userRepository.save(User.register("outsider", "hash", "Посторонний"));
+
+        mockMvc.perform(get("/api/proposals/images/{id}", imageId)
+                        .header("Authorization", bearer(outsider)))
+                .andExpect(status().isForbidden());
+    }
+
+    private String uploadImage(User author, String fileName) throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(
+                        multipart("/api/proposals/images")
+                                .file(new MockMultipartFile("file", fileName,
+                                        MediaType.IMAGE_PNG_VALUE, PNG_BYTES))
+                                .header("Authorization", bearer(author)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse();
+        return json(response).get("id").asString();
+    }
+
+    @Test
+    @DisplayName("Посторонний файл картинкой описания не принимается (BR-FORMAT-3)")
+    void rejectsForeignFileType() throws Exception {
+        mockMvc.perform(multipart("/api/proposals/images")
+                        .file(new MockMultipartFile("file", "notes.txt",
+                                MediaType.TEXT_PLAIN_VALUE, "не картинка".getBytes()))
+                        .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isBadRequest());
+    }
+
+    private JsonNode createWithDescription(User author, String title, String description,
+                                           long budget) throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(post("/api/proposals")
+                        .header("Authorization", bearer(author))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(
+                                new CreatePayload(title, description, budget))))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse();
+        return json(response);
+    }
+
     private void createMembers(int count) {
         for (int i = 0; i < count; i++) {
             User member = User.register("member" + i, "hash", "Член " + i);
@@ -559,6 +673,9 @@ class ProposalControllerTest extends PostgresTestBase {
         candidacyRepository.deleteAll();
         eventRepository.deleteAll();
         taskRepository.deleteAll();
+        // Картинки описания ссылаются на загрузившего, поэтому уходят раньше
+        // людей: у предложения каскад, у загрузчика — обычный внешний ключ.
+        imageRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();

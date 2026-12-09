@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useSession } from '../session/SessionProvider';
 import {
-  avatarUrl,
-  ensureAvatar,
+  ensureMedia,
   joinRequestAvatarKey,
-  subscribeAvatar,
+  mediaUrl,
+  subscribeMedia,
   userAvatarKey,
-} from './avatarCache';
+} from './mediaCache';
 
 /**
  * Ссылка на фото профиля (`BR-WEB-12`).
@@ -15,9 +15,10 @@ import {
  * (`BR-PRIV-1`), а `src` картинки заголовки не передаёт. Поэтому файл берётся
  * клиентом API и превращается в ссылку на время показа.
  *
- * <p>Ссылками владеет общий склад (`avatarCache`): двадцать сообщений одного
- * автора дают один запрос, а не двадцать, и файл не перезапрашивается при
- * прокрутке. Склад освобождает ссылки при выходе из сессии.
+ * <p>Ссылками владеет общий склад медиа (`mediaCache`, `design.md`, решение 7):
+ * двадцать сообщений одного автора дают один запрос, а не двадцать, и файл не
+ * перезапрашивается при прокрутке. Склад освобождает ссылки при выходе из
+ * сессии.
  *
  * <p>`revision` — путь файла из ответа сервера: он меняется при замене фото,
  * и без него экран показывал бы старое фото из памяти до перезагрузки.
@@ -35,13 +36,13 @@ export function useAvatarUrl(
 
   useEffect(() => {
     if (key && userId) {
-      ensureAvatar(key, () => api.avatar(userId));
+      ensureMedia(key, () => api.avatar(userId));
     }
   }, [api, key, userId]);
 
   return useSyncExternalStore(
-    (listener) => (key ? subscribeAvatar(key, listener) : () => {}),
-    () => (key ? avatarUrl(key) : null),
+    (listener) => (key ? subscribeMedia(key, listener) : () => {}),
+    () => (key ? mediaUrl(key) : null),
     () => null,
   );
 }
@@ -61,13 +62,13 @@ export function useJoinRequestAvatarUrl(
 
   useEffect(() => {
     if (key && requestId) {
-      ensureAvatar(key, () => api.joinRequestAvatar(requestId));
+      ensureMedia(key, () => api.joinRequestAvatar(requestId));
     }
   }, [api, key, requestId]);
 
   return useSyncExternalStore(
-    (listener) => (key ? subscribeAvatar(key, listener) : () => {}),
-    () => (key ? avatarUrl(key) : null),
+    (listener) => (key ? subscribeMedia(key, listener) : () => {}),
+    () => (key ? mediaUrl(key) : null),
     () => null,
   );
 }

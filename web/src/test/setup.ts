@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
-import { clearAvatarCache } from '../shared/ui/avatarCache';
+import { clearMediaCache } from '../shared/ui/mediaCache';
 
 /**
  * Общая подготовка тестов: чистое дерево и чистый браузерный склад между
@@ -15,7 +15,7 @@ beforeEach(() => {
   localStorage.clear();
   // Ссылки на фото — общий склад на модуль: без очистки тест увидел бы кадр
   // соседнего случая и не запросил бы файл вовсе (`BR-WEB-12`).
-  clearAvatarCache();
+  clearMediaCache();
 });
 
 /**

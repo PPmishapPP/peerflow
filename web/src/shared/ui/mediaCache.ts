@@ -1,14 +1,20 @@
 /**
- * Общий склад ссылок на фото людей (`BR-WEB-12`, `BR-PRIV-1`).
+ * Общий склад ссылок на закрытые файлы: фото людей и картинки описаний
+ * (`BR-WEB-12`, `BR-FORMAT-3`, `BR-PRIV-1`).
  *
- * <p>Фото отдаётся только по токену, поэтому каждая картинка — отдельный
+ * <p>Файл отдаётся только по токену, поэтому каждая картинка — отдельный
  * запрос и `objectURL`. Без общего склада ветка обсуждения из двадцати
  * сообщений одного автора сделала бы двадцать запросов, а каждое
  * перемонтирование карточки — ещё столько же. Здесь один файл запрашивается
  * один раз на ключ, а все карточки берут готовую ссылку.
  *
+ * <p>Склад один на все виды файлов осознанно (`design.md`, решение 7): правила
+ * одинаковые — файл закрыт токеном, ссылка живёт до выхода из сессии. Вторая
+ * реализация разошлась бы в поведении при `401`, и один экран мигал бы, а
+ * другой нет.
+ *
  * <p>Ссылка живёт до выхода из сессии: `objectURL` освобождается
- * {@link clearAvatarCache}. Так экран не мигает инициалами при прокрутке, а
+ * {@link clearMediaCache}. Так экран не мигает инициалами при прокрутке, а
  * после выхода данные прошлого человека не остаются в памяти (`BR-WEB-4`).
  *
  * <p>Ключ включает ревизию файла: после замены фото путь меняется, и старый
@@ -61,7 +67,7 @@ function release(key: string) {
  * <p>Совместима с `useSyncExternalStore`: карточка перерисовывается, когда
  * файл догрузился или стало понятно, что его нет.
  */
-export function subscribeAvatar(key: string, listener: () => void): () => void {
+export function subscribeMedia(key: string, listener: () => void): () => void {
   const set = listeners.get(key) ?? new Set<() => void>();
   set.add(listener);
   listeners.set(key, set);
@@ -73,8 +79,8 @@ export function subscribeAvatar(key: string, listener: () => void): () => void {
   };
 }
 
-/** Готовая ссылка или `null`, если фото ещё грузится либо его нет. */
-export function avatarUrl(key: string): string | null {
+/** Готовая ссылка или `null`, если файл ещё грузится либо его нет. */
+export function mediaUrl(key: string): string | null {
   return entries.get(key)?.url ?? null;
 }
 
@@ -84,10 +90,10 @@ export function avatarUrl(key: string): string | null {
  * <p>Повторные вызовы переиспользуют тот же запрос: двадцать карточек одного
  * автора дают один запрос, а не двадцать.
  *
- * @param key    ключ файла: вид записи, человек и ревизия
+ * @param key    ключ файла: вид записи и её идентификатор
  * @param loader откуда взять файл
  */
-export function ensureAvatar(key: string, loader: () => Promise<Blob>): void {
+export function ensureMedia(key: string, loader: () => Promise<Blob>): void {
   if (entries.has(key) || loading.has(key)) {
     return;
   }
@@ -97,7 +103,8 @@ export function ensureAvatar(key: string, loader: () => Promise<Blob>): void {
       remember(key, { status: 'ready', url: URL.createObjectURL(blob), error: false });
     })
     .catch(() => {
-      // Файла нет или нет доступа: карточка покажет инициалы (`BR-WEB-12`).
+      // Файла нет или нет доступа: карточка покажет инициалы или текст якоря
+      // (`BR-WEB-12`, `BR-FORMAT-3`).
       remember(key, { status: 'failed', url: null, error: true });
     })
     .finally(() => {
@@ -108,7 +115,7 @@ export function ensureAvatar(key: string, loader: () => Promise<Blob>): void {
 }
 
 /** Ошибка загрузки уже известна: запрашивать повторно не нужно. */
-export function avatarFailed(key: string): boolean {
+export function mediaFailed(key: string): boolean {
   return entries.get(key)?.error === true;
 }
 
@@ -125,10 +132,18 @@ export function joinRequestAvatarKey(requestId: string): string {
 }
 
 /**
+ * Ключ картинки описания. Идентификатор выдаёт сервер и не меняется, поэтому
+ * ревизия не нужна: замена картинки — это другой идентификатор.
+ */
+export function proposalImageKey(imageId: string): string {
+  return `proposal-image:${imageId}`;
+}
+
+/**
  * Забывает все ссылки: вызывается при выходе, чтобы следующий вошедший не
  * увидел фото прошлого человека (`BR-WEB-4`), и в тестах между случаями.
  */
-export function clearAvatarCache(): void {
+export function clearMediaCache(): void {
   for (const key of [...entries.keys()]) {
     release(key);
   }

@@ -9,6 +9,7 @@ import { ApiError } from '../../shared/api/client';
 import { DiscussionSection } from '../discussion/DiscussionSection';
 import { LegitimacySection } from '../legitimacy/LegitimacySection';
 import { ProposalMarks, voteIsClosed } from './ProposalParts';
+import { ProposalRenderer } from './ProposalRenderer';
 
 /**
  * Карточка предложения (`BR-VOTE-4`, `BR-VOTE-13`, `BR-REL-1`, `BR-LIFE-2`).
@@ -98,7 +99,12 @@ export function ProposalDetailScreen() {
               </p>
             </div>
 
-            <p className="message-text">{item.description}</p>
+            <ProposalRenderer
+              description={item.description}
+              images={item.images}
+              polls={item.polls}
+              proposalId={item.id}
+            />
 
             <div className="row">
               {item.kind === 'STANDING' ? (

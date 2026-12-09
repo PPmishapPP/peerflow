@@ -20,6 +20,7 @@ import ru.peerflow.community.service.MembershipRequiredException;
 import ru.peerflow.discussion.service.MessageNotFoundException;
 import ru.peerflow.legitimacy.service.CandidateNotFoundException;
 import ru.peerflow.legitimacy.service.NotLeaderException;
+import ru.peerflow.proposal.service.ProposalFormatNotFoundException;
 import ru.peerflow.proposal.service.ProposalNotFoundException;
 import ru.peerflow.recognition.service.InsufficientRecognitionException;
 import ru.peerflow.recognition.service.RecognitionTargetException;
@@ -178,6 +179,18 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ProposalNotFoundException.class)
     public ProblemDetail onProposalNotFound(ProposalNotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "Предложение не найдено", e.getMessage());
+    }
+
+    /**
+     * Изображение или опрос описания не найдены ({@code BR-PRIV-1},
+     * {@code BR-FORMAT-3}).
+     *
+     * <p>Чужой файл и отсутствующий дают один ответ осознанно: иначе перебором
+     * можно было бы узнать, что загружено в другом сообществе.
+     */
+    @ExceptionHandler(ProposalFormatNotFoundException.class)
+    public ProblemDetail onProposalFormatNotFound(ProposalFormatNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Оформление не найдено", e.getMessage());
     }
 
     /**

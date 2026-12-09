@@ -6,7 +6,7 @@ import { SessionProvider } from '../session/SessionProvider';
 import { createMemoryTokenStore } from '../api/tokenStore';
 import type { Api } from '../api/api';
 import { createMemoryRealtime, testProfile } from '../../test/fakes';
-import { clearAvatarCache } from './avatarCache';
+import { clearMediaCache } from './mediaCache';
 import { useAvatarUrl } from './useAvatarUrl';
 
 /**
@@ -36,11 +36,11 @@ describe('ссылка на фото профиля', () => {
       value: revokeObjectURL,
     });
     // Склад картинок общий на модуль: иначе случаи влияли бы друг на друга.
-    clearAvatarCache();
+    clearMediaCache();
   });
 
   afterEach(() => {
-    clearAvatarCache();
+    clearMediaCache();
     vi.restoreAllMocks();
   });
 
@@ -143,7 +143,7 @@ describe('ссылка на фото профиля', () => {
     expect(revokeObjectURL).not.toHaveBeenCalled();
 
     // Выход из сессии освобождает кадры: данные прошлого человека не остаются.
-    clearAvatarCache();
+    clearMediaCache();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:avatar');
   });
 
