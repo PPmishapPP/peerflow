@@ -203,6 +203,42 @@ export function EmptyState({ children }: { children: ReactNode }) {
   );
 }
 
+export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  /** Подпись рядом с квадратиком; клик по ней переключает выбор. */
+  label: string;
+  hint?: string;
+}
+
+/**
+ * Галочка с подписью (`BR-WEB-4`).
+ *
+ * <p>Нативный `input type="checkbox"` внутри `label`: клик по подписи и
+ * пробел с клавиатуры работают без обработчиков, а состояние читается
+ * экранным диктором как «флажок».
+ */
+export function Checkbox({ id, label, hint, className = '', ...rest }: CheckboxProps) {
+  const hintId = id && hint ? `${id}-hint` : undefined;
+  return (
+    <div className="field">
+      <label className="checkbox-label" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          className={`checkbox ${className}`.trim()}
+          aria-describedby={hintId}
+          {...rest}
+        />
+        <span>{label}</span>
+      </label>
+      {hint && (
+        <span className="field-hint" id={hintId}>
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function Chip({
   active,
   children,

@@ -39,7 +39,15 @@ import type {
  * «делаем / не делаем» остаются у предложения (`BR-LIFE-2`).
  */
 export interface Api {
-  login(login: string, password: string): Promise<AuthResponse>;
+  /**
+   * Вход по логину и паролю (`BR-JOIN-1`).
+   *
+   * @param login    логин
+   * @param password пароль
+   * @param remember выбор «запомнить меня»: без него токен получает конечный
+   *                 срок жизни и не переживает закрытие вкладки (`BR-WEB-4`)
+   */
+  login(login: string, password: string, remember: boolean): Promise<AuthResponse>;
   register(form: FormData): Promise<AuthResponse>;
   me(): Promise<Profile>;
 
@@ -210,7 +218,8 @@ export interface Api {
 
 export function createApi(client: ApiClient): Api {
   return {
-    login: (login, password) => client.post<AuthResponse>('/api/auth/login', { login, password }),
+    login: (login, password, remember) =>
+      client.post<AuthResponse>('/api/auth/login', { login, password, rememberMe: remember }),
     register: (form) => client.postForm<AuthResponse>('/api/auth/register', form),
     me: () => client.get<Profile>('/api/auth/me'),
 

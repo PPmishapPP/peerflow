@@ -54,21 +54,31 @@ public class TokenService {
     /**
      * Выпускает токен для аккаунта.
      *
-     * @param user аккаунт, который только что подтвердил личность
-     * @return токен и его срок жизни
+     * <p>Выбор «запомнить меня» ({@code BR-WEB-4}) решает, будет ли у токена
+     * срок жизни. Без запоминания токен живёт {@code peerflow.security.jwt.ttl}
+     * и после этого недействителен. С запоминанием claim {@code exp} не
+     * ставится вовсе: срок «навсегда» — это отсутствие срока, а не далёкая
+     * дата, которая пришлось бы выдумывать.
+     *
+     * @param user     аккаунт, который только что подтвердил личность
+     * @param remember выдавать ли токен без срока жизни
+     * @return токен и его срок жизни; {@code null} у бессрочного
      */
-    public IssuedToken issue(User user) {
+    public IssuedToken issue(User user, boolean remember) {
         Instant issuedAt = Instant.now();
-        Instant expiresAt = issuedAt.plus(properties.ttl());
+        Instant expiresAt = remember ? null : issuedAt.plus(properties.ttl());
 
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .issuedAt(issuedAt)
-                .expiresAt(expiresAt)
                 .subject(user.getId().toString())
                 .claim(CLAIM_LOGIN, user.getLogin())
                 .claim(CLAIM_DISPLAY_NAME, user.getDisplayName())
                 .claim(CLAIM_MEMBER, user.isActiveMember());
+
+        if (expiresAt != null) {
+            claims.expiresAt(expiresAt);
+        }
 
         Community community = user.getCommunity();
         if (community != null) {
@@ -80,15 +90,21 @@ public class TokenService {
                 .encode(JwtEncoderParameters.from(header, claims.build()))
                 .getTokenValue();
 
-        return new IssuedToken(value, expiresAt, properties.ttl());
+        return new IssuedToken(value, expiresAt, remember ? null : properties.ttl());
+    }
+
+    /** Выпускает токен с конечным сроком жизни — вход без запоминания. */
+    public IssuedToken issue(User user) {
+        return issue(user, false);
     }
 
     /**
      * Выданный токен.
      *
-     * @param value      значение для заголовка {@code Authorization: Bearer …}
-     * @param expiresAt  момент, после которого токен недействителен
-     * @param lifetime   полный срок жизни токена
+     * @param value     значение для заголовка {@code Authorization: Bearer …}
+     * @param expiresAt момент, после которого токен недействителен;
+     *                  {@code null} у бессрочного токена
+     * @param lifetime  полный срок жизни токена; {@code null} у бессрочного
      */
     public record IssuedToken(String value, Instant expiresAt, Duration lifetime) {
     }

@@ -147,6 +147,23 @@ async function main() {
   const members = await request('GET', '/api/members', { token: state.tokens.anna });
   check(members.length === 4, `в сообществе 4 члена (${members.length})`);
 
+  // 2.1 «Запомнить меня»: бессрочный токен проходит проверку (BR-WEB-4).
+  step('Вход с запоминанием', 'токен без срока принимается сервером');
+  const persistent = await request('POST', '/api/auth/login', {
+    json: { login: anna.login, password: anna.password, rememberMe: true },
+  });
+  check(persistent.token, 'бессрочный токен выдан');
+  check(persistent.expiresAt === null,
+    `у бессрочного токена нет срока (${persistent.expiresAt})`);
+  const persistentProfile = await request('GET', '/api/auth/me', { token: persistent.token });
+  check(persistentProfile.login === anna.login,
+    `бессрочный токен читает профиль (${persistentProfile.login})`);
+  const finite = await request('POST', '/api/auth/login', {
+    json: { login: anna.login, password: anna.password, rememberMe: false },
+  });
+  check(finite.expiresAt,
+    `без запоминания срок есть (${finite.expiresAt})`);
+
   // 3. Предложение: тема, описание с разметкой, картинкой и опросом, потолок.
   step('Предложение', 'разовая задача с описанием, картинкой и опросом');
   // Картинка описания загружается до предложения: сервер выдаёт id, автор

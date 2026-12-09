@@ -58,7 +58,33 @@ describe('вход', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
 
     // Пробелы по краям обрезаны до отправки — логин уходит как есть.
-    expect(login).toHaveBeenCalledWith('anna', 'secret123');
+    // Галочка «Запомнить меня» нажата по умолчанию, поэтому флаг `true`.
+    expect(login).toHaveBeenCalledWith('anna', 'secret123', true);
     expect(tokenStore.read()).toBe('token-1');
+    // Вход с галочкой держит токен так, что он переживёт браузер.
+    expect(tokenStore.isRemembered()).toBe(true);
+  });
+
+  it('снятая галочка отправляет отказ от запоминания', async () => {
+    // `BR-WEB-4`: без галочки сессия не должна переживать закрытие вкладки.
+    const login = vi.fn().mockResolvedValue({
+      token: 'token-2',
+      expiresAt: '2026-12-01T00:00:00Z',
+      userId: 'u1',
+      login: 'anna',
+      displayName: 'Анна',
+      member: true,
+      communityId: 'c1',
+    });
+    const { tokenStore } = renderScreen(<LoginScreen />, { token: null, api: { login } });
+
+    await userEvent.type(screen.getByLabelText('Логин'), 'anna');
+    await userEvent.type(screen.getByLabelText('Пароль'), 'secret123');
+    await userEvent.click(screen.getByLabelText('Запомнить меня'));
+    await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
+
+    expect(login).toHaveBeenCalledWith('anna', 'secret123', false);
+    // Без галочки токен живёт до закрытия вкладки.
+    expect(tokenStore.isRemembered()).toBe(false);
   });
 });
