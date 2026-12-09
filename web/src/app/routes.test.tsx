@@ -87,6 +87,21 @@ describe('маршруты по состоянию сессии', () => {
     expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
   });
 
+  it('нет связи: вход сохранён, есть повтор и выход (BR-WEB-4)', async () => {
+    const { tokenStore } = renderScreen(<Root />, {
+      api: { me: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) },
+    });
+
+    expect(await screen.findByText(/Нет связи с сервером/)).toBeInTheDocument();
+    expect(tokenStore.read()).toBe('token');
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+
+    expect(await screen.findByLabelText('Логин')).toBeInTheDocument();
+    expect(tokenStore.read()).toBeNull();
+  });
+
   it('прямой адрес чужого профиля открывает профиль, а не «не найдено»', async () => {
     renderScreen(<Root />, {
       api: {

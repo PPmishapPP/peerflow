@@ -23,7 +23,12 @@ import { clearMediaCache } from '../ui/mediaCache';
 export type SessionState =
   | { status: 'loading' }
   | { status: 'anonymous' }
-  | { status: 'authenticated'; profile: Profile };
+  | { status: 'authenticated'; profile: Profile }
+  /**
+   * Сервер не ответил, но токен не отклонён: сессия цела, её нельзя стереть
+   * из-за обрыва связи (`BR-WEB-4`). Экран предлагает повторить.
+   */
+  | { status: 'offline' };
 
 export interface SessionContextValue {
   state: SessionState;
@@ -34,8 +39,13 @@ export interface SessionContextValue {
    * отказал в доступе. Экран входа показывает эту причину (`BR-WEB-4`).
    */
   endedReason: string | null;
-  /** Токен появился (после входа или регистрации) — читаем профиль. */
-  signedIn(token: string): Promise<void>;
+  /**
+   * Токен появился (после входа или регистрации) — читаем профиль.
+   *
+   * @param token    значение для заголовка `Authorization`
+   * @param remember выбор «запомнить меня»: где хранить токен (`BR-WEB-4`)
+   */
+  signedIn(token: string, remember: boolean): Promise<void>;
   /**
    * Перечитать профиль после правки (`BR-WEB-10`).
    *
@@ -43,6 +53,8 @@ export interface SessionContextValue {
    * экран профиля: сессия — единственное место, откуда берётся профиль.
    */
   refreshProfile(): Promise<void>;
+  /** Повторить проверку сессии после обрыва связи. */
+  retrySession(): Promise<void>;
   signOut(): void;
 }
 
@@ -136,27 +148,36 @@ export function SessionProvider({
       setEndedReason(null);
       setState({ status: 'authenticated', profile });
     } catch (caught) {
-      // `401` уже привёл к выходу в HTTP-слое; прочие ошибки — не повод
-      // показывать чужой контент, поэтому тоже уводим ко входу. Но причину
-      // называем свою: «нет связи» и «сессия истекла» — разные вещи.
-      const unauthorized = caught instanceof ApiError && caught.status === 401;
-      endSession(
-        unauthorized
-          ? SESSION_EXPIRED_REASON
-          : 'Не удалось проверить сессию: нет связи с сервером. Войдите, когда связь вернётся.',
-      );
+      // `401` уже привёл к выходу в HTTP-слое. Но обрыв связи — не повод
+      // стирать сохранённый вход (`BR-WEB-4`): с «запомнить меня» потеря
+      // токена из-за метро означала бы вводить пароль заново без причины.
+      if (caught instanceof ApiError && caught.status === 401) {
+        endSession(SESSION_EXPIRED_REASON);
+        return;
+      }
+      setState({ status: 'offline' });
     }
   }, [api, endSession]);
 
   const signedIn = useCallback(
-    async (token: string) => {
-      tokenStore.write(token);
+    async (token: string, remember: boolean) => {
+      tokenStore.write(token, remember);
       setEndedReason(null);
       setState({ status: 'loading' });
       await loadProfile();
     },
     [loadProfile, tokenStore],
   );
+
+  /** Повтор после обрыва: тот же путь, токен уже на месте. */
+  const retrySession = useCallback(async () => {
+    if (!tokenStore.read()) {
+      setState({ status: 'anonymous' });
+      return;
+    }
+    setState({ status: 'loading' });
+    await loadProfile();
+  }, [loadProfile, tokenStore]);
 
   /**
    * Повторное чтение профиля без ухода в «загрузку»: экран не должен
@@ -202,8 +223,17 @@ export function SessionProvider({
   }, [state, realtime]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ state, api, realtime, endedReason, signedIn, refreshProfile, signOut }),
-    [state, api, realtime, endedReason, signedIn, refreshProfile, signOut],
+    () => ({
+      state,
+      api,
+      realtime,
+      endedReason,
+      signedIn,
+      refreshProfile,
+      retrySession,
+      signOut,
+    }),
+    [state, api, realtime, endedReason, signedIn, refreshProfile, retrySession, signOut],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

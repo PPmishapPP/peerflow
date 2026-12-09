@@ -16,7 +16,7 @@ import { TaskScreen } from '../features/task/TaskScreen';
 import { TaskListScreen } from '../features/task/TaskListScreen';
 import { SubtaskScreen } from '../features/subtask/SubtaskScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
-import { Skeleton } from '../shared/ui/components';
+import { Button, ErrorState, Skeleton } from '../shared/ui/components';
 
 /**
  * Корень веб-клиента.
@@ -57,7 +57,7 @@ export function App() {
  * окружении своих провайдеров, без сети и настоящего браузерного адреса.
  */
 export function Root() {
-  const { state } = useSession();
+  const { state, retrySession, signOut } = useSession();
 
   if (state.status === 'loading') {
     return (
@@ -65,6 +65,26 @@ export function Root() {
         <div className="auth-card">
           <p className="muted">Загружаем сообщество…</p>
           <Skeleton count={2} />
+        </div>
+      </div>
+    );
+  }
+
+  if (state.status === 'offline') {
+    // Сохранённый вход цел, но сервер не ответил (`BR-WEB-4`). Стирать токен
+    // из-за обрыва связи нельзя: человек повторит, когда связь вернётся.
+    return (
+      <div className="center-screen">
+        <div className="auth-card stack">
+          <ErrorState
+            message="Нет связи с сервером. Вход сохранён — повторите попытку, пароль вводить не нужно."
+            onRetry={() => void retrySession()}
+          />
+          <div>
+            <Button variant="ghost" onClick={signOut}>
+              Выйти
+            </Button>
+          </div>
         </div>
       </div>
     );

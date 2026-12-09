@@ -1,6 +1,7 @@
 package ru.peerflow.config;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -11,8 +12,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
@@ -68,12 +72,24 @@ public class JwtConfig {
     /**
      * Проверка токенов, приходящих в заголовке {@code Authorization: Bearer}.
      *
-     * <p>Дополнительно к подписи проверяется срок жизни токена.
+     * <p>Дополнительно к подписи проверяется срок жизни токена. Токен без
+     * claim'а {@code exp} разрешён явно ({@code BR-WEB-4}): «запомнить меня»
+     * выпускает бессрочный токен, и срок у него отсутствует, а не выставлен
+     * далёкой датой. Разрешение задано здесь, а не взято из умолчания
+     * библиотеки: умолчание между версиями Spring Security уже менялось, и
+     * смена молча вернула бы отказ на бессрочные токены — то есть выглядела бы
+     * как «снова разлогинивает».
      */
     @Bean
     public JwtDecoder jwtDecoder(SecretKey jwtSecretKey, JwtProperties properties) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey).build();
-        decoder.setJwtValidator(JwtValidators.createDefault());
+        decoder.setJwtValidator(persistentTokenAwareValidator());
         return decoder;
+    }
+
+    private static OAuth2TokenValidator<Jwt> persistentTokenAwareValidator() {
+        JwtTimestampValidator timestamps = new JwtTimestampValidator();
+        timestamps.setAllowEmptyExpiryClaim(true);
+        return JwtValidators.createDefaultWithValidators(List.of(timestamps));
     }
 }

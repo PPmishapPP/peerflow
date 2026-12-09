@@ -7,6 +7,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -21,9 +26,15 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 
+import ru.peerflow.auth.service.TokenService;
 import ru.peerflow.auth.web.dto.LoginRequest;
 import ru.peerflow.auth.web.dto.RegisterRequest;
 import ru.peerflow.auth.web.dto.UpdateProfileRequest;
@@ -65,6 +76,9 @@ class AuthControllerTest extends PostgresTestBase {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
 
     @BeforeEach
     void cleanBeforeTest() {
@@ -184,6 +198,106 @@ class AuthControllerTest extends PostgresTestBase {
         assertThat(body.path("member").asBoolean())
                 .as("вход у члена сообщества возвращает признак членства")
                 .isTrue();
+    }
+
+    @Test
+    @DisplayName("Вход без выбора «запомнить» выдаёт токен со сроком (BR-JOIN-1)")
+    void loginWithoutChoiceKeepsFiniteToken() throws Exception {
+        register("ivan", "Иван", null);
+
+        MockHttpServletResponse response = mockMvc
+                .perform(loginRequest("ivan", PASSWORD, false))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        assertThat(json(response).path("expiresAt").isNull())
+                .as("без запоминания срок жизни токена остаётся конечным")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Вход без поля rememberMe считается «не запоминать» (BR-JOIN-1)")
+    void loginWithoutRememberFieldKeepsFiniteToken() throws Exception {
+        register("ivan", "Иван", null);
+
+        // Тело собирается без поля rememberMe: так выглядит запрос старого клиента.
+        MockHttpServletResponse response = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(
+                                Map.of("login", "ivan", "password", PASSWORD))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        assertThat(json(response).path("expiresAt").isNull())
+                .as("старый клиент без поля получает прежнее поведение")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Вход с «запомнить меня» выдаёт токен без срока (BR-WEB-4)")
+    void loginWithRememberMeIssuesPersistentToken() throws Exception {
+        register("ivan", "Иван", null);
+
+        MockHttpServletResponse response = mockMvc
+                .perform(loginRequest("ivan", PASSWORD, true))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        JsonNode body = json(response);
+        assertThat(body.path("token").asText()).isNotBlank();
+        assertThat(body.path("expiresAt").isNull())
+                .as("бессрочный токен не имеет конечного момента истечения")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("Регистрация с «запомнить меня» выдаёт токен без срока (BR-WEB-4)")
+    void registerWithRememberMeIssuesPersistentToken() throws Exception {
+        MockHttpServletResponse response = mockMvc
+                .perform(registerRequest("ivan", "Иван", null, true))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse();
+
+        JsonNode body = json(response);
+        assertThat(body.path("token").asText()).isNotBlank();
+        assertThat(body.path("expiresAt").isNull())
+                .as("регистрация уважает выбор «запомнить меня»")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("Регистрация без выбора выдаёт токен со сроком (BR-JOIN-1)")
+    void registerWithoutChoiceKeepsFiniteToken() throws Exception {
+        MockHttpServletResponse response = mockMvc
+                .perform(registerRequest("ivan", "Иван", null, false))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse();
+
+        assertThat(json(response).path("expiresAt").isNull())
+                .as("без запоминания срок жизни конечен")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Бессрочный токен принимается профилем (BR-WEB-4)")
+    void persistentTokenIsAccepted() throws Exception {
+        String token = register("ivan", "Иван", null, true).path("token").asText();
+
+        assertThat(token).as("бессрочный токен выдан").isNotBlank();
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Истёкший токен по-прежнему отклоняется (BR-PRIV-1)")
+    void expiredTokenIsRejected() throws Exception {
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + expiredToken()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -352,8 +466,13 @@ class AuthControllerTest extends PostgresTestBase {
     }
 
     private JsonNode register(String login, String displayName, String about) throws Exception {
+        return register(login, displayName, about, false);
+    }
+
+    private JsonNode register(String login, String displayName, String about, boolean rememberMe)
+            throws Exception {
         MockHttpServletResponse response = mockMvc
-                .perform(registerRequest(login, displayName, about))
+                .perform(registerRequest(login, displayName, about, rememberMe))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse();
@@ -362,17 +481,29 @@ class AuthControllerTest extends PostgresTestBase {
 
     private RequestBuilder registerRequest(String login, String displayName, String about)
             throws Exception {
-        RegisterRequest request = new RegisterRequest(login, PASSWORD, displayName, about);
+        return registerRequest(login, displayName, about, false);
+    }
+
+    private RequestBuilder registerRequest(String login, String displayName, String about,
+                                           boolean rememberMe) throws Exception {
+        RegisterRequest request =
+                new RegisterRequest(login, PASSWORD, displayName, about, rememberMe);
         return multipart("/api/auth/register")
                 .file(jsonPart(request))
                 .file(new MockMultipartFile("avatar", "avatar.png", "image/png",
-                        new byte[] {(byte) 0x89, 'P', 'N', 'G'}));
+                        new byte[]{(byte) 0x89, 'P', 'N', 'G'}));
     }
 
     private RequestBuilder loginRequest(String login, String password) throws Exception {
+        return loginRequest(login, password, false);
+    }
+
+    private RequestBuilder loginRequest(String login, String password, boolean rememberMe)
+            throws Exception {
         return post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsBytes(new LoginRequest(login, password)));
+                .content(objectMapper.writeValueAsBytes(
+                        new LoginRequest(login, password, rememberMe)));
     }
 
     private MockMultipartFile jsonPart(RegisterRequest request) throws Exception {
@@ -382,5 +513,23 @@ class AuthControllerTest extends PostgresTestBase {
 
     private JsonNode json(MockHttpServletResponse response) throws Exception {
         return objectMapper.readTree(response.getContentAsByteArray());
+    }
+
+    /**
+     * Токен с истёкшим сроком: проверяет, что разрешение бессрочных токенов
+     * не превратилось в «любой токен годится».
+     */
+    private String expiredToken() {
+        Instant now = Instant.now().minus(Duration.ofHours(2));
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("peerflow")
+                .issuedAt(now)
+                .expiresAt(now.plus(Duration.ofMinutes(30)))
+                .subject(UUID.randomUUID().toString())
+                .claim(TokenService.CLAIM_LOGIN, "expired")
+                .claim(TokenService.CLAIM_MEMBER, false)
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 }

@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { useSession } from '../../shared/session/SessionProvider';
-import { Alert, Button, Field, TextArea, TextInput } from '../../shared/ui/components';
+import { Alert, Button, Checkbox, Field, TextArea, TextInput } from '../../shared/ui/components';
 import { AvatarPicker } from '../../shared/ui/AvatarPicker';
 import { ApiError } from '../../shared/api/client';
 
@@ -73,6 +73,8 @@ export function RegisterScreen() {
   // отдельно от формы, чтобы схема осталась описанием того, что проверяется.
   const [avatar, setAvatar] = useState<File | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Нажата по умолчанию — как и на входе (`BR-WEB-4`).
+  const [remember, setRemember] = useState(true);
   const {
     register,
     handleSubmit,
@@ -94,6 +96,7 @@ export function RegisterScreen() {
             password: values.password,
             displayName: values.displayName.trim(),
             about: values.about?.trim() || null,
+            rememberMe: remember,
           }),
         ],
         { type: 'application/json' },
@@ -104,7 +107,7 @@ export function RegisterScreen() {
     }
     try {
       const auth = await api.register(form);
-      await signedIn(auth.token);
+      await signedIn(auth.token, remember);
       navigate('/', { replace: true });
     } catch (caught) {
       setServerError(
@@ -169,6 +172,13 @@ export function RegisterScreen() {
             )}
           </Field>
           <AvatarPicker onChange={setAvatar} disabled={isSubmitting} />
+          <Checkbox
+            id="reg-remember-me"
+            label="Запомнить меня"
+            hint="Не выходить при закрытии браузера"
+            checked={remember}
+            onChange={(event) => setRemember(event.target.checked)}
+          />
           <Button type="submit" variant="primary" block disabled={isSubmitting}>
             {isSubmitting ? 'Создаём аккаунт…' : 'Зарегистрироваться'}
           </Button>

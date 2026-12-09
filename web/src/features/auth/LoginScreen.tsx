@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSession } from '../../shared/session/SessionProvider';
-import { Alert, Button, Field, TextInput } from '../../shared/ui/components';
+import { Alert, Button, Checkbox, Field, TextInput } from '../../shared/ui/components';
 import { ApiError } from '../../shared/api/client';
 
 /**
@@ -16,6 +16,9 @@ export function LoginScreen() {
   const navigate = useNavigate();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  // Нажата по умолчанию: убирать разлогин по времени — то, зачем сюда пришли;
+  // снимают её осознанно, когда заходят с чужого компьютера (`BR-WEB-4`).
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -28,8 +31,8 @@ export function LoginScreen() {
     }
     setBusy(true);
     try {
-      const auth = await api.login(login.trim(), password);
-      await signedIn(auth.token);
+      const auth = await api.login(login.trim(), password, remember);
+      await signedIn(auth.token, remember);
       navigate('/', { replace: true });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Не удалось войти. Проверьте соединение.');
@@ -74,6 +77,13 @@ export function LoginScreen() {
               />
             )}
           </Field>
+          <Checkbox
+            id="remember-me"
+            label="Запомнить меня"
+            hint="Не выходить при закрытии браузера"
+            checked={remember}
+            onChange={(event) => setRemember(event.target.checked)}
+          />
           <Button type="submit" variant="primary" block disabled={busy}>
             {busy ? 'Входим…' : 'Войти'}
           </Button>

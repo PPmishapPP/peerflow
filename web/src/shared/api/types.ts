@@ -62,7 +62,8 @@ export type JoinRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
 
 export interface AuthResponse {
   token: string;
-  expiresAt: string;
+  /** Момент истечения; `null` у бессрочного токена (`BR-WEB-4`). */
+  expiresAt: string | null;
   userId: string;
   login: string;
   displayName: string;

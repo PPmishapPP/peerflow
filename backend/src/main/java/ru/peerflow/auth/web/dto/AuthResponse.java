@@ -10,7 +10,9 @@ import java.util.UUID;
  * кто вошёл. Пароль и хэш не возвращаются никогда.
  *
  * @param token       значение для заголовка {@code Authorization: Bearer …}
- * @param expiresAt   момент, после которого токен недействителен
+ * @param expiresAt   момент, после которого токен недействителен;
+ *                    {@code null} у бессрочного токена выбора «запомнить
+ *                    меня» ({@code BR-WEB-4})
  * @param userId      идентификатор аккаунта
  * @param login       логин
  * @param displayName отображаемое имя

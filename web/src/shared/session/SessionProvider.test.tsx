@@ -14,16 +14,19 @@ import type { Api } from '../api/api';
  * здесь не добавляют.
  */
 function Probe() {
-  const { state, signOut, signedIn, endedReason } = useSession();
+  const { state, signOut, signedIn, endedReason, retrySession } = useSession();
   return (
     <div>
       <span data-testid="status">{state.status}</span>
       <span data-testid="reason">{endedReason ?? ''}</span>
-      <button type="button" onClick={() => void signedIn('new-token')}>
+      <button type="button" onClick={() => void signedIn('new-token', true)}>
         войти
       </button>
       <button type="button" onClick={signOut}>
         выйти
+      </button>
+      <button type="button" onClick={() => void retrySession()}>
+        повторить
       </button>
     </div>
   );
@@ -119,12 +122,26 @@ describe('сессия', () => {
     expect(screen.getByTestId('reason')).toHaveTextContent('');
   });
 
-  it('обрыв связи и истечение сессии не смешиваются в одно объяснение', async () => {
-    renderSession({ api: { me: vi.fn().mockRejectedValue(new NetworkError()) } });
+  it('обрыв связи не стирает сохранённый вход', async () => {
+    // `BR-WEB-4`: с «запомнить меня» потеря токена из-за метро — это пароль
+    // заново без причины. Сессия цела, человек видит «нет связи» и повторяет.
+    const { tokenStore } = renderSession({ api: { me: vi.fn().mockRejectedValue(new NetworkError()) } });
 
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('anonymous'));
-    expect(screen.getByTestId('reason')).toHaveTextContent('нет связи с сервером');
-    expect(screen.getByTestId('reason')).not.toHaveTextContent('Сессия истекла');
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('offline'));
+    expect(tokenStore.read()).toBe('token');
+  });
+
+  it('повтор после обрыва возвращает в сессию без нового входа', async () => {
+    const me = vi
+      .fn()
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValue(testProfile);
+    renderSession({ api: { me } });
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('offline'));
+    await userEvent.click(screen.getByRole('button', { name: 'повторить' }));
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
   });
 
   it('вход записывает токен и перечитывает профиль', async () => {

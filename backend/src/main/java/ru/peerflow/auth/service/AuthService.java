@@ -86,7 +86,7 @@ public class AuthService {
             joinFirstUserIfNeeded(user);
 
             User saved = userRepository.save(user);
-            return response(saved);
+            return response(saved, request.remembers());
         } catch (DataIntegrityViolationException e) {
             // Между проверкой и вставкой логин мог занять параллельный запрос:
             // уникальный индекс в базе — последняя линия защиты.
@@ -114,7 +114,7 @@ public class AuthService {
             throw new InvalidCredentialsException();
         }
 
-        return response(user);
+        return response(user, request.remembers());
     }
 
     /**
@@ -297,8 +297,14 @@ public class AuthService {
         user.join(community);
     }
 
-    private AuthResponse response(User user) {
-        TokenService.IssuedToken token = tokenService.issue(user);
+    /**
+     * Собирает ответ на вход или регистрацию.
+     *
+     * <p>{@code expiresAt} остаётся {@code null} у бессрочного токена
+     * ({@code BR-WEB-4}): клиент по этому полю решает, куда положить токен.
+     */
+    private AuthResponse response(User user, boolean remember) {
+        TokenService.IssuedToken token = tokenService.issue(user, remember);
         Community community = user.getCommunity();
         return new AuthResponse(
                 token.value(),

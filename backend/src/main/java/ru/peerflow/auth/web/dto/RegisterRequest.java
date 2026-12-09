@@ -10,10 +10,15 @@ import jakarta.validation.constraints.Size;
  * <p>Аватар сюда не входит: он приходит отдельным файлом (multipart) — так
  * в JSON остаются только текстовые поля.
  *
+ * <p>{@code rememberMe} — тот же выбор, что и при входе ({@code BR-WEB-4}):
+ * при {@code true} токен выпускается без срока жизни. Поле необязательное,
+ * отсутствие означает «не запоминать».
+ *
  * @param login       логин для входа; латиница, цифры, точка, дефис и подчёркивание
  * @param password    пароль в открытом виде; в БД попадёт только хэш
  * @param displayName имя, которое видят другие члены сообщества
  * @param about       рассказ о себе ({@code BR-JOIN-4})
+ * @param rememberMe  выдавать ли токен без срока жизни
  */
 public record RegisterRequest(
 
@@ -32,6 +37,18 @@ public record RegisterRequest(
         String displayName,
 
         @Size(max = 1000, message = "«о себе» не длиннее 1000 символов")
-        String about
+        String about,
+
+        Boolean rememberMe
 ) {
+
+    /** Регистрация без выбора: токен получает конечный срок жизни. */
+    public RegisterRequest(String login, String password, String displayName, String about) {
+        this(login, password, displayName, about, false);
+    }
+
+    /** Выбор человека как значение: {@code null} читается как «не запоминать». */
+    public boolean remembers() {
+        return Boolean.TRUE.equals(rememberMe);
+    }
 }
