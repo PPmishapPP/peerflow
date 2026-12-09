@@ -12,6 +12,8 @@ spring:
     enabled: true
 
 peerflow:
+  thresholds:
+    join-accept-ratio: 0.30
   storage:
     # Аватары в тестах не должны попадать в рабочую папку проекта.
     root: '${java.io.tmpdir}/peerflow-test-storage'
