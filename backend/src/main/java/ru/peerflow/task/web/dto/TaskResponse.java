@@ -57,6 +57,9 @@ import ru.peerflow.task.domain.TaskStage;
  *                    ({@code BR-SUB-1})
  * @param standing    ставка, подписки, недобор и подтверждение; {@code null} —
  *                    работа разовая ({@code BR-WORK-4}, {@code BR-WORK-5})
+ * @param images      изображения описания предложения ({@code BR-FORMAT-4})
+ * @param polls       совещательные опросы описания ({@code BR-POLL-4},
+ *                    {@code BR-POLL-6}) — лидер читает итоги здесь же
  */
 public record TaskResponse(
         UUID id,
@@ -78,6 +81,26 @@ public record TaskResponse(
         long openSubtasks,
         long closedSubtasks,
         boolean canDecompose,
-        StandingStateResponse standing
+        StandingStateResponse standing,
+        java.util.List<ru.peerflow.proposal.web.dto.ProposalImageResponse> images,
+        java.util.List<ru.peerflow.proposal.web.dto.PollResponse> polls
 ) {
+
+    /**
+     * Задача без данных оформления описания — для строки списка.
+     *
+     * <p>Список описание не рисует: изображения и опросы нужны только карточке.
+     */
+    public TaskResponse(UUID id, UUID proposalId, String title, String description,
+                        WorkKind kind, TaskEndReason endReason, Long ceiling,
+                        Long taskBudget, TaskStage stage, UUID leaderId, String leaderName,
+                        boolean leaderHasAvatar, Instant createdAt, Instant decidedAt,
+                        boolean closureOpen, boolean leader, long openSubtasks,
+                        long closedSubtasks, boolean canDecompose,
+                        StandingStateResponse standing) {
+        this(id, proposalId, title, description, kind, endReason, ceiling, taskBudget, stage,
+                leaderId, leaderName, leaderHasAvatar, createdAt, decidedAt, closureOpen,
+                leader, openSubtasks, closedSubtasks, canDecompose, standing,
+                java.util.List.of(), java.util.List.of());
+    }
 }

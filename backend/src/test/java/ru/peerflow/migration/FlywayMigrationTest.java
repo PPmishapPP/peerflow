@@ -324,7 +324,6 @@ class FlywayMigrationTest extends PostgresTestBase {
         UUID community = insertRow(
                 "insert into community (name) values ('Бюджет-" + UUID.randomUUID() + "')"
                         + " returning id");
-
         String insert = "insert into proposal (id, author_id, community_id, title, description,"
                 + " kind, stage, created_at, voting_opened_at, budget)"
                 + " values (gen_random_uuid(), ?, ?, ?, 'Описание', 'ONE_OFF', 'DISCUSSION',"
@@ -337,24 +336,29 @@ class FlywayMigrationTest extends PostgresTestBase {
                 .isInstanceOf(java.sql.SQLException.class);
     }
 
-    private UUID insertRow(String sql) throws Exception {
+    private UUID insertRow(String sql, Object... params) throws Exception {
         try (Connection connection = dataSource.getConnection();
-                var statement = connection.prepareStatement(sql);
-                ResultSet resultSet = statement.executeQuery()) {
-            resultSet.next();
-            return resultSet.getObject(1, UUID.class);
+                var statement = connection.prepareStatement(sql)) {
+            bind(statement, params);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                resultSet.next();
+                return resultSet.getObject(1, UUID.class);
+            }
         }
     }
 
-    private void execute(String sql, UUID author, UUID community, String title, Long budget)
-            throws Exception {
+    private void execute(String sql, Object... params) throws Exception {
         try (Connection connection = dataSource.getConnection();
                 var statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, author);
-            statement.setObject(2, community);
-            statement.setString(3, title);
-            statement.setObject(4, budget);
+            bind(statement, params);
             statement.executeUpdate();
+        }
+    }
+
+    private static void bind(java.sql.PreparedStatement statement, Object... params)
+            throws Exception {
+        for (int index = 0; index < params.length; index++) {
+            statement.setObject(index + 1, params[index]);
         }
     }
 
@@ -446,6 +450,85 @@ class FlywayMigrationTest extends PostgresTestBase {
                 .as("то же для кандидатуры по предложению (BR-BUDGET-12)")
                 .contains("price IS NULL")
                 .contains("price >= 0");
+    }
+
+    // ---------------------------------------------------------------- формат описания
+
+    @Test
+    @DisplayName("Схема оформления: картинки, опросы и их варианты (BR-FORMAT-3, BR-POLL-2)")
+    void formatSchemaCarriesImagesAndPolls() throws Exception {
+        assertThat(columnsOf("proposal_image"))
+                .as("картинка помнит владельца, путь, тип и размер (BR-FORMAT-3)")
+                .contains("proposal_id", "uploaded_by", "path", "content_type", "size_bytes");
+        assertThat(nullableColumnsOf("proposal_image"))
+                .as("до внесения предложения картинка ещё ни к кому не привязана")
+                .contains("proposal_id");
+        assertThat(checkConstraint("proposal_image", "ck_proposal_image_size_positive"))
+                .as("пустой файл не хранится (BR-FORMAT-3)")
+                .contains("size_bytes > 0");
+
+        assertThat(columnsOf("proposal_poll"))
+                .as("опрос помнит ключ из якоря и вопрос (BR-POLL-2)")
+                .contains("proposal_id", "poll_key", "question");
+        assertThat(indexDefinition("uk_proposal_poll_key"))
+                .as("один якорь указывает на один опрос (BR-POLL-2)")
+                .isNotNull()
+                .contains("UNIQUE");
+
+        assertThat(columnsOf("proposal_poll_option"))
+                .as("вариант помнит опрос, текст и порядок (BR-POLL-2)")
+                .contains("poll_id", "label", "sort_order");
+        assertThat(indexDefinition("uk_poll_option_sort_order"))
+                .as("два варианта на одном месте сделали бы порядок неоднозначным")
+                .isNotNull()
+                .contains("UNIQUE");
+    }
+
+    @Test
+    @DisplayName("Схема опроса не даёт второй ответ и вариант чужого опроса (BR-POLL-3)")
+    void pollVoteSchemaProtectsOneAnswerAndOwnOption() throws Exception {
+        UUID community = insertRow("insert into community (name) values ('Опрос-"
+                + UUID.randomUUID() + "') returning id");
+        UUID author = insertRow("insert into app_user (login, password_hash, display_name,"
+                + " community_id) values ('poll-author-" + UUID.randomUUID() + "', 'hash',"
+                + " 'Автор', ?) returning id", community);
+        UUID member = insertRow("insert into app_user (login, password_hash, display_name,"
+                + " community_id) values ('poll-member-" + UUID.randomUUID() + "', 'hash',"
+                + " 'Член', ?) returning id", community);
+        UUID proposal = insertRow("insert into proposal (id, author_id, community_id, title,"
+                + " description, kind, stage, created_at, voting_opened_at)"
+                + " values (gen_random_uuid(), ?, ?, 'Кофе', 'Описание', 'ONE_OFF',"
+                + " 'DISCUSSION', now(), now()) returning id", author, community);
+
+        UUID coffee = insertRow("insert into proposal_poll (proposal_id, poll_key, question)"
+                + " values (?, 'coffee', 'Какую машину?') returning id", proposal);
+        UUID fridge = insertRow("insert into proposal_poll (proposal_id, poll_key, question)"
+                + " values (?, 'fridge', 'Нужен холодильник?') returning id", proposal);
+        UUID coffeeOption = insertRow("insert into proposal_poll_option (poll_id, label,"
+                + " sort_order) values (?, 'Weissgauff', 0) returning id", coffee);
+        UUID fridgeOption = insertRow("insert into proposal_poll_option (poll_id, label,"
+                + " sort_order) values (?, 'Да', 0) returning id", fridge);
+
+        // Первый ответ сохраняется.
+        execute("insert into proposal_poll_vote (poll_id, member_id, option_id)"
+                + " values (?, ?, ?)", coffee, member, coffeeOption);
+
+        // Второй ответ того же человека на тот же опрос — отказ базы, а не кода.
+        assertThatThrownBy(() -> execute("insert into proposal_poll_vote"
+                + " (poll_id, member_id, option_id) values (?, ?, ?)",
+                coffee, member, coffeeOption))
+                .as("один человек — один ответ (BR-POLL-3)")
+                .isInstanceOf(java.sql.SQLException.class);
+
+        // Вариант чужого опроса не принимается составным внешним ключом.
+        UUID otherMember = insertRow("insert into app_user (login, password_hash, display_name,"
+                + " community_id) values ('poll-other-" + UUID.randomUUID() + "', 'hash',"
+                + " 'Другой', ?) returning id", community);
+        assertThatThrownBy(() -> execute("insert into proposal_poll_vote"
+                + " (poll_id, member_id, option_id) values (?, ?, ?)",
+                coffee, otherMember, fridgeOption))
+                .as("вариант должен принадлежать тому же опросу (BR-POLL-3)")
+                .isInstanceOf(java.sql.SQLException.class);
     }
 
     private java.util.Set<String> nullableColumnsOf(String table) throws Exception {

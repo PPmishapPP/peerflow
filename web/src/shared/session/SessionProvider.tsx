@@ -10,7 +10,7 @@ import type { TokenStore } from '../api/tokenStore';
 import type { Profile } from '../api/types';
 import { createRealtimeClient } from '../realtime/realtime';
 import type { RealtimeClient } from '../realtime/realtime';
-import { clearAvatarCache } from '../ui/avatarCache';
+import { clearMediaCache } from '../ui/mediaCache';
 
 /**
  * Сессия человека (`BR-WEB-4`).
@@ -112,7 +112,7 @@ export function SessionProvider({
       // увидел бы список прошлого человека, пока не придёт свой ответ.
       queryClient.clear();
       // Загруженные фото — тоже данные прошлого человека (`BR-WEB-4`).
-      clearAvatarCache();
+      clearMediaCache();
       setEndedReason(reason);
       setState({ status: 'anonymous' });
     },

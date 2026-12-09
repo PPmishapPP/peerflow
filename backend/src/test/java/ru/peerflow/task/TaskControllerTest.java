@@ -88,6 +88,9 @@ class TaskControllerTest extends PostgresTestBase {
     private ProposalRepository proposalRepository;
 
     @Autowired
+    private ru.peerflow.proposal.repo.ProposalImageRepository imageRepository;
+
+    @Autowired
     private TaskRepository taskRepository;
 
     @Autowired
@@ -280,6 +283,63 @@ class TaskControllerTest extends PostgresTestBase {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @DisplayName("Карточка задачи показывает описания оформление, список — нет (BR-FORMAT-4, BR-POLL-6)")
+    void taskCardCarriesPollsAndListDoesNot() throws Exception {
+        proposalService.create(members.get(0).getId(), new CreateProposalRequest(
+                ru.peerflow.proposal.domain.WorkKind.ONE_OFF,
+                "Пилот кофе",
+                "Описание\n\n[[poll:coffee]]",
+                null, null, null, null, null,
+                List.of(new ru.peerflow.proposal.web.dto.CreatePollRequest(
+                        "coffee", "Какую машину берём?", List.of("Weissgauff", "Другая")))));
+        UUID coffeeProposal = proposalRepository.findAll().stream()
+                .filter(proposal -> proposal.getTitle().equals("Пилот кофе"))
+                .findFirst()
+                .orElseThrow()
+                .getId();
+        legitimacyService.nominate(members.get(2).getId(), coffeeProposal, 42_700L);
+        legitimacyService.delegate(members.get(0).getId(), coffeeProposal, members.get(2).getId());
+        legitimacyService.delegate(members.get(1).getId(), coffeeProposal, members.get(2).getId());
+        proposalService.vote(members.get(0).getId(), coffeeProposal, true);
+        proposalService.vote(members.get(1).getId(), coffeeProposal, true);
+
+        UUID coffeeTask = taskRepository.findByProposalId(coffeeProposal).orElseThrow().getId();
+        JsonNode card = objectMapper.readTree(mockMvc.perform(
+                        get("/api/tasks/{id}", coffeeTask)
+                                .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+
+        assertThat(card.path("description").asText())
+                .as("задача показывает то же описание, что и предложение (BR-FORMAT-4)")
+                .contains("[[poll:coffee]]");
+        assertThat(card.path("polls")).hasSize(1);
+        assertThat(card.path("polls").get(0).path("key").asText()).isEqualTo("coffee");
+        assertThat(card.path("polls").get(0).path("canAnswer").asBoolean())
+                .as("после решения ответить нельзя (BR-POLL-5)")
+                .isFalse();
+
+        JsonNode list = objectMapper.readTree(mockMvc.perform(get("/api/tasks")
+                        .header("Authorization", bearer(members.get(0))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+        JsonNode listedCoffee = java.util.stream.StreamSupport
+                .stream(list.spliterator(), false)
+                .filter(item -> item.path("proposalId").asText()
+                        .equals(coffeeProposal.toString()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(listedCoffee.path("polls"))
+                .as("строка списка опросы не тянет (design.md, решение 6)")
+                .isEmpty();
+        assertThat(listedCoffee.path("images")).isEmpty();
+    }
+
     private JsonNode card(User viewer) throws Exception {
         MockHttpServletResponse response = mockMvc.perform(
                         get("/api/tasks/{id}", taskId())
@@ -346,6 +406,7 @@ class TaskControllerTest extends PostgresTestBase {
         candidacyRepository.deleteAll();
         eventRepository.deleteAll();
         taskRepository.deleteAll();
+        imageRepository.deleteAll();
         proposalRepository.deleteAll();
         userRepository.deleteAll();
         communityRepository.deleteAll();

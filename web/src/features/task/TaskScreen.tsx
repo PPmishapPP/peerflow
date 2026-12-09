@@ -13,6 +13,7 @@ import { TaskClosureSection } from '../closure/TaskClosureSection';
 import { PublishReportForm, ReportBlock } from '../report/ReportBlock';
 import { RecognitionForm } from '../reputation/RecognitionForm';
 import { SubtaskTreeSection } from '../subtask/SubtaskTreeSection';
+import { ProposalRenderer } from '../proposal/ProposalRenderer';
 
 /**
  * Страница задачи (`BR-TASK-2`, `BR-TASK-3`, `BR-TASK-5`, `BR-WEB-3`).
@@ -76,7 +77,14 @@ export function TaskScreen() {
           {data.closureOpen && <span className="badge badge-warning">идёт закрытие</span>}
         </div>
         <h1>{data.title}</h1>
-        <p className="message-text">{data.description}</p>
+        {/* То же описание, что в предложении (`BR-FORMAT-4`): один рендер, и
+            лидер читает итоги опросов там же, где их видело сообщество. */}
+        <ProposalRenderer
+          description={data.description}
+          images={data.images}
+          polls={data.polls}
+          proposalId={null}
+        />
         <div className="row">
           {standing ? (
             <>

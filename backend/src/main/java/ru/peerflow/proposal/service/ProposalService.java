@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +37,7 @@ import ru.peerflow.legitimacy.repo.CandidateRepository;
 import ru.peerflow.legitimacy.service.LegitimacyService;
 import ru.peerflow.proposal.domain.DecisionTally;
 import ru.peerflow.proposal.domain.DecisionVote;
+import ru.peerflow.proposal.domain.DescriptionAnchors;
 import ru.peerflow.proposal.domain.Proposal;
 import ru.peerflow.proposal.domain.ProposalStage;
 import ru.peerflow.proposal.domain.VotingOutcome;
@@ -43,6 +45,7 @@ import ru.peerflow.proposal.domain.VotingRules;
 import ru.peerflow.proposal.domain.WorkTerms;
 import ru.peerflow.proposal.repo.ProposalRepository;
 import ru.peerflow.proposal.web.dto.CreateProposalRequest;
+import ru.peerflow.proposal.web.dto.CreatePollRequest;
 import ru.peerflow.proposal.web.dto.MemberVoteResponse;
 import ru.peerflow.proposal.web.dto.MyOpenVoteResponse;
 import ru.peerflow.proposal.web.dto.MyVote;
@@ -102,6 +105,7 @@ public class ProposalService {
     private final UserRepository userRepository;
     private final MessageRepository messageRepository;
     private final LegitimacyService legitimacyService;
+    private final ProposalFormatService formatService;
     private final EventPublisher events;
     private final PeerflowThresholds thresholds;
     private final Clock clock;
@@ -125,18 +129,53 @@ public class ProposalService {
     @Transactional
     public ProposalResponse create(UUID authorId, CreateProposalRequest request) {
         User author = loadActiveMember(authorId);
+        Instant now = clock.instant();
+        String description = request.description().trim();
         Proposal proposal = Proposal.create(
                 author,
                 author.getCommunity(),
                 request.title().trim(),
-                request.description().trim(),
+                description,
                 WorkTerms.of(request.kind(), request.budget(), request.monthlyBudget(),
                         request.rate(), request.duties(), request.termEnd()),
-                clock.instant());
+                now);
+
+        // Порядок важен: сначала якоря описания, потом сохранение. Ошибка в
+        // якоре или опросе — это отказ в создании, а не предложение с дырой в
+        // описании (BR-FORMAT-3, BR-POLL-2).
+        attachPolls(proposal, request);
+        formatService.attachImages(proposal, author, description);
 
         Proposal saved = proposalRepository.save(proposal);
         return response(saved, author, countMembers(author.getCommunity()), Set.of(),
-                clock.instant(), null);
+                clock.instant(), null, true);
+    }
+
+    /**
+     * Переносит опросы из запроса в предложение ({@code BR-POLL-2}).
+     *
+     * <p>Проверка якорей идёт здесь же: опрос, которого нет в тексте, —
+     * «висячий», а якорь без опроса показал бы читателю пустое место. Обе
+     * ошибки отсекаются до сохранения.
+     */
+    private void attachPolls(Proposal proposal, CreateProposalRequest request) {
+        DescriptionAnchors anchors = DescriptionAnchors.parse(request.description());
+        List<CreatePollRequest> polls = request.polls() == null ? List.of() : request.polls();
+
+        Set<String> keys = new LinkedHashSet<>();
+        for (CreatePollRequest poll : polls) {
+            if (!keys.add(poll.key())) {
+                throw new IllegalArgumentException(
+                        "опрос с ключом " + poll.key() + " прислан дважды");
+            }
+        }
+        anchors.requirePollsKnown(keys);
+        anchors.requirePollsMentioned(keys);
+
+        Instant now = clock.instant();
+        for (CreatePollRequest poll : polls) {
+            proposal.addPoll(poll.key(), poll.question(), poll.options(), now);
+        }
     }
 
     /**
@@ -193,7 +232,7 @@ public class ProposalService {
                 .sorted(order)
                 .map(proposal -> response(
                         proposal, member, members, authorsOf(proposal, messageAuthors),
-                        now, taskByProposal.get(proposal.getId())))
+                        now, taskByProposal.get(proposal.getId()), false))
                 .toList();
     }
 
@@ -358,7 +397,7 @@ public class ProposalService {
                 .map(Task::getId)
                 .orElse(null);
         return response(proposal, member, members, messageAuthors(proposal),
-                clock.instant(), taskId);
+                clock.instant(), taskId, true);
     }
 
     /**
@@ -399,7 +438,7 @@ public class ProposalService {
                 .map(Task::getId)
                 .orElse(null);
         return response(proposal, member, members, messageAuthors(proposal),
-                clock.instant(), taskId);
+                clock.instant(), taskId, true);
     }
 
     /**
@@ -434,7 +473,7 @@ public class ProposalService {
                 .map(Task::getId)
                 .orElse(null);
         return response(proposal, member, members, messageAuthors(proposal),
-                clock.instant(), taskId);
+                clock.instant(), taskId, true);
     }
 
     /**
@@ -593,7 +632,7 @@ public class ProposalService {
 
     private ProposalResponse response(Proposal proposal, User viewer, long members,
                                       Collection<UUID> messageAuthors, Instant now,
-                                      UUID taskId) {
+                                      UUID taskId, boolean withFormat) {
         DecisionTally tally = proposal.tally();
         boolean open = proposal.getStage() == ProposalStage.DISCUSSION;
         var relevance = proposal.relevance(now, thresholds.relevanceWindow());
@@ -609,6 +648,14 @@ public class ProposalService {
 
         DecisionVote mine = proposal.voteOf(viewer);
         var myReaction = proposal.reactionOf(viewer);
+        // BR-FORMAT-4, BR-POLL-4: картинки и опросы нужны только карточке.
+        // Список их не рисует, и тянуть их на каждую строку было бы N+1.
+        var images = withFormat
+                ? formatService.images(proposal.getId())
+                : List.<ru.peerflow.proposal.web.dto.ProposalImageResponse>of();
+        var polls = withFormat
+                ? formatService.polls(proposal.getId(), viewer, open)
+                : List.<ru.peerflow.proposal.web.dto.PollResponse>of();
         return new ProposalResponse(
                 proposal.getId(),
                 proposal.getTitle(),
@@ -640,7 +687,9 @@ public class ProposalService {
                 !open,
                 votingStatus,
                 taskId,
-                mine == null ? null : new MyVote(mine.isInFavor(), mine.getUpdatedAt()));
+                mine == null ? null : new MyVote(mine.isInFavor(), mine.getUpdatedAt()),
+                images,
+                polls);
     }
 
     /**

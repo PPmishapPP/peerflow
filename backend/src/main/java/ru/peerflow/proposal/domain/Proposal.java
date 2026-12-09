@@ -78,6 +78,16 @@ import ru.peerflow.shared.domain.BaseEntity;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Proposal extends BaseEntity {
 
+    /**
+     * Предел длины описания ({@code BR-FORMAT-2}).
+     *
+     * <p>Документ с таблицами, разделами и опросами легко занимает десятки
+     * тысяч символов; 40 000 — запас, который человеку можно назвать словами
+     * («до 40 тысяч символов»). Колонка остаётся {@code text}: ограничение —
+     * правило, а не тип хранилища ({@code design.md}, решение 8).
+     */
+    public static final int MAX_DESCRIPTION_LENGTH = 40_000;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
@@ -103,9 +113,9 @@ public class Proposal extends BaseEntity {
 
     /** Описание: что и зачем делаем. */
     @NotBlank
+    @Size(max = MAX_DESCRIPTION_LENGTH)
     @Column(name = "description", nullable = false, columnDefinition = "text")
     private String description;
-
     /**
      * Вид работы ({@code BR-WORK-1}, {@code BR-TASK-6}).
      *
@@ -223,6 +233,26 @@ public class Proposal extends BaseEntity {
     @Getter(AccessLevel.NONE)
     private Set<ProposalReaction> reactions = new LinkedHashSet<>();
 
+    /**
+     * Изображения описания ({@code BR-FORMAT-3}).
+     *
+     * <p>Часть агрегата: картинка без предложения не видна никому, а удаление
+     * предложения уносит и файлы записями ({@code ON DELETE CASCADE}).
+     */
+    @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Getter(AccessLevel.NONE)
+    private Set<ProposalImage> images = new LinkedHashSet<>();
+
+    /**
+     * Совещательные опросы описания ({@code BR-POLL-1}).
+     *
+     * <p>Часть агрегата, но не часть решения: {@link #tally()} и
+     * {@link #relevance} о них не знают ({@code BR-POLL-1}, {@code BR-VOTE-6}).
+     */
+    @OneToMany(mappedBy = "proposal", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Getter(AccessLevel.NONE)
+    private Set<ProposalPoll> polls = new LinkedHashSet<>();
+
     private Proposal(User author, Community community, String title,
                      String description, WorkTerms terms) {
         this.author = author;
@@ -297,7 +327,16 @@ public class Proposal extends BaseEntity {
         if (!author.isActiveMember() || !Objects.equals(author.getCommunity(), community)) {
             throw new IllegalStateException("вносить предложение может только член сообщества");
         }
-        Proposal proposal = new Proposal(author, community, title, description, terms);
+        String text = description == null ? "" : description.trim();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("описание обязательно");
+        }
+        if (text.length() > MAX_DESCRIPTION_LENGTH) {
+            throw new IllegalArgumentException(
+                    "описание длиннее " + MAX_DESCRIPTION_LENGTH
+                            + " символов — введённый текст не сохранён, сократите его");
+        }
+        Proposal proposal = new Proposal(author, community, title, text, terms);
         proposal.createdAt = now;
         proposal.votingOpenedAt = now;
         return proposal;
@@ -608,6 +647,102 @@ public class Proposal extends BaseEntity {
      */
     public Set<DecisionVote> getVotes() {
         return Collections.unmodifiableSet(votes);
+    }
+
+    /**
+     * Привязывает к описанию загруженные картинки ({@code BR-FORMAT-3}).
+     *
+     * <p>Приходят только те файлы, которые автор загрузил сам, и только те, на
+     * которые ссылается текст: проверку соответствия якорей выполняет
+     * {@link DescriptionAnchors} до вызова. Картинка, загруженная другим
+     * человеком, сюда не попадает — её отсекает сервис по владельцу файла.
+     *
+     * @param uploaded картинки автора, упомянутые в описании
+     * @throws IllegalStateException если картинка уже принадлежит другому
+     *                               предложению
+     */
+    public void attachImages(java.util.Collection<ProposalImage> uploaded) {
+        Objects.requireNonNull(uploaded, "картинки обязательны");
+        for (ProposalImage image : uploaded) {
+            image.attachTo(this);
+            images.add(image);
+        }
+    }
+
+    /**
+     * Добавляет опрос в описание ({@code BR-POLL-2}).
+     *
+     * <p>Проверки вопроса и вариантов делает {@link ProposalPoll#create}: одно
+     * место на все входы, иначе сообщение об отказе разъехалось бы между
+     * доменом и запросом.
+     *
+     * @param key      ключ из якоря
+     * @param question вопрос
+     * @param options  варианты по порядку
+     * @param now      момент создания
+     * @return добавленный опрос
+     * @throws IllegalArgumentException если ключ повторяется или опрос
+     *                                  противоречит {@code BR-POLL-2}
+     */
+    public ProposalPoll addPoll(String key, String question, java.util.List<String> options,
+                                Instant now) {
+        if (pollOf(key) != null) {
+            throw new IllegalArgumentException("опрос с ключом " + key + " уже есть");
+        }
+        ProposalPoll poll = ProposalPoll.create(this, key, question, options, now);
+        polls.add(poll);
+        return poll;
+    }
+
+    /**
+     * Опрос по ключу из якоря.
+     *
+     * @param key ключ
+     * @return опрос или {@code null}, если его нет
+     */
+    public ProposalPoll pollOf(String key) {
+        return polls.stream()
+                .filter(poll -> Objects.equals(poll.getPollKey(), key))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Отвечает на опрос или меняет выбор ({@code BR-POLL-3}).
+     *
+     * @param key      ключ опроса
+     * @param member   отвечающий
+     * @param optionId выбранный вариант
+     * @param now      момент ответа
+     * @return опрос после ответа
+     * @throws IllegalArgumentException если опроса с таким ключом нет
+     * @throws IllegalStateException    если обсуждение закрыто ({@code BR-POLL-5})
+     */
+    public ProposalPoll answerPoll(String key, User member, UUID optionId, Instant now) {
+        ProposalPoll poll = pollOf(key);
+        if (poll == null) {
+            throw new IllegalArgumentException("в этом предложении нет такого опроса");
+        }
+        poll.answer(member, optionId, now);
+        return poll;
+    }
+
+    /**
+     * Изображения описания — только для чтения.
+     *
+     * @return неизменяемое представление картинок
+     */
+    public Set<ProposalImage> getImages() {
+        return Collections.unmodifiableSet(images);
+    }
+
+    /**
+     * Опросы описания — только для чтения.
+     *
+     * @return неизменяемое представление опросов
+     */
+    public Set<ProposalPoll> getPolls() {
+        return Collections.unmodifiableSet(polls);
     }
 
     @Override

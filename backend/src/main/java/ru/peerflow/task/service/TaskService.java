@@ -55,6 +55,7 @@ public class TaskService {
     private final StandingWorkService standingWorkService;
     private final UserRepository userRepository;
     private final SubtaskService subtaskService;
+    private final ru.peerflow.proposal.service.ProposalFormatService formatService;
 
     /**
      * Карточка задачи глазами члена сообщества ({@code BR-TASK-3},
@@ -103,7 +104,7 @@ public class TaskService {
                 .sorted(sort.comparator())
                 .map(task -> card(task,
                         progress.getOrDefault(task.getId(), SubtaskService.Progress.EMPTY),
-                        member))
+                        member, false))
                 .toList();
     }
 
@@ -161,6 +162,25 @@ public class TaskService {
      */
     @Transactional(readOnly = true)
     public TaskResponse card(Task task, SubtaskService.Progress progress, User viewer) {
+        return card(task, progress, viewer, true);
+    }
+
+    /**
+     * Карточка задачи с выбором, нужно ли оформление описания.
+     *
+     * <p>{@code BR-FORMAT-4}: карточке нужны картинки и опросы, строке списка —
+     * нет. Список иначе тянул бы их на каждую задачу (N+1), а рисует он только
+     * заголовок.
+     *
+     * @param task       задача
+     * @param progress   сколько подзадач открыто и закрыто
+     * @param viewer     тот, кто смотрит
+     * @param withFormat читать ли изображения и опросы описания
+     * @return карточка задачи
+     */
+    @Transactional(readOnly = true)
+    public TaskResponse card(Task task, SubtaskService.Progress progress, User viewer,
+                             boolean withFormat) {
         LeaderMandate mandate = mandateRepository.findActive(task).orElse(null);
         boolean leader = mandate != null && Objects.equals(mandate.getLeader(), viewer);
         boolean working = task.getStage() == TaskStage.IN_WORK;
@@ -194,7 +214,19 @@ public class TaskService {
                 leader && working,
                 // У разовой работы блока нет вовсе: клиенту не нужно угадывать,
                 // какие из нулей означают «не применимо» (BR-WEB-5).
-                task.isStanding() ? standingWorkService.stateOf(task, viewer) : null);
+                task.isStanding() ? standingWorkService.stateOf(task, viewer) : null,
+                // BR-FORMAT-4, BR-POLL-6: карточка задачи показывает то же
+                // описание, что и предложение, поэтому оформление берётся из
+                // того же места.
+                withFormat
+                        ? formatService.images(task.getProposal().getId())
+                        : java.util.List.of(),
+                // BR-POLL-5: у задачи обсуждение уже закончилось — решение
+                // принято. Итоги опроса читаются, ответить больше нельзя, и
+                // решает это сервер, а не клиент.
+                withFormat
+                        ? formatService.polls(task.getProposal().getId(), viewer, false)
+                        : java.util.List.of());
     }
 
     /**

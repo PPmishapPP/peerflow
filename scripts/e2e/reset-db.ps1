@@ -78,7 +78,8 @@ $tables = @(
     'legitimacy_event',
     'subtask', 'task',
     'proposal_reaction', 'proposal_decision_vote', 'message_reaction',
-    'message', 'proposal',
+    'message', 'proposal_poll_vote', 'proposal_poll_option', 'proposal_poll',
+    'proposal_image', 'proposal',
     'join_vote', 'join_request',
     'app_user', 'community'
 )

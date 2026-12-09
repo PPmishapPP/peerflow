@@ -793,6 +793,237 @@ p {
   overflow-wrap: anywhere;
 }
 
+/* --- Оформление описания предложения --------------------------------- */
+
+/*
+ * Описание — разметка, а не строки текста (`BR-FORMAT-1`). Широкие элементы
+ * получают свою прокрутку: таблица из чужого документа не должна растягивать
+ * карточку и включать прокрутку всей странице (`design.md`, Risks).
+ */
+.proposal-description {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* `break-word`, а не `anywhere`: длинное слово ломается только когда не
+     помещается, а `34 500 ₽` в узкой колонке таблицы остаётся числом, а не
+     «34» и «500 ₽» на разных строках. Посимвольный перенос нужен только
+     адресам и якорям — они задают его сами. */
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.proposal-description > :first-child {
+  margin-top: 0;
+}
+
+.proposal-description h1,
+.proposal-description h2,
+.proposal-description h3,
+.proposal-description h4 {
+  margin: 4px 0 0;
+  line-height: 1.25;
+}
+
+.proposal-description p,
+.proposal-description ul,
+.proposal-description ol,
+.proposal-description blockquote,
+.proposal-description table {
+  margin: 0;
+}
+
+.proposal-description ul,
+.proposal-description ol {
+  padding-left: 22px;
+}
+
+.proposal-description li + li {
+  margin-top: 4px;
+}
+
+.proposal-description blockquote {
+  padding: 6px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border-radius: 0 6px 6px 0;
+}
+
+.proposal-description a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.proposal-description code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  font-size: 0.9em;
+}
+
+/* Таблица шире карточки прокручивается внутри себя, а не тянет страницу. */
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.table-scroll table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 0.94em;
+}
+
+.proposal-description th,
+.proposal-description td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.proposal-description th {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+
+.code-block {
+  overflow-x: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.88em;
+}
+
+.code-block code {
+  padding: 0;
+  background: none;
+}
+
+/* Картинка описания (`BR-FORMAT-3`): файл приходит блобом, а не адресом. */
+.proposal-image {
+  margin: 0;
+}
+
+.proposal-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.proposal-image-loading,
+.markdown-anchor-missing {
+  display: block;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.85em;
+}
+
+/* Якорь без записи виден текстом (`design.md`, решение 2): пустота скрыла бы
+   потерю картинки или опроса. */
+.markdown-anchor-missing {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Совещательный опрос (`BR-POLL-1` – `BR-POLL-6`). Оформлен отдельно от
+ * голосования: другой цвет акцента и прямая подпись о том, что это мнение, а
+ * не решение.
+ */
+.poll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.poll-question {
+  margin: 0;
+  font-weight: 600;
+}
+
+.poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.poll-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.poll-option:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.poll-option[data-chosen='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.poll-option-label {
+  overflow-wrap: anywhere;
+}
+
+.poll-option-count {
+  color: var(--text-muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.poll-summary {
+  margin: 0;
+}
+
+/* Панель разметки (`BR-FORMAT-5`): кнопки не забирают фокус у поля. */
+.markdown-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: var(--surface-muted);
+}
+
+.markdown-toolbar + .textarea {
+  border-radius: 0 0 8px 8px;
+}
+
+/* Внешняя картинка в описании не загружается (`BR-FORMAT-3`): виден адрес. */
+.markdown-foreign-image {
+  color: var(--text-muted);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
 .replies {
   display: flex;
   flex-direction: column;

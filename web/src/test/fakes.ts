@@ -13,9 +13,11 @@ import type {
   MyLeaderTask,
   MyOpenVote,
   MyOverview,
+  Poll,
   Profile,
   Proposal,
   ProposalEvent,
+  ProposalImage,
   RecognitionSupply,
   Report,
   ReportComment,
@@ -98,6 +100,8 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     votingStatus: null,
     taskId: null,
     myVote: null,
+    images: [],
+    polls: [],
     ...overrides,
   };
 }
@@ -125,6 +129,8 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     closedSubtasks: 0,
     canDecompose: false,
     standing: null,
+    images: [],
+    polls: [],
     ...overrides,
   };
 }
@@ -478,6 +484,39 @@ export function makeMemberProfile(overrides: Partial<MemberProfile> = {}): Membe
     reputationEntries: [],
     votes: [],
     delegations: [],
+    ...overrides,
+  };
+}
+
+/**
+ * Совещательный опрос описания (`BR-POLL-1` – `BR-POLL-5`).
+ *
+ * <p>По умолчанию — опрос на обсуждении: два варианта, три ответа, человек ещё
+ * не отвечал и может ответить. Тест меняет только то, что проверяет.
+ */
+export function makePoll(overrides: Partial<Poll> = {}): Poll {
+  return {
+    key: 'coffee',
+    question: 'Какую кофемашину берём?',
+    options: [
+      { id: 'o1', label: 'Weissgauff', votes: 2 },
+      { id: 'o2', label: 'Другая', votes: 1 },
+    ],
+    answers: 3,
+    myOptionId: null,
+    canAnswer: true,
+    ...overrides,
+  };
+}
+
+/** Картинка описания (`BR-FORMAT-3`): адрес закрыт токеном. */
+export function makeProposalImage(overrides: Partial<ProposalImage> = {}): ProposalImage {
+  return {
+    // Идентификатор — UUID: якорь `[[image:<id>]]` распознаётся только в этой
+    // форме, как и на сервере.
+    id: '8f14e45f-ceea-467f-a8b1-4c1a2b3c4d5e',
+    url: '/api/proposals/images/8f14e45f-ceea-467f-a8b1-4c1a2b3c4d5e',
+    contentType: 'image/png',
     ...overrides,
   };
 }
