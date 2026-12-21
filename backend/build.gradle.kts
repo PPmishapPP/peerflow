@@ -20,7 +20,7 @@ val mapstructVersion = "1.6.3"
 
 // springdoc тоже вне BOM Spring Boot: версия привязана к мажорной версии Boot.
 // 3.x — линия для Boot 4 (2.x работает только с Boot 3).
-val springdocVersion = "3.2.1"
+val springdocVersion = "3.3.0"
 
 repositories {
     // Первым — зеркало Maven Central: с общих egress-IP GitHub-раннеров
